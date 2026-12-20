@@ -25,7 +25,7 @@ from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.1"
+VERSION = "0.2"
 SESSION_TTL = 12 * 3600
 
 DEFAULT_PANEL = {
@@ -167,6 +167,14 @@ def validate(raw: str):
     return True, "ok"
 
 
+def share_with_hysteria(path):
+    """Служба hysteria-server работает от пользователя hysteria: даём ему группу на файл (если он есть)."""
+    try:
+        shutil.chown(str(path), group="hysteria")
+    except (LookupError, PermissionError, OSError):
+        pass
+
+
 def write_hy_config(panel: Panel, raw: str):
     path = Path(panel.data["config_path"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -179,6 +187,7 @@ def write_hy_config(panel: Panel, raw: str):
     tmp = path.with_suffix(".yaml.tmp")
     tmp.write_text(raw, "utf-8")
     os.chmod(tmp, 0o640)
+    share_with_hysteria(tmp)
     tmp.replace(path)
 
 
@@ -253,6 +262,8 @@ def gen_selfsigned(panel: Panel, cn: str):
     code, fp = run(["openssl", "x509", "-noout", "-fingerprint", "-sha256", "-in", cert])
     pin = fp.split("=", 1)[-1].strip() if code == 0 else ""
     os.chmod(key, 0o640)
+    share_with_hysteria(key)
+    os.chmod(cert, 0o644)
     return {"cert": cert, "key": key, "pin_sha256": pin}
 
 

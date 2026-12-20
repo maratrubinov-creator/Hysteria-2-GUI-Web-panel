@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hy2 Panel</title>
+<style>
+:root{--bg:#0f1318;--panel:#171d25;--panel2:#1d2530;--line:#2a3441;--tx:#e6ebf2;--mut:#8b98a9;--acc:#4f9dff;--ok:#3ecf8e;--bad:#ff5d6c;--warn:#f5b84b}
+@media(prefers-color-scheme:light){:root{--bg:#f3f5f8;--panel:#fff;--panel2:#f6f8fb;--line:#dbe1ea;--tx:#1a2230;--mut:#66758a;--acc:#1f6feb}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+nav{background:var(--panel);border-right:1px solid var(--line);padding:14px 8px;position:sticky;top:0;height:100vh;overflow:auto}
+nav h1{font-size:16px;margin:4px 10px 14px}nav h1 span{color:var(--acc)}
+nav a{display:block;padding:8px 10px;border-radius:8px;color:var(--mut);cursor:pointer;margin-bottom:2px}
+nav a:hover{background:var(--panel2)}nav a.on{background:var(--acc);color:#fff}
+nav .sep{height:1px;background:var(--line);margin:10px 6px}
+main{padding:0 22px 40px;max-width:900px;width:100%}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 0;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);margin-bottom:18px}
+.top h2{margin:0;font-size:18px;flex:1}
+.btn{border:1px solid var(--line);background:var(--panel2);padding:7px 13px;border-radius:8px;cursor:pointer}
+.btn:hover{border-color:var(--acc)}.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.bad{color:var(--bad)}.btn.sm{padding:3px 9px;font-size:12px}.btn:disabled{opacity:.5;cursor:default}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.card h3{margin:0 0 4px;font-size:15px}.card .sub{color:var(--mut);font-size:12.5px;margin:0 0 12px}
+.f{display:grid;grid-template-columns:230px 1fr;gap:6px 14px;padding:8px 0;border-top:1px solid var(--line);align-items:start}
+.f:first-of-type{border-top:0}
+.f label{padding-top:7px;font-weight:500}.f code{color:var(--mut);font-size:11px;display:block;font-weight:400}
+.f .hint{color:var(--mut);font-size:12px;margin-top:4px}
+@media(max-width:760px){.app{grid-template-columns:1fr}nav{position:static;height:auto;display:flex;flex-wrap:wrap}.f{grid-template-columns:1fr}.f label{padding-top:0}}
+input[type=text],input[type=number],input[type=password],select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc)}
+textarea{min-height:84px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.row{display:flex;gap:6px}.row>*{flex:1}.row>.btn{flex:0 0 auto}
+.sw{display:inline-flex;align-items:center;gap:8px;padding-top:6px;cursor:pointer}
+.sw input{width:18px;height:18px;accent-color:var(--acc)}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;background:var(--panel2);border:1px solid var(--line)}
+.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.bad{color:var(--bad);border-color:var(--bad)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--mut);font-weight:500}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;max-height:560px;font-size:12px;margin:0;white-space:pre-wrap;word-break:break-all}
+.toast{position:fixed;right:18px;bottom:18px;background:var(--panel);border:1px solid var(--line);padding:11px 16px;border-radius:10px;max-width:420px;box-shadow:0 6px 24px #0006;z-index:9}
+.toast.err{border-color:var(--bad);color:var(--bad)}.toast.ok{border-color:var(--ok)}
+.dirty{color:var(--warn);font-size:12.5px}
+.login{max-width:340px;margin:16vh auto;padding:0 16px}
+.sub2{border-left:2px solid var(--line);margin:6px 0 6px 6px;padding-left:12px}
+.item{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:var(--panel2)}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.grid3 b{display:block;font-size:20px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+'use strict';
+/* ───────── утилиты ───────── */
+const $ = (s, r = document) => r.querySelector(s);
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (v === true) el.setAttribute(k, '');
+    else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(c));
+  return el;
+}
+async function api(path, method = 'GET', body) {
+  const o = { method, headers: {} };
+  if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
+  else if (method !== 'GET') { o.headers['Content-Type'] = 'application/json'; o.body = '{}'; }
+  const r = await fetch(path, o);
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (r.status === 401 && path !== '/api/login') { S.authed = false; render(); throw new Error('Сессия истекла'); }
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+let toastT;
+function toast(msg, kind = 'ok') {
+  document.querySelectorAll('.toast').forEach(e => e.remove());
+  const t = h('div', { class: 'toast ' + kind }, msg); document.body.append(t);
+  clearTimeout(toastT); toastT = setTimeout(() => t.remove(), kind === 'err' ? 7000 : 3000);
+}
+const getP = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+function setP(o, p, v) {
+  const ks = p.split('.'); let cur = o;
+  ks.slice(0, -1).forEach(k => { if (typeof cur[k] !== 'object' || cur[k] === null || Array.isArray(cur[k])) cur[k] = {}; cur = cur[k]; });
+  const last = ks[ks.length - 1];
+  if (v === undefined || v === '' || v === false || (Array.isArray(v) && !v.length)) delete cur[last]; else cur[last] = v;
+}
+const rnd = (n = 16) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); };
+
+/* ───────── состояние ───────── */
+const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, svc: {}, busy: false };
+const markDirty = () => { if (!S.dirty) { S.dirty = true; const d = $('#dirty'); if (d) d.hidden = false; } };
+
+/* ───────── схема параметров Hysteria 2 (сервер) ───────── */
+const T = (v) => (c) => getP(c, 'tls') !== undefined || v !== 'acme';
+const authIs = (t) => (c) => (getP(c, 'auth.type') || '') === t;
+const SECTIONS = [
+  { id: 'main', title: 'Основное', desc: 'Адрес прослушивания и сертификат.', fields: [
+    { p: 'listen', l: 'Адрес прослушивания', t: 'text', ph: ':443', hint: 'UDP-порт. По умолчанию :443. Формат host:port.' },
+    { p: '_tlsmode', l: 'Источник сертификата', t: 'tlsmode' },
+    { p: 'tls.cert', l: 'Файл сертификата', t: 'text', ph: '/etc/hysteria/server.crt', show: c => !c.acme },
+    { p: 'tls.key', l: 'Файл ключа', t: 'text', ph: '/etc/hysteria/server.key', show: c => !c.acme },
+    { p: 'tls.sniGuard', l: 'SNI Guard', t: 'select', opts: ['', 'strict', 'disable', 'dns-san'], hint: 'Проверка SNI клиента. По умолчанию dns-san.', show: c => !c.acme },
+    { p: 'acme.domains', l: 'Домены', t: 'list', hint: 'По одному в строке.', show: c => !!c.acme },
+    { p: 'acme.email', l: 'Email', t: 'text', show: c => !!c.acme },
+    { p: 'acme.ca', l: 'Центр сертификации', t: 'select', opts: ['', 'letsencrypt', 'zerossl'], show: c => !!c.acme },
+    { p: 'acme.listenHost', l: 'Listen host', t: 'text', ph: '0.0.0.0', show: c => !!c.acme },
+    { p: 'acme.dir', l: 'Каталог данных ACME', t: 'text', ph: 'acme', show: c => !!c.acme },
+    { p: 'acme.type', l: 'Тип проверки', t: 'select', opts: ['', 'http', 'tls', 'dns'], rr: 1, show: c => !!c.acme },
+    { p: 'acme.http.altPort', l: 'HTTP alt-порт', t: 'number', show: c => !!c.acme && c.acme.type === 'http' },
+    { p: 'acme.tls.altPort', l: 'TLS-ALPN alt-порт', t: 'number', show: c => !!c.acme && c.acme.type === 'tls' },
+    { p: 'acme.dns.name', l: 'DNS-провайдер', t: 'text', ph: 'cloudflare', show: c => !!c.acme && c.acme.type === 'dns' },
+    { p: 'acme.dns.config', l: 'Параметры DNS-провайдера', t: 'map', hint: 'key=value, по строке. Напр. cloudflare_api_token=…', show: c => !!c.acme && c.acme.type === 'dns' },
+  ]},
+  { id: 'obfs', title: 'Обфускация', desc: 'Salamander скрывает QUIC-трафик от DPI. Клиент должен использовать тот же пароль.', fields: [
+    { p: 'obfs.type', l: 'Тип', t: 'select', opts: ['', 'salamander'], rr: 1 },
+    { p: 'obfs.salamander.password', l: 'Пароль obfs', t: 'secret', show: c => getP(c, 'obfs.type') === 'salamander' },
+  ]},
+  { id: 'quic', title: 'QUIC', desc: 'Тонкая настройка окон и таймаутов. Менять только если понимаете, зачем.', fields: [
+    { p: 'quic.initStreamReceiveWindow', l: 'initStreamReceiveWindow', t: 'number', ph: '8388608', hint: 'Байт. По умолчанию 8 MB.' },
+    { p: 'quic.maxStreamReceiveWindow', l: 'maxStreamReceiveWindow', t: 'number', ph: '8388608' },
+    { p: 'quic.initConnReceiveWindow', l: 'initConnReceiveWindow', t: 'number', ph: '20971520', hint: 'По умолчанию 20 MB.' },
+    { p: 'quic.maxConnReceiveWindow', l: 'maxConnReceiveWindow', t: 'number', ph: '20971520' },
+    { p: 'quic.maxIdleTimeout', l: 'maxIdleTimeout', t: 'text', ph: '30s', hint: '4s–120s.' },
+    { p: 'quic.maxIncomingStreams', l: 'maxIncomingStreams', t: 'number', ph: '1024' },
+    { p: 'quic.disablePathMTUDiscovery', l: 'Отключить Path MTU Discovery', t: 'bool' },
+  ]},
+  { id: 'bw', title: 'Скорость', desc: 'Ограничения и поведение Brutal / BBR.', fields: [
+    { p: 'bandwidth.up', l: 'Макс. исходящая (сервер→клиент)', t: 'text', ph: '1 gbps', hint: 'Единицы: bps, kbps, mbps, gbps (и b/k/m/g). Пусто — без лимита, используется BBR.' },
+    { p: 'bandwidth.down', l: 'Макс. входящая (клиент→сервер)', t: 'text', ph: '1 gbps' },
+    { p: 'ignoreClientBandwidth', l: 'Игнорировать скорость клиента', t: 'bool', hint: 'Всегда использовать BBR; нельзя вместе с bandwidth.' },
+    { p: 'speedTest', l: 'Разрешить встроенный speedtest', t: 'bool', hint: 'Клиенты смогут запускать speedtest через сервер.' },
+    { p: 'disableUDP', l: 'Отключить проксирование UDP', t: 'bool' },
+    { p: 'udpIdleTimeout', l: 'UDP idle timeout', t: 'text', ph: '60s' },
+  ]},
+  { id: 'auth', title: 'Авторизация', desc: 'Способ проверки клиентов. Список пользователей — в разделе «Пользователи».', fields: [
+    { p: 'auth.type', l: 'Тип', t: 'select', opts: ['password', 'userpass', 'http', 'command'], rr: 1 },
+    { p: 'auth.password', l: 'Пароль', t: 'secret', show: authIs('password') },
+    { p: 'auth.http.url', l: 'URL бэкенда', t: 'text', ph: 'https://auth.example.com/hy', show: authIs('http') },
+    { p: 'auth.http.insecure', l: 'Не проверять TLS бэкенда', t: 'bool', show: authIs('http') },
+    { p: 'auth.command', l: 'Команда', t: 'text', ph: '/etc/hysteria/auth.sh', hint: 'Вызывается с аргументами addr, auth, tx. Код 0 + id на stdout — успех.', show: authIs('command') },
+  ]},
+  { id: 'users', title: 'Пользователи', custom: 'users' },
+  { id: 'resolver', title: 'DNS-резолвер', desc: 'Используется для доменных имён в запросах клиентов. По умолчанию — системный.', fields: [
+    { p: 'resolver.type', l: 'Тип', t: 'select', opts: ['', 'udp', 'tcp', 'tls', 'https'], rr: 1 },
+    ...['udp', 'tcp', 'tls', 'https'].flatMap(k => [
+      { p: `resolver.${k}.addr`, l: 'Адрес', t: 'text', ph: k === 'https' ? '1.1.1.1:443' : k === 'tls' ? '1.1.1.1:853' : '1.1.1.1:53', show: c => getP(c, 'resolver.type') === k },
+      { p: `resolver.${k}.timeout`, l: 'Таймаут', t: 'text', ph: '4s', show: c => getP(c, 'resolver.type') === k },
+      ...(k === 'tls' || k === 'https' ? [
+        { p: `resolver.${k}.sni`, l: 'SNI', t: 'text', ph: 'cloudflare-dns.com', show: c => getP(c, 'resolver.type') === k },
+        { p: `resolver.${k}.insecure`, l: 'Не проверять сертификат', t: 'bool', show: c => getP(c, 'resolver.type') === k }] : []),
+    ]),
+  ]},
+  { id: 'sniff', title: 'Sniff', desc: 'Определение домена по TLS/HTTP/QUIC, чтобы работали ACL по доменам.', fields: [
+    { p: 'sniff.enable', l: 'Включить', t: 'bool', rr: 1 },
+    { p: 'sniff.timeout', l: 'Таймаут', t: 'text', ph: '2s', show: c => !!getP(c, 'sniff.enable') },
+    { p: 'sniff.rewriteDomain', l: 'Подменять адрес на домен', t: 'bool', show: c => !!getP(c, 'sniff.enable') },
+    { p: 'sniff.tcpPorts', l: 'TCP-порты', t: 'text', ph: '80,443,8000-9000', hint: 'Пусто — по умолчанию 80,443,8000-9000. «all» — все.', show: c => !!getP(c, 'sniff.enable') },
+    { p: 'sniff.udpPorts', l: 'UDP-порты', t: 'text', ph: '443,80,53', show: c => !!getP(c, 'sniff.enable') },
+  ]},
+  { id: 'acl', title: 'ACL', desc: 'Правила маршрутизации: действие(адрес[, протокол/порт]). Первое совпавшее правило срабатывает.', fields: [
+    { p: 'acl.file', l: 'Файл ACL', t: 'text', ph: '/etc/hysteria/acl.txt', hint: 'Либо файл, либо inline-правила.' },
+    { p: 'acl.inline', l: 'Inline-правила', t: 'list', ph: 'reject(geoip:cn)\nreject(all, udp/443)\ndirect(all)', hint: 'По одному правилу в строке. Действия — имена из outbounds (direct, reject, …).', rows: 8 },
+    { p: 'acl.geoip', l: 'Файл GeoIP', t: 'text', ph: '/etc/hysteria/geoip.dat' },
+    { p: 'acl.geosite', l: 'Файл GeoSite', t: 'text', ph: '/etc/hysteria/geosite.dat' },
+    { p: 'acl.geoUpdateInterval', l: 'Интервал обновления Geo', t: 'text', ph: '168h' },
+  ]},
+  { id: 'outbounds', title: 'Outbounds', custom: 'outbounds' },
+  { id: 'masq', title: 'Маскировка', desc: 'Что отвечает сервер на обычные HTTP/3-запросы (не Hysteria).', fields: [
+    { p: 'masquerade.type', l: 'Тип', t: 'select', opts: ['', 'proxy', 'file', 'string'], rr: 1 },
+    { p: 'masquerade.proxy.url', l: 'URL сайта-прокси', t: 'text', ph: 'https://news.ycombinator.com/', show: c => getP(c, 'masquerade.type') === 'proxy' },
+    { p: 'masquerade.proxy.rewriteHost', l: 'Подменять Host', t: 'bool', show: c => getP(c, 'masquerade.type') === 'proxy' },
+    { p: 'masquerade.proxy.insecure', l: 'Не проверять TLS сайта', t: 'bool', show: c => getP(c, 'masquerade.type') === 'proxy' },
+    { p: 'masquerade.file.dir', l: 'Каталог со статикой', t: 'text', ph: '/var/www', show: c => getP(c, 'masquerade.type') === 'file' },
+    { p: 'masquerade.string.content', l: 'Содержимое ответа', t: 'area', show: c => getP(c, 'masquerade.type') === 'string' },
+    { p: 'masquerade.string.headers', l: 'Заголовки', t: 'map', hint: 'key=value, по строке.', show: c => getP(c, 'masquerade.type') === 'string' },
+    { p: 'masquerade.string.statusCode', l: 'HTTP-код', t: 'number', ph: '200', show: c => getP(c, 'masquerade.type') === 'string' },
+    { p: 'masquerade.listenHTTP', l: 'Слушать HTTP', t: 'text', ph: ':80', hint: 'Дополнительный TCP HTTP-порт для маскировки.' },
+    { p: 'masquerade.listenHTTPS', l: 'Слушать HTTPS', t: 'text', ph: ':443', hint: 'Дополнительный TCP HTTPS-порт.' },
+    { p: 'masquerade.forceHTTPS', l: 'Принудительный редирект на HTTPS', t: 'bool' },
+  ]},
+  { id: 'stats', title: 'Статистика', desc: 'HTTP API для трафика, онлайна и кика пользователей. Панель использует его для вкладки «Обзор».', fields: [
+    { p: 'trafficStats.listen', l: 'Адрес API', t: 'text', ph: '127.0.0.1:9999', hint: 'Слушайте только на localhost!' },
+    { p: 'trafficStats.secret', l: 'Секрет', t: 'secret' },
+  ]},
+];
+
+/* ───────── рендер полей ───────── */
+function field(f) {
+  const cfg = S.cfg, val = getP(cfg, f.p);
+  const set = (v, rr) => { setP(cfg, f.p, v); markDirty(); if (rr || f.rr) renderBody(); };
+  let inp;
+  switch (f.t) {
+    case 'text': inp = h('input', { type: 'text', value: val ?? '', placeholder: f.ph || '', oninput: e => set(e.target.value.trim()) }); break;
+    case 'number': inp = h('input', { type: 'number', value: val ?? '', placeholder: f.ph || '', oninput: e => set(e.target.value === '' ? undefined : Number(e.target.value)) }); break;
+    case 'secret': {
+      const i = h('input', { type: 'password', value: val ?? '', oninput: e => set(e.target.value) });
+      inp = h('div', { class: 'row' }, i,
+        h('button', { class: 'btn', type: 'button', onclick: () => i.type = i.type === 'password' ? 'text' : 'password' }, '👁'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { i.value = rnd(24); i.type = 'text'; set(i.value); } }, 'Сгенерировать'));
+      break; }
+    case 'bool': inp = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!val, onchange: e => set(e.target.checked, true) }), val ? 'Включено' : 'Выключено'); break;
+    case 'select': inp = h('select', { onchange: e => set(e.target.value, true) }, f.opts.map(o => h('option', { value: o, selected: (val ?? '') === o }, o || '— не задано —'))); break;
+    case 'list': inp = h('textarea', { rows: f.rows || 4, placeholder: f.ph || '', oninput: e => set(e.target.value.split('\n').map(s => s.trim()).filter(Boolean)) }, (val || []).join('\n')); break;
+    case 'map': inp = h('textarea', { rows: 4, oninput: e => { const o = {}; e.target.value.split('\n').forEach(l => { const i = l.indexOf('='); if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }); set(Object.keys(o).length ? o : undefined); } },
+      Object.entries(val || {}).map(([k, v]) => k + '=' + v).join('\n')); break;
+    case 'area': inp = h('textarea', { rows: 5, oninput: e => set(e.target.value) }, val ?? ''); break;
+    case 'tlsmode': inp = h('select', { onchange: e => {
+        if (e.target.value === 'acme') { delete cfg.tls; cfg.acme = cfg.acme || { domains: [] }; }
+        else { delete cfg.acme; cfg.tls = cfg.tls || { cert: '/etc/hysteria/server.crt', key: '/etc/hysteria/server.key' }; }
+        markDirty(); renderBody(); } },
+      h('option', { value: 'tls', selected: !cfg.acme }, 'Свой сертификат (tls)'),
+      h('option', { value: 'acme', selected: !!cfg.acme }, 'Автовыпуск (ACME / Let’s Encrypt)'));
+      break;
+  }
+  return h('div', { class: 'f' },
+    h('label', {}, f.l, f.p[0] !== '_' ? h('code', {}, f.p) : null),
+    h('div', {}, inp, f.hint ? h('div', { class: 'hint' }, f.hint) : null));
+}
+
+function renderSection(sec) {
+  if (sec.custom === 'users') return renderUsers();
+  if (sec.custom === 'outbounds') return renderOutbounds();
+  const fs = sec.fields.filter(f => !f.show || f.show(S.cfg));
+  const extra = [];
+  if (sec.id === 'main') extra.push(h('div', { class: 'f' }, h('label', {}, 'Самоподписанный сертификат'),
+    h('div', { class: 'row' }, h('input', { type: 'text', id: 'cn', placeholder: 'CN, напр. bing.com', value: S.panel.sni || '' }),
+      h('button', { class: 'btn', onclick: genCert }, 'Сгенерировать'))));
+  return h('div', { class: 'card' }, h('h3', {}, sec.title), h('p', { class: 'sub' }, sec.desc || ''), fs.map(field), extra);
+}
+
+async function genCert() {
+  const cn = $('#cn').value.trim() || 'bing.com';
+  if (!confirm(`Создать самоподписанный сертификат (CN=${cn}) по путям из tls.cert / tls.key? Существующие файлы будут перезаписаны.`)) return;
+  try {
+    const r = await api('/api/selfsigned', 'POST', { cn });
+    setP(S.cfg, 'tls.cert', r.cert); setP(S.cfg, 'tls.key', r.key);
+    await api('/api/panel', 'POST', { sni: cn, insecure: true, pin_sha256: r.pin_sha256 });
+    S.panel.sni = cn; S.panel.pin_sha256 = r.pin_sha256; S.panel.insecure = true;
+    markDirty(); renderBody(); toast('Сертификат создан. Отпечаток SHA-256 сохранён для ссылок.');
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+/* ───────── Пользователи ───────── */
+function renderUsers() {
+  const a = S.cfg.auth || {};
+  if (a.type !== 'userpass')
+    return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
+      h('p', { class: 'sub' }, 'Список пользователей работает только при типе авторизации «userpass». Сейчас: ' + (a.type || 'не задан') + '.'),
+      h('button', { class: 'btn', onclick: () => { S.cfg.auth = { type: 'userpass', userpass: {} }; markDirty(); renderBody(); } }, 'Переключить на userpass'));
+  const users = a.userpass = a.userpass || {};
+  const names = Object.keys(users);
+  const tbody = h('tbody', {});
+  names.forEach(name => {
+    let cur = name;
+    const nm = h('input', { type: 'text', value: name, onchange: e => {
+      const n = e.target.value.trim(); if (!n || (n !== cur && n in users)) { e.target.value = cur; return; }
+      const nu = {}; Object.keys(users).forEach(k => nu[k === cur ? n : k] = users[k]); a.userpass = nu; markDirty(); renderBody(); } });
+    const pw = h('input', { type: 'text', value: users[name], oninput: e => { users[cur] = e.target.value; markDirty(); } });
+    tbody.append(h('tr', {}, h('td', {}, nm), h('td', {}, pw),
+      h('td', { style: 'white-space:nowrap' },
+        h('button', { class: 'btn sm', onclick: () => { pw.value = rnd(20); users[cur] = pw.value; markDirty(); } }, '🎲'), ' ',
+        h('button', { class: 'btn sm', onclick: () => copyUri(cur) }, 'Ссылка'), ' ',
+        h('button', { class: 'btn sm bad', onclick: () => { if (confirm('Удалить пользователя ' + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
+  });
+  const nn = h('input', { type: 'text', placeholder: 'новый пользователь' });
+  return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
+    h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка» копирует hysteria2:// URI (используются адрес сервера и SNI из «Настроек»; ссылка строится по сохранённому конфигу — сначала сохраните).'),
+    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Имя'), h('th', {}, 'Пароль'), h('th', {}, ''))), tbody),
+    h('div', { class: 'row', style: 'margin-top:12px' }, nn,
+      h('button', { class: 'btn pri', onclick: () => { const n = nn.value.trim(); if (!n || n in users) return; users[n] = rnd(20); markDirty(); renderBody(); } }, 'Добавить')));
+}
+async function copyUri(u) {
+  try {
+    if (S.dirty) toast('Есть несохранённые изменения — ссылка строится по сохранённому конфигу', 'err');
+    const r = await api('/api/uri?user=' + encodeURIComponent(u));
+    if (!r.uri) return toast('Не удалось собрать ссылку (нет в сохранённом конфиге)', 'err');
+    try { await navigator.clipboard.writeText(r.uri); toast('Скопировано'); } catch (e) { prompt('Ссылка:', r.uri); }
+    if (!S.panel.public_host) toast('Укажите адрес сервера в «Настройках» — сейчас в ссылке YOUR_HOST', 'err');
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+/* ───────── Outbounds ───────── */
+function renderOutbounds() {
+  const list = S.cfg.outbounds = S.cfg.outbounds || [];
+  const mk = (o, i) => {
+    const ty = o.type || 'direct';
+    const sub = (k, label, type, ph, opts) => {
+      o[ty] = o[ty] || {};
+      const v = o[ty][k];
+      const upd = x => { if (x === '' || x === undefined || x === false) delete o[ty][k]; else o[ty][k] = x; markDirty(); };
+      let el;
+      if (type === 'bool') el = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!v, onchange: e => upd(e.target.checked) }), 'вкл');
+      else if (type === 'select') el = h('select', { onchange: e => upd(e.target.value) }, opts.map(x => h('option', { value: x, selected: (v || '') === x }, x || '— по умолчанию —')));
+      else el = h('input', { type: 'text', value: v ?? '', placeholder: ph || '', oninput: e => upd(e.target.value.trim()) });
+      return h('div', { class: 'f' }, h('label', {}, label), h('div', {}, el));
+    };
+    const body = ty === 'direct' ? [sub('mode', 'Режим', 'select', '', ['', 'auto', '64', '46', '6', '4']), sub('bindIPv4', 'Bind IPv4', 'text', '1.2.3.4'), sub('bindIPv6', 'Bind IPv6', 'text', '2001:db8::1'), sub('bindDevice', 'Bind device', 'text', 'eth0'), sub('fastOpen', 'TCP Fast Open', 'bool')]
+      : ty === 'socks5' ? [sub('addr', 'Адрес', 'text', '127.0.0.1:1080'), sub('username', 'Логин', 'text'), sub('password', 'Пароль', 'text')]
+      : [sub('url', 'URL', 'text', 'http://user:pass@host:8080'), sub('insecure', 'Не проверять TLS', 'bool')];
+    return h('div', { class: 'item' },
+      h('div', { class: 'row' },
+        h('input', { type: 'text', value: o.name || '', placeholder: 'имя (напр. direct, warp)', oninput: e => { o.name = e.target.value.trim(); markDirty(); } }),
+        h('select', { onchange: e => { const old = o.type; delete o[old]; o.type = e.target.value; markDirty(); renderBody(); } },
+          ['direct', 'socks5', 'http'].map(x => h('option', { value: x, selected: x === ty }, x))),
+        h('button', { class: 'btn bad', onclick: () => { list.splice(i, 1); markDirty(); renderBody(); } }, '✕')),
+      body);
+  };
+  return h('div', { class: 'card' }, h('h3', {}, 'Outbounds'),
+    h('p', { class: 'sub' }, 'Исходящие маршруты для ACL. Имя используется в правилах, напр. warp(geosite:netflix). Без ACL трафик идёт напрямую.'),
+    list.map(mk),
+    h('button', { class: 'btn', onclick: () => { list.push({ name: '', type: 'direct' }); markDirty(); renderBody(); } }, '+ Добавить outbound'));
+}
+
+/* ───────── вкладки ───────── */
+const TABS = [{ id: 'overview', t: 'Обзор' }, ...SECTIONS.map(s => ({ id: s.id, t: s.title })),
+  { id: 'yaml', t: 'YAML' }, { id: 'logs', t: 'Логи' }, { id: 'settings', t: 'Настройки панели' }];
+const CFG_TABS = new Set([...SECTIONS.map(s => s.id), 'yaml']);
+
+async function renderBody() {
+  const m = $('#body'); if (!m) return;
+  const keepY = window.scrollY;
+  m.replaceChildren();
+  const sec = SECTIONS.find(s => s.id === S.tab);
+  if (sec) m.append(renderSection(sec));
+  else if (S.tab === 'overview') await viewOverview(m);
+  else if (S.tab === 'yaml') await viewYaml(m);
+  else if (S.tab === 'logs') await viewLogs(m);
+  else if (S.tab === 'settings') await viewSettings(m);
+  window.scrollTo(0, keepY);
+}
+
+const fmtB = n => { n = Number(n) || 0; const u = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(i ? 2 : 0) + ' ' + u[i]; };
+
+async function viewOverview(m) {
+  const svcBox = h('div', { class: 'card' }, 'Загрузка…'); m.append(svcBox);
+  const stBox = h('div', { class: 'card' }, 'Загрузка…'); m.append(stBox);
+  const paintSvc = s => { S.svc = s; svcBox.replaceChildren(h('h3', {}, 'Сервис Hysteria'),
+    h('p', { class: 'sub' }, s.service + (s.version ? ' · ' + s.version : '')),
+    h('div', { class: 'row', style: 'align-items:center' },
+      h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad'), style: 'flex:0 0 auto' }, s.active || '?'),
+      h('span', { class: 'pill', style: 'flex:0 0 auto' }, 'автозапуск: ' + (s.enabled || '?')), h('span', {}),
+      ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: 'Старт', restart: 'Рестарт', stop: 'Стоп' }[a])),
+      h('button', { class: 'btn', onclick: () => svcAct(s.enabled === 'enabled' ? 'disable' : 'enable', paintSvc) }, s.enabled === 'enabled' ? 'Откл. автозапуск' : 'Вкл. автозапуск'))); };
+  api('/api/service').then(paintSvc).catch(e => svcBox.textContent = e.message);
+  api('/api/stats').then(r => {
+    const tr = r.traffic || {}, on = r.online || {};
+    if (tr.error) { stBox.replaceChildren(h('h3', {}, 'Трафик и онлайн'), h('p', { class: 'sub' }, tr.error)); return; }
+    const users = Object.keys(tr);
+    const tx = users.reduce((a, k) => a + (tr[k].tx || 0), 0), rx = users.reduce((a, k) => a + (tr[k].rx || 0), 0);
+    stBox.replaceChildren(h('h3', {}, 'Трафик и онлайн'),
+      h('div', { class: 'grid3' }, h('div', {}, 'Онлайн', h('b', {}, Object.keys(on).length)), h('div', {}, '↑ отдано клиентам', h('b', {}, fmtB(tx))), h('div', {}, '↓ получено', h('b', {}, fmtB(rx)))),
+      users.length ? h('table', { style: 'margin-top:12px' }, h('thead', {}, h('tr', {}, ['Пользователь', 'Онлайн (устройств)', '↑', '↓'].map(x => h('th', {}, x)))),
+        h('tbody', {}, users.map(k => h('tr', {}, h('td', {}, k), h('td', {}, on[k] || 0), h('td', {}, fmtB(tr[k].tx)), h('td', {}, fmtB(tr[k].rx)))))) : null);
+  }).catch(e => stBox.textContent = e.message);
+}
+async function svcAct(a, paint) {
+  try { const r = await api('/api/service', 'POST', { action: a }); paint(r); toast(r.code ? r.out : 'Готово', r.code ? 'err' : 'ok'); } catch (e) { toast(e.message, 'err'); }
+}
+
+async function viewYaml(m) {
+  const box = h('pre', {}, 'Загрузка…'); m.append(h('div', { class: 'card' }, h('h3', {}, 'Итоговый config.yaml'), h('p', { class: 'sub' }, 'Предпросмотр того, что будет записано. Можно править вручную — тогда сохранение пойдёт из текстового поля.'), box,
+    h('div', { class: 'row', style: 'margin-top:10px' },
+      h('button', { class: 'btn', onclick: () => editRaw(m) }, 'Править вручную'),
+      h('button', { class: 'btn', onclick: () => showBackups(m) }, 'Резервные копии'), h('span', {}))));
+  try { box.textContent = (await api('/api/preview', 'POST', { config: S.cfg })).raw; } catch (e) { box.textContent = e.message; }
+}
+function editRaw(m) {
+  api('/api/preview', 'POST', { config: S.cfg }).then(r => {
+    m.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Ручное редактирование YAML'),
+      h('p', { class: 'sub' }, 'Будет записан ровно этот текст (после проверки синтаксиса).'),
+      h('textarea', { id: 'rawta', rows: 28, spellcheck: false }, r.raw),
+      h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { class: 'btn pri', onclick: () => saveRaw(false) }, 'Сохранить'),
+        h('button', { class: 'btn', onclick: () => saveRaw(true) }, 'Сохранить и перезапустить'), h('span', {}))));
+  });
+}
+async function saveRaw(restart) {
+  try { const r = await api('/api/config', 'PUT', { raw: $('#rawta').value, restart }); await reload(); toast(restart ? 'Сохранено, сервис перезапущен: ' + (r.restart?.active || '') : 'Сохранено'); renderBody(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function showBackups(m) {
+  const r = await api('/api/backups');
+  m.append(h('div', { class: 'card' }, h('h3', {}, 'Резервные копии'), h('p', { class: 'sub' }, 'Копия делается при каждом сохранении (хранится последние 30).'),
+    r.backups.length ? r.backups.map(n => h('div', { class: 'row', style: 'margin-bottom:6px' }, h('span', {}, n),
+      h('button', { class: 'btn sm', onclick: async () => { const b = await api('/api/backup?name=' + encodeURIComponent(n)); editRawWith(m, b.raw); } }, 'Открыть'))) : 'Пусто'));
+}
+function editRawWith(m, raw) {
+  m.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Копия конфига'), h('p', { class: 'sub' }, 'Проверьте и сохраните, чтобы восстановить.'),
+    h('textarea', { id: 'rawta', rows: 28, spellcheck: false }, raw),
+    h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn pri', onclick: () => saveRaw(false) }, 'Восстановить'), h('span', {}))));
+}
+
+async function viewLogs(m) {
+  const pre = h('pre', {}, 'Загрузка…'); const n = h('select', {}, [100, 200, 500, 1000].map(x => h('option', { value: x, selected: x === 200 }, 'последние ' + x)));
+  const load = async () => { try { pre.textContent = (await api('/api/logs?n=' + n.value)).logs || '(пусто)'; pre.scrollTop = pre.scrollHeight; } catch (e) { pre.textContent = e.message; } };
+  n.onchange = load;
+  m.append(h('div', { class: 'card' }, h('h3', {}, 'Логи (journalctl)'), h('div', { class: 'row', style: 'margin:10px 0' }, n, h('button', { class: 'btn', onclick: load }, 'Обновить'), h('span', {})), pre));
+  load();
+}
+
+async function viewSettings(m) {
+  const p = S.panel, inpf = (k, l, ph, hint) => { const i = h('input', { type: 'text', value: p[k] ?? '', placeholder: ph || '', oninput: e => p[k] = e.target.value }); return h('div', { class: 'f' }, h('label', {}, l), h('div', {}, i, hint ? h('div', { class: 'hint' }, hint) : null)); };
+  const insec = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!p.insecure, onchange: e => p.insecure = e.target.checked }), 'Добавлять insecure=1 (для самоподписанного сертификата без pin)');
+  m.append(h('div', { class: 'card' }, h('h3', {}, 'Панель'), h('p', { class: 'sub' }, 'Пути и параметры для генерации клиентских ссылок.'),
+    inpf('public_host', 'Адрес сервера', 'vpn.example.com или IP', 'Попадает в hysteria2://…@ХОСТ:порт'),
+    inpf('sni', 'SNI для клиентов', 'bing.com'), inpf('pin_sha256', 'pinSHA256', 'AA:BB:…', 'Отпечаток сертификата (заполняется при генерации).'),
+    h('div', { class: 'f' }, h('label', {}, 'insecure'), h('div', {}, insec)),
+    inpf('config_path', 'Путь к config.yaml', '/etc/hysteria/config.yaml'), inpf('service', 'systemd-сервис', 'hysteria-server.service'), inpf('binary', 'Бинарник hysteria', 'hysteria'),
+    h('button', { class: 'btn pri', onclick: async () => { try { await api('/api/panel', 'POST', p); toast('Сохранено'); await reload(); } catch (e) { toast(e.message, 'err'); } } }, 'Сохранить настройки')));
+  const o = h('input', { type: 'password', placeholder: 'текущий пароль' }), n = h('input', { type: 'password', placeholder: 'новый пароль (≥ 8 символов)' });
+  m.append(h('div', { class: 'card' }, h('h3', {}, 'Пароль администратора'), h('div', { class: 'row' }, o, n,
+    h('button', { class: 'btn', onclick: async () => { try { await api('/api/password', 'POST', { old: o.value, new: n.value }); toast('Пароль изменён, войдите заново'); S.authed = false; render(); } catch (e) { toast(e.message, 'err'); } } }, 'Сменить'))));
+}
+
+/* ───────── сохранение ───────── */
+async function save(restart) {
+  if (S.busy) return; S.busy = true;
+  try {
+    const r = await api('/api/config', 'PUT', { config: S.cfg, restart });
+    S.raw = r.raw; S.dirty = false; S.exists = true;
+    const d = $('#dirty'); if (d) d.hidden = true;
+    if (restart) { const a = r.restart; toast(a.code ? 'Ошибка рестарта: ' + a.out : 'Сохранено, сервис: ' + a.active, a.code ? 'err' : 'ok'); }
+    else toast('Сохранено. Чтобы применить — перезапустите сервис.');
+  } catch (e) { toast(e.message, 'err'); }
+  S.busy = false;
+}
+async function reload() { const r = await api('/api/config'); S.cfg = r.config; S.raw = r.raw; S.panel = r.panel; S.exists = r.exists; S.dirty = false; }
+
+/* ───────── каркас ───────── */
+function render() {
+  const root = $('#root'); root.replaceChildren();
+  if (S.authed === null) return;
+  if (!S.authed) {
+    const pw = h('input', { type: 'password', placeholder: 'Пароль', autofocus: true, onkeydown: e => e.key === 'Enter' && go() });
+    const go = async () => { try { await api('/api/login', 'POST', { password: pw.value }); S.authed = true; await boot(); } catch (e) { toast(e.message, 'err'); } };
+    root.append(h('div', { class: 'login card' }, h('h2', { style: 'margin-top:0' }, 'Hy2 Panel'), pw, h('button', { class: 'btn pri', style: 'width:100%;margin-top:10px', onclick: go }, 'Войти')));
+    return;
+  }
+  const nav = h('nav', {}, h('h1', {}, 'Hy2 ', h('span', {}, 'Panel'), S.version ? h('small', { style: 'color:var(--mut);font-weight:400;margin-left:6px' }, 'v' + S.version) : null));
+  TABS.forEach((t, i) => {
+    if (t.id === 'yaml' || t.id === 'overview') nav.append(h('div', { class: 'sep' }));
+    nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { S.tab = t.id; render(); } }, t.t));
+  });
+  nav.append(h('div', { class: 'sep' }), h('a', { onclick: async () => { await api('/api/logout', 'POST'); S.authed = false; render(); } }, 'Выйти'));
+  const title = TABS.find(t => t.id === S.tab).t;
+  const showSave = CFG_TABS.has(S.tab);
+  root.append(h('div', { class: 'app' }, nav, h('main', {},
+    h('div', { class: 'top' }, h('h2', {}, title), h('span', { id: 'dirty', class: 'dirty', hidden: !S.dirty }, '● есть несохранённые изменения'),
+      showSave && S.tab !== 'yaml' ? [h('button', { class: 'btn', onclick: () => save(false) }, 'Сохранить'), h('button', { class: 'btn pri', onclick: () => save(true) }, 'Сохранить и применить')] : null),
+    !S.exists ? h('div', { class: 'card' }, 'Файл конфига ещё не создан — показан шаблон. Настройте параметры и сохраните.') : null,
+    h('div', { id: 'body' }))));
+  renderBody();
+}
+async function boot() { try { await reload(); } catch (e) { toast(e.message, 'err'); } render(); }
+window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+(async () => { try { const ss = await api('/api/session'); S.authed = ss.authed; S.version = ss.version || ''; } catch (e) { S.authed = false; } S.authed ? boot() : render(); })();
+</script>
+</body>
+</html>

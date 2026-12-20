@@ -26,7 +26,7 @@ SIGN="Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 Claude-Session: $SESSION_LINK"
 git add -u && git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "$2
 
-$3
+$(printf '%b' "$3")
 
 $SIGN"
 git push -q origin HEAD:main && git log --oneline -2

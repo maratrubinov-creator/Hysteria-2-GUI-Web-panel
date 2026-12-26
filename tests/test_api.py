@@ -1090,6 +1090,126 @@ class Api(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_17_backup_export_import_alerts_and_client_compat(self):
+        from unittest.mock import patch
+        import yaml
+
+        self.assertEqual(self.call("/api/backup/export", "POST", {}, auth=False)[0], 401)
+        self.assertEqual(self.call("/api/backup/import", "POST", {}, auth=False, ctype="text/plain")[0], 415)
+        self.assertEqual(self.call("/api/alerts", auth=False)[0], 401)
+        self.assertEqual(self.call("/api/alerts", "POST", {}, auth=False, ctype="text/plain")[0], 415)
+
+        ck = self.cookie or self.login()
+        managed = str(self.cfg.parent / "caddy-tls" / "current" / "chain.crt")
+        orig_cfg = {
+            "listen": ":443",
+            "tls": {"cert": managed, "key": str(self.cfg.parent / "caddy-tls" / "current" / "server.key")},
+            "obfs": {"type": "salamander", "salamander": {"password": "obfs-matrix-pw"}},
+            "auth": {"type": "userpass", "userpass": {"alice": "a-pass", "bob": "b-pass"}},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": orig_cfg}, cookie=ck)[0], 200)
+        self.assertEqual(
+            self.call("/api/panel", "POST", {
+                "public_host": "panel.example.com",
+                "sni": "panel.example.com",
+                "port_hopping": "20000-50000",
+                "pin_sha256": "",
+                "insecure": False,
+            }, cookie=ck)[0],
+            200,
+        )
+        self.assertEqual(self.call("/api/users/meta", "POST", {"user": "alice", "note": "backup-note"}, cookie=ck)[0], 200)
+
+        # Матрица совместимости клиентов (hysteria, xray/v2rayNG, singbox) на доверенном TLS + obfs + mport
+        for fmt in ("hysteria", "xray", "singbox"):
+            st, cc, _ = self.call(f"/api/client-config?user=alice&format={fmt}", cookie=ck)
+            self.assertEqual(st, 200, fmt)
+            self.assertTrue(cc["trusted_tls"])
+            raw = cc["content"]
+            for forbidden in ("insecure", "pinSHA256", "allowInsecure", "pinnedPeerCertSha256"):
+                self.assertNotIn(forbidden, raw, (fmt, forbidden))
+            obj = yaml.safe_load(raw) if fmt == "hysteria" else json.loads(raw)
+            if fmt == "hysteria":
+                self.assertEqual(obj["tls"], {"sni": "panel.example.com"})
+                self.assertEqual(obj["obfs"]["type"], "salamander")
+                self.assertEqual(obj["transport"]["udp"]["hopInterval"], "30s")
+            elif fmt == "xray":
+                stream = obj["outbounds"][0]["streamSettings"]
+                self.assertEqual(stream["tlsSettings"], {"alpn": ["h3"], "serverName": "panel.example.com"})
+                self.assertEqual({m["type"] for m in stream["finalmask"]["udp"]}, {"salamander", "udphop"})
+            else:
+                ob = obj["outbounds"][0]
+                self.assertEqual(ob["tls"], {"enabled": True, "server_name": "panel.example.com"})
+                self.assertEqual(ob["obfs"]["type"], "salamander")
+                self.assertEqual(ob["server_ports"], ["20000:50000"])
+
+        # Зашифрованный снимок (экспорт -> валидация ошибок -> импорт)
+        if shutil.which("openssl"):
+            self.assertEqual(self.call("/api/backup/export", "POST", {"passphrase": "short"}, cookie=ck)[0], 422)
+            st, exp, _ = self.call("/api/backup/export", "POST", {"passphrase": "strong-backup-pass"}, cookie=ck)
+            self.assertEqual(st, 200)
+            self.assertTrue(exp["filename"].endswith(".hy2bak"))
+            blob = exp["content"]
+
+            self.assertEqual(
+                self.call("/api/backup/import", "POST", {"content": blob, "passphrase": "wrong-backup-pass", "restart": False}, cookie=ck)[0],
+                422,
+            )
+            tampered = json.loads(blob)
+            tampered["mac"] = "00" * 32
+            self.assertEqual(
+                self.call("/api/backup/import", "POST", {"content": json.dumps(tampered), "passphrase": "strong-backup-pass", "restart": False}, cookie=ck)[0],
+                422,
+            )
+
+            # Изменяем заметку и config, затем восстанавливаем из снимка
+            self.call("/api/users/meta", "POST", {"user": "alice", "note": "changed"}, cookie=ck)
+            pw_hash_before = json.loads((self.data_dir / "panel.json").read_text("utf-8"))["password_hash"]
+            st, imp, _ = self.call(
+                "/api/backup/import", "POST",
+                {"content": blob, "passphrase": "strong-backup-pass", "restart": False},
+                cookie=ck,
+            )
+            self.assertEqual(st, 200)
+            self.assertEqual(imp["users"]["alice"]["note"], "backup-note")
+            self.assertEqual(imp["panel"]["port_hopping"], "20000-50000")
+            pw_hash_after = json.loads((self.data_dir / "panel.json").read_text("utf-8"))["password_hash"]
+            self.assertEqual(pw_hash_before, pw_hash_after)
+
+        # Telegram alerts: валидация, сокрытие токена, clear_token и cooldown дедупликация
+        fake_tok = "12345678:ABCDEFGHIJKLMNOPQRSTUVWXYZabcd"
+        self.assertEqual(self.call("/api/alerts", "POST", {"bot_token": "bad"}, cookie=ck)[0], 422)
+        self.assertEqual(self.call("/api/alerts", "POST", {"chat_id": "bad chat id"}, cookie=ck)[0], 422)
+        self.assertEqual(self.call("/api/alerts", "POST", {"enabled": True}, cookie=ck)[0], 422)
+        st, al, _ = self.call("/api/alerts", "POST", {
+            "enabled": True, "bot_token": fake_tok, "chat_id": "-1001234567", "tls_warn_days": 14,
+        }, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertTrue(al["alerts"]["has_bot_token"])
+        self.assertNotIn(fake_tok, json.dumps(al))
+        self.assertNotIn(fake_tok, json.dumps(self.call("/api/alerts", cookie=ck)[1]))
+        st, al2, _ = self.call("/api/alerts", "POST", {"clear_token": True}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertFalse(al2["alerts"]["has_bot_token"])
+        self.assertFalse(al2["alerts"]["enabled"])
+
+        with tempfile.TemporaryDirectory() as td_dir:
+            p_obj = hy_server.Panel(Path(td_dir))
+            hy_server.update_alerts(p_obj, {"enabled": True, "bot_token": fake_tok, "chat_id": "-1001234567", "tls_warn_days": 14})
+            bad_st = {"active": "failed", "tls": {"mode": "domain", "days_left": 3, "expires_at": "2026-12-30", "timer": "inactive"}}
+            ok_st = {"active": "active", "tls": {"mode": "domain", "days_left": 60, "expires_at": "2027-02-25", "timer": "active"}}
+            with patch.object(hy_server, "service_status", return_value=bad_st), patch.object(hy_server, "send_telegram_alert") as m_send:
+                s1 = hy_server.check_health_alerts(p_obj, now_mono=100.0)
+                s2 = hy_server.check_health_alerts(p_obj, now_mono=200.0)
+                s3 = hy_server.check_health_alerts(p_obj, now_mono=100.0 + 43201.0)
+                self.assertEqual(set(s1), {"svc_down", "tls_expiring", "tls_timer_down"})
+                self.assertEqual(s2, [])
+                self.assertEqual(set(s3), {"svc_down", "tls_expiring", "tls_timer_down"})
+                self.assertEqual(m_send.call_count, 6)
+            with patch.object(hy_server, "service_status", return_value=ok_st):
+                self.assertEqual(hy_server.check_health_alerts(p_obj, now_mono=50000.0), [])
+                self.assertEqual(p_obj._alert_sent, {})
+
 
 if __name__ == "__main__":
     unittest.main()

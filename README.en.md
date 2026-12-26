@@ -30,7 +30,9 @@ During setup, the installer asks for your domain, installs Hysteria 2 and Caddy,
 
 ## Features
 
-- **Fluent Design UI:** dark & light themes (`prefers-color-scheme`), Mica/Acrylic surfaces, Fluent Toggle Switches, responsive layout, and balanced spacing across all screens (including the login screen).
+- **Fluent Design UI (RU / EN):** dark & light themes (`prefers-color-scheme`), built-in **RU / EN** language switch (persisted in browser), Mica/Acrylic surfaces, Fluent Toggle Switches, responsive layout, and balanced spacing across all screens (including the login screen).
+- **Encrypted backup & server migration:** export and restore `config.yaml`, link settings, and user metadata in an encrypted `.hy2bak` snapshot (`AES-256-CBC + PBKDF2-HMAC-SHA256 + HMAC-SHA256`) without overwriting the admin password or session secret.
+- **Optional Telegram alerts:** notifications for `hysteria-server` downtime, expiring TLS certificates, and `hy2-domain-tls.timer` failures (12h cooldown); the bot token is never returned via the API.
 - **Stealth domain access:** automatic HTTPS via Caddy (Let's Encrypt) with HTTP/3 disabled (`protocols h1 h2`, keeping UDP 443 free for Hysteria 2), random secret URL path key, and a masquerade page on all other URLs.
 - **Full Hysteria 2 control:** listen address, TLS/ACME (http, tls, dns), Salamander obfs, QUIC, bandwidth/BBR/Brutal, auth (`password`, `userpass`, `http`, `command`), DNS resolver, sniff, ACL, outbounds (`direct`, `socks5`, `http`), masquerade, traffic stats.
 - **Users, links, QR, config files & subscriptions:** search by username or note, generate passwords, disable/re-enable users while preserving passwords, optional **traffic quotas (GB)** and **expiration dates** with automatic enforcement, copy `hysteria2://` URIs (including `auth.type=password`), view offline **QR codes** (`GET /api/qr`), download client configs (`Hysteria 2 .yaml`, `v2rayN / v2rayNG .json`, `sing-box .json`), and share per-user **subscription URLs** (`/<key>/sub/<token>?format=base64|uri|hysteria|xray|singbox`) without `insecure` or `pinSHA256` on trusted domain certificates.

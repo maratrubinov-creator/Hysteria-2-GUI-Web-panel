@@ -28,8 +28,10 @@ done
 command -v systemctl >/dev/null && [[ -d /run/systemd/system ]] || die "Требуется запущенный systemd"
 exec 9>/run/hy2-panel-install.lock
 flock -n 9 || die "Установка уже выполняется"
-if [[ -z "$LISTEN" && -f "$UNIT" ]]; then
-  LISTEN=$(awk '/^ExecStart=/ {for(i=1;i<NF;i++) if($i=="--listen") print $(i+1)}' "$UNIT")
+old_listen=
+if [[ -f "$UNIT" ]]; then
+  old_listen=$(awk '/^ExecStart=/ {for(i=1;i<NF;i++) if($i=="--listen") print $(i+1)}' "$UNIT")
+  LISTEN=${LISTEN:-$old_listen}
   [[ -n "$LISTEN" ]] || die "Укажите адрес существующей панели явно"
 fi
 LISTEN=${LISTEN:-127.0.0.1:8787}
@@ -108,7 +110,17 @@ backup() {
   local file=$1 n=${#files[@]}
   [[ ! -L "$file" && ( ! -e "$file" || -f "$file" ) ]] || die "Нестандартный файл: $file"
   if [[ -e "$file" ]]; then cp -a -- "$file" "$tmp/$n"; fi
+  printf '%s %s\n' "$n" "$file" >>"$tmp/files.txt"
   files+=("$file")
+}
+ready() {
+  active "$panel" &&
+    curl --noproxy '*' -fsS --max-time 2 "$1/api/session" 2>/dev/null |
+    /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(not (d.get("authed") is False and d.get("version")))' 2>/dev/null
+}
+wait_api() {
+  for _ in {1..10}; do ready "$1" && return 0; sleep 1; done
+  return 1
 }
 rollback() {
   local rc=$? n failed=0
@@ -132,7 +144,14 @@ rollback() {
     if (( panel_changed )); then
       if (( pe )); then systemctl enable "$panel" || failed=1; fi
       systemctl reset-failed "$panel" 2>/dev/null || true
-      if (( pa )); then systemctl start "$panel" || failed=1; fi
+      if (( pa )); then
+        systemctl start "$panel" || failed=1
+        if [[ "$old_listen" =~ ^([0-9.]+|localhost):[0-9]+$ ]]; then
+          wait_api "http://${old_listen/#0.0.0.0:/127.0.0.1:}" || failed=1
+        else
+          active "$panel" || failed=1
+        fi
+      fi
     fi
     rc=1
   fi
@@ -233,13 +252,7 @@ systemctl daemon-reload
 systemctl enable "$panel"
 systemctl restart "$panel"
 url="http://${LISTEN/#0.0.0.0:/127.0.0.1:}"
-ready() {
-  active "$panel" &&
-    curl --noproxy '*' -fsS --max-time 2 "$url/api/session" 2>/dev/null |
-    /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(not (d.get("authed") is False and d.get("version")))' 2>/dev/null
-}
-for _ in {1..10}; do ready && break; sleep 1; done
-ready || die "Нет ответа от API панели, проверьте journalctl -u $panel"
+wait_api "$url" || die "Нет ответа от API панели, проверьте journalctl -u $panel"
 if (( ! SKIP )); then active "$hy" || die "Hysteria остановилась"; fi
 if (( fresh )) && command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; then
   ufw allow "$PORT/udp"

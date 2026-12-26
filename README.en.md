@@ -16,22 +16,21 @@ A lightweight web panel for a [Hysteria 2](https://v2.hysteria.network/) server:
 
 ## Install
 
-One command on a clean server (Debian, Ubuntu and alike, as root, over SSH). The installer installs Hysteria 2 with the official script, creates a self-signed certificate and a working config, starts the server, then installs the panel. If Hysteria is already installed, its config is left alone.
+Use a Debian or Ubuntu server with systemd and Git. The default installation uses the official Hysteria 2 installer when needed, creates a certificate and a first user for a new configuration, and checks both services and the panel API.
 
 ```bash
 git clone https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel
 cd Hysteria-2-GUI-Web-panel
-sudo ./install.sh                 # panel on 127.0.0.1:8787
-sudo ./install.sh 0.0.0.0:8787    # expose it (better behind an HTTPS proxy)
+sudo ./install.sh
 ```
 
-Optional variables: `HY2_PORT` (Hysteria UDP port, default 443), `HY2_SNI` (default bing.com), `HY2_HOST` (server address for links; detected automatically otherwise), `HY2_SKIP_SERVER=1` (install the panel only).
+Save the admin password printed after the first successful installation. Connect from your computer with `ssh -L 8787:127.0.0.1:8787 root@server`, then open http://127.0.0.1:8787. Find client credentials under Users. Keep the listener private, or use an HTTPS reverse proxy.
 
-The installer prints the admin password at the end (later: `journalctl -u hy2-panel | grep Пароль`). Open the panel through an SSH tunnel: `ssh -L 8787:127.0.0.1:8787 root@server`, then http://127.0.0.1:8787. A first user `user1` is already created; see its password and client link in the panel ("Users").
-
-Open the Hysteria UDP port on the server firewall (the installer does it only for an active `ufw`).
-
-Update: `git pull && sudo ./install.sh`. Settings and the password stay in `/etc/hy2-panel`.
+- Update from the repository with `git pull --ff-only && sudo ./install.sh`. The current panel address, password and settings are retained. Pass an explicit IPv4:port to change the listener.
+- For a new configuration, set `HY2_PORT` (UDP 443), `HY2_SNI` (bing.com) and `HY2_HOST` (auto-detected if omitted) with `sudo env`. Check the server and provider firewalls. Only an active UFW gets an automatic rule on first setup.
+- An existing nonempty config is preserved. If the binary is missing, restore it separately. For a custom Hysteria service or panel-only install, use `sudo env HY2_SKIP_SERVER=1 ./install.sh`. Verify the config path and service name in the panel.
+- To recover access run `sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password` from the trusted checkout. This reinstalls the panel, generates a new password and invalidates existing sessions. Rotate any old password recorded by earlier versions in the journal.
+- On failure the installer attempts to restore replaced files and the previous service state. Packages, the upstream binary, service definitions created by the upstream installer and its system account may remain. Keep an independent backup. Local checks do not confirm external connectivity.
 
 Manual run: `python3 server.py --listen 127.0.0.1:8787 --data ./data --config ./config.yaml`.
 

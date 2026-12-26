@@ -2,6 +2,16 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.1.1
+- **ASCII validation for `trafficStats.secret`:** added server-side validation in `validate()` plus friendly non-ASCII error handling in `stats_call()` / `stats_kick()` (preventing `UnicodeEncodeError: 'latin-1' codec`), UI hint in *Statistics*, and unit tests in `tests/test_api.py`.
+- **Always-on live statistics:** *Overview* now automatically refreshes `/api/stats` every 5 seconds with a subtle `● 5s` indicator, overlap protection, and automatic pause/resume on `visibilitychange` (removing the manual toggle).
+- **Fluent 2 Modal Dialogs:** moved user *Settings*, *QR Code*, and *Config File* from bottom-of-page cards into centered Fluent 2 modal dialogs (dimmed backdrop, `Esc` / backdrop dismiss, standard DialogFooter action alignment).
+- **Fluent 2 button & layout polish:**
+  - **Overview:** single-row Service Control CommandBar (`[Test connection] [Start] [Restart] [Stop]` left, `[Autostart] [Refresh]` right) and non-breaking TLS expiry date in the KPI card.
+  - **Users:** grouped `👁`/`🎲` subtle icon buttons inline inside the *Password* cell, cleaned up the *Actions* column, and tightened the Add-user footer.
+  - **Main / YAML / Panel Settings:** symmetric `.card-head` / `.card-foot` bars with destructive actions pushed right, Fluent 2 segmented controls (`.seg`) for Language & Theme, *Check for updates* aligned in the card header, structured Admin Password form rows, styled file input, and subtle sidebar footer buttons with a logout icon.
+- Refreshed screenshots under `docs/screenshots/`.
+
 ## 1.1.0
 - **Fluent 2 Design System:** upgraded [index.html](index.html) with crisp layered neutral surfaces (no heavy Acrylic/blur), `shadow4` elevation, `#0f6cbd` / `#115ea3` / `#479ef5` brand ramp, bottom focus hairline, inline CSP-safe SVG sidebar icons, and a `domain · TLS` sidebar status strip.
 - **Theme switcher (Auto / Light / Dark):** quick `☀`/`☾` toggle on the login screen and sidebar footer plus a 3-way selector in *Panel Settings* (persisted in `localStorage`).

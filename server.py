@@ -41,7 +41,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -413,6 +413,10 @@ def _is_nonempty_str(val) -> bool:
     return isinstance(val, str) and bool(val.strip())
 
 
+def _valid_ascii_header(val: str) -> bool:
+    return isinstance(val, str) and all(0x21 <= ord(ch) <= 0x7E for ch in val)
+
+
 def _listen_port(val: str):
     if not isinstance(val, str):
         return None
@@ -503,6 +507,15 @@ def validate(raw: str, caddy_active: bool = False):
             sal = obfs.get("salamander")
             if not isinstance(sal, dict) or not _is_nonempty_str(sal.get("password")):
                 return False, "obfs.type=salamander, но password пуст"
+
+    if "trafficStats" in obj and obj["trafficStats"] is not None:
+        ts = obj["trafficStats"]
+        if not isinstance(ts, dict):
+            return False, "trafficStats должен быть словарём"
+        sec = ts.get("secret")
+        if sec is not None and sec != "":
+            if not isinstance(sec, str) or not _valid_ascii_header(sec):
+                return False, "trafficStats.secret должен содержать только ASCII-символы (латиница, цифры и знаки без пробелов)"
 
     if "outbounds" in obj and obj["outbounds"] is not None:
         obs = obj["outbounds"]
@@ -683,12 +696,15 @@ def stats_call(panel: Panel, path: str):
         return {"error": "trafficStats.listen должен указывать на локальный адрес (127.0.0.1 или ::1)"}
     req = urllib.request.Request(f"http://{host}{path}")
     if ts.get("secret"):
-        req.add_header("Authorization", str(ts["secret"]))
+        sec = str(ts["secret"])
+        if not _valid_ascii_header(sec):
+            return {"error": "trafficStats.secret содержит недопустимые не-ASCII символы — откройте раздел «Статистика» и нажмите «Сгенерировать»"}
+        req.add_header("Authorization", sec)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
     try:
         with opener.open(req, timeout=4) as r:
             return json.loads(r.read().decode() or "{}")
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, UnicodeEncodeError) as e:
         return {"error": f"API статистики недоступен: {e}"}
 
 
@@ -708,13 +724,16 @@ def stats_kick(panel: Panel, user: str) -> dict:
     req = urllib.request.Request(f"http://{host}/kick", data=body, method="POST")
     req.add_header("Content-Type", "application/json")
     if ts.get("secret"):
-        req.add_header("Authorization", str(ts["secret"]))
+        sec = str(ts["secret"])
+        if not _valid_ascii_header(sec):
+            return {"error": "trafficStats.secret содержит недопустимые не-ASCII символы — откройте раздел «Статистика» и нажмите «Сгенерировать»"}
+        req.add_header("Authorization", sec)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
     try:
         with opener.open(req, timeout=4) as r:
             r.read()
         return {"ok": True}
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, UnicodeEncodeError) as e:
         return {"error": f"Не удалось отключить пользователя: {e}"}
 
 

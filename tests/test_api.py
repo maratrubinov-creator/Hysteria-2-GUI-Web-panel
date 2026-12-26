@@ -3,6 +3,7 @@
 """
 import io
 import json
+import shutil
 import socket
 import subprocess
 import sys
@@ -501,6 +502,41 @@ class Api(unittest.TestCase):
         self.assertIn("user1", c["auth"]["userpass"])
         self.assertEqual(c["trafficStats"]["listen"], "127.0.0.1:9999")
         self.assertTrue(c["trafficStats"].get("secret"))
+        self.assertIn("panel", d)
+
+        if shutil.which("openssl"):
+            st_c, cert_d, _ = self.call("/api/selfsigned", "POST", {"cn": "bing.com"}, cookie=ck)
+            self.assertEqual(st_c, 200)
+            real_pin = cert_d["pin_sha256"]
+            # Искажаем pin_sha256 и выключаем insecure, проверяем что reset синхронизирует их обратно с сертификатом
+            self.assertEqual(
+                self.call("/api/panel", "POST", {"pin_sha256": "00" * 32, "insecure": False}, cookie=ck)[0],
+                200,
+            )
+            st_r, r_d, _ = self.call("/api/config/reset", "POST", {"restart": False}, cookie=ck)
+            self.assertEqual(st_r, 200)
+            self.assertEqual(r_d["panel"]["pin_sha256"], real_pin)
+            self.assertTrue(r_d["panel"]["insecure"])
+
+    def test_11_self_test_api(self):
+        self.assertEqual(self.call("/api/test", "POST", {}, auth=False)[0], 401)
+        self.assertEqual(self.call("/api/test", "POST", {}, auth=False, ctype="text/plain")[0], 415)
+
+        ck = self.cookie or self.login()
+        secret_pw = "super-secret-hy2-pass-xyz"
+        cfg = {
+            "listen": ":443",
+            "tls": {"cert": str(self.cfg.parent / "server.crt"), "key": str(self.cfg.parent / "server.key")},
+            "auth": {"type": "userpass", "userpass": {"user1": secret_pw}},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": cfg}, cookie=ck)[0], 200)
+        st, d, _ = self.call("/api/test", "POST", {}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertIsInstance(d.get("ok"), bool)
+        self.assertIsInstance(d.get("checks"), list)
+        self.assertTrue(d["checks"])
+        self.assertIsInstance(d.get("summary"), str)
+        self.assertNotIn(secret_pw, json.dumps(d, ensure_ascii=False))
 
 
 if __name__ == "__main__":

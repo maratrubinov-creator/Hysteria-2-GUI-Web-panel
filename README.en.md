@@ -52,7 +52,9 @@ Fresh installations (and the panel's template) use the original minimal config (
 | `masquerade` | `proxy` (`https://www.<SNI>`, `rewriteHost: true`) | Masks HTTP/3 requests on UDP 443 as a regular website |
 | `trafficStats` | `127.0.0.1:9999` + random `secret` | Loopback-only traffic & online stats API |
 
-You can restore these defaults at any time using the **Reset to defaults** (*«Сбросить к изначальным»*) button in *Main* or *YAML* (`POST /api/config/reset`): existing users and `trafficStats` are preserved, the current `config.yaml` is backed up, and the service restarts (with automatic rollback on failure).
+You can restore these defaults at any time using the **Reset to defaults** (*«Сбросить к изначальным»*) button in *Main* or *YAML* (`POST /api/config/reset`): existing users and `trafficStats` are preserved, `pinSHA256` and `insecure` are automatically synced with the real TLS certificate, the current `config.yaml` is backed up, and the service restarts (with automatic rollback on failure).
+
+You can also run a quick diagnostics check via **Test connection** (*«Проверить подключение»*) in *Overview* or *Main* (`POST /api/test`): it checks `config.yaml`, whether `pinSHA256` matches the certificate file, whether the server host is set, the service status, and a real local `hysteria client` handshake (without exposing passwords).
 
 Self-signed client links include both `insecure=1` and colon-free hex `pinSHA256`, which is required by Hysteria 2 clients (`hysteria`, `v2rayN`/`v2rayNG`, `Hiddify`, `sing-box`, etc.).
 

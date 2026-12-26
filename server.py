@@ -16,6 +16,7 @@ import re
 import secrets
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -39,7 +40,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -135,6 +136,7 @@ class Panel:
         self.dir = data_dir
         self.file = data_dir / "panel.json"
         self._lock = threading.RLock()
+        self._test_lock = threading.Lock()
         self.lock_fail = {}  # ip -> (count, until, last_seen)
         self.revoked = {}  # nonce -> exp
         self.secure_cookie = False
@@ -254,6 +256,43 @@ def read_hy_config(panel: Panel):
         return DEFAULT_HY_CONFIG, yaml.safe_dump(DEFAULT_HY_CONFIG, sort_keys=False, allow_unicode=True), False
     raw = path.read_text("utf-8")
     return (yaml.safe_load(raw) or {}), raw, True
+
+
+def _read_cert_info(cert_path: str) -> dict:
+    """Читает SHA-256 отпечаток и опционально SNI (DNS SAN/CN) из PEM-сертификата."""
+    if not _is_nonempty_str(cert_path):
+        return {}
+    path = Path(cert_path.strip())
+    if not path.is_file():
+        return {}
+    code, out = run(["openssl", "x509", "-noout", "-fingerprint", "-sha256", "-in", str(path)], 10)
+    if code != 0 or "=" not in out:
+        return {}
+    pin = out.split("=", 1)[-1].strip()
+    if not PIN_RE.match(pin):
+        return {}
+    info = {"pin_sha256": pin}
+    code2, out2 = run(["openssl", "x509", "-noout", "-ext", "subjectAltName", "-subject", "-in", str(path)], 10)
+    if code2 == 0 and out2:
+        m_san = re.search(r"DNS:([A-Za-z0-9.-]+)", out2)
+        m_cn = re.search(r"CN\s*=\s*([A-Za-z0-9.-]+)", out2)
+        cand = (m_san.group(1) if m_san else (m_cn.group(1) if m_cn else "")).strip()
+        if cand and _valid_cn_or_ip(cand):
+            info["sni"] = cand
+    return info
+
+
+def sync_panel_cert_pin(panel: Panel, cert_path: str) -> dict:
+    """Синхронизирует pin_sha256/insecure (и пустой sni) в panel.json с файлом сертификата."""
+    info = _read_cert_info(cert_path)
+    if info.get("pin_sha256"):
+        with panel._lock:
+            panel.data["pin_sha256"] = info["pin_sha256"]
+            panel.data["insecure"] = True
+            if not (panel.data.get("sni") or "").strip() and info.get("sni"):
+                panel.data["sni"] = info["sni"]
+            panel.save()
+    return info
 
 
 def build_default_hy_config(panel: Panel) -> dict:
@@ -598,6 +637,267 @@ def gen_selfsigned(panel: Panel, cn: str, cert_path: str = None, key_path: str =
     return {"cert": str(cert), "key": str(key), "pin_sha256": pin}
 
 
+def _free_loopback_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_hy_connection(panel: Panel) -> dict:
+    """Проверяет конфиг, совпадение pinSHA256, службу и локальный вход hysteria client без вывода секретов."""
+    if not panel._test_lock.acquire(blocking=False):
+        return {"ok": False, "busy": True, "error": "Проверка уже выполняется"}
+    checks = []
+    pin_match = None
+    latency_ms = None
+    try:
+        cfg, raw, exists = read_hy_config(panel)
+        if not exists or not isinstance(cfg, dict):
+            checks.append({"name": "Конфиг", "ok": False, "detail": "Файл config.yaml ещё не создан"})
+            return {"ok": False, "pin_match": None, "latency_ms": None, "checks": checks, "summary": checks[-1]["detail"]}
+        valid, vmsg = validate(raw)
+        checks.append({
+            "name": "Конфиг",
+            "ok": valid,
+            "detail": "config.yaml корректен" if valid else f"Ошибка config.yaml: {vmsg}",
+        })
+        if not valid:
+            return {"ok": False, "pin_match": None, "latency_ms": None, "checks": checks, "summary": checks[-1]["detail"]}
+
+        if not cfg.get("acme"):
+            cert_path = str((cfg.get("tls") or {}).get("cert") or "").strip()
+            cert_info = _read_cert_info(cert_path)
+            if cert_info.get("pin_sha256"):
+                cert_hex = cert_info["pin_sha256"].replace(":", "").lower()
+                panel_hex = (panel.data.get("pin_sha256") or "").strip().replace(":", "").lower()
+                if not panel_hex:
+                    pin_match = False
+                    checks.append({
+                        "name": "Сертификат и pinSHA256",
+                        "ok": False,
+                        "detail": "pinSHA256 не задан в настройках панели (нажмите «Сбросить к изначальным»)",
+                    })
+                elif panel_hex == cert_hex:
+                    pin_match = True
+                    checks.append({
+                        "name": "Сертификат и pinSHA256",
+                        "ok": True,
+                        "detail": "Отпечаток pinSHA256 совпадает с файлом сертификата",
+                    })
+                else:
+                    pin_match = False
+                    checks.append({
+                        "name": "Сертификат и pinSHA256",
+                        "ok": False,
+                        "detail": "Отпечаток pinSHA256 в панели не совпадает с сертификатом на сервере (нажмите «Сбросить к изначальным»)",
+                    })
+            else:
+                exists_cert = bool(cert_path) and Path(cert_path).is_file()
+                checks.append({
+                    "name": "Сертификат и pinSHA256",
+                    "ok": exists_cert,
+                    "detail": (
+                        "Файл сертификата найден (openssl недоступен для сверки)"
+                        if exists_cert
+                        else "Файл сертификата не найден"
+                    ),
+                })
+
+        public_host = (panel.data.get("public_host") or "").strip()
+        checks.append({
+            "name": "Адрес сервера",
+            "ok": bool(public_host),
+            "detail": (
+                "Адрес сервера задан"
+                if public_host
+                else "Не указан «Адрес сервера» в Настройках панели (в ссылках будет YOUR_HOST)"
+            ),
+        })
+
+        st = service_status(panel)
+        svc_active = st.get("active") == "active"
+        checks.append({
+            "name": "Служба Hysteria",
+            "ok": svc_active,
+            "detail": f"{st.get('service')} ({st.get('active')})",
+        })
+
+        auth = cfg.get("auth") or {}
+        atype = auth.get("type")
+        if not svc_active:
+            checks.append({
+                "name": "Локальное подключение",
+                "ok": False,
+                "detail": "Служба Hysteria не запущена — тест подключения пропущен",
+            })
+        elif atype not in ("userpass", "password"):
+            checks.append({
+                "name": "Локальное подключение",
+                "ok": True,
+                "detail": f"Пропущено для auth.type={atype}",
+            })
+        else:
+            auth_str = ""
+            if atype == "userpass":
+                up = auth.get("userpass") or {}
+                if isinstance(up, dict) and up:
+                    first_u, first_pw = next(iter(up.items()))
+                    auth_str = f"{first_u}:{first_pw}"
+            elif atype == "password":
+                auth_str = str(auth.get("password") or "")
+
+            listen = str(cfg.get("listen", ":443"))
+            port_raw = listen.rsplit(":", 1)[-1]
+            port = port_raw if port_raw.isdigit() and 1 <= int(port_raw) <= 65535 else "443"
+            sni = (panel.data.get("sni") or "").strip()
+            if cfg.get("acme"):
+                domains = cfg["acme"].get("domains") or []
+                tls_cfg = {"sni": sni or (domains[0] if domains else "localhost")}
+            else:
+                pin_hex = (panel.data.get("pin_sha256") or "").strip().replace(":", "").lower()
+                tls_cfg = {
+                    "sni": sni or "bing.com",
+                    "insecure": bool(pin_hex or panel.data.get("insecure")),
+                }
+                if pin_hex:
+                    tls_cfg["pinSHA256"] = pin_hex
+
+            cli_cfg = {
+                "server": f"127.0.0.1:{port}",
+                "auth": auth_str,
+                "tls": tls_cfg,
+                "socks5": {"listen": f"127.0.0.1:{_free_loopback_port()}"},
+            }
+            obfs = cfg.get("obfs") or {}
+            if obfs.get("type") == "salamander" and (obfs.get("salamander") or {}).get("password"):
+                cli_cfg["obfs"] = {
+                    "type": "salamander",
+                    "salamander": {"password": obfs["salamander"]["password"]},
+                }
+
+            binary = panel.data.get("binary") or "hysteria"
+            connected = False
+            low_out = ""
+            t0 = time.monotonic()
+            proc = None
+            with tempfile.TemporaryDirectory(prefix="hy2-test-") as td:
+                try:
+                    os.chmod(td, 0o700)
+                except OSError:
+                    pass
+                cfg_file = Path(td) / "client.yaml"
+                _atomic_write(cfg_file, yaml.safe_dump(cli_cfg, sort_keys=False), 0o600)
+                lines = []
+                done_ev = threading.Event()
+                try:
+                    proc = subprocess.Popen(
+                        [binary, "client", "-c", str(cfg_file)],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                    )
+
+                    def _reader():
+                        try:
+                            for line in proc.stdout:
+                                lines.append(line)
+                                if "connected to server" in line.lower():
+                                    done_ev.set()
+                        except Exception:
+                            pass
+                        finally:
+                            done_ev.set()
+
+                    rt = threading.Thread(target=_reader, daemon=True)
+                    rt.start()
+                    deadline = time.monotonic() + 4.5
+                    while time.monotonic() < deadline:
+                        if done_ev.is_set():
+                            break
+                        if proc.poll() is not None:
+                            rt.join(timeout=0.5)
+                            break
+                        time.sleep(0.1)
+                    connected = any("connected to server" in ln.lower() for ln in lines)
+                    if connected:
+                        latency_ms = int((time.monotonic() - t0) * 1000)
+                    low_out = "\n".join(lines).lower()
+                except FileNotFoundError:
+                    low_out = "command not found"
+                except OSError:
+                    low_out = "os error"
+                finally:
+                    if proc is not None:
+                        try:
+                            proc.terminate()
+                            proc.wait(3)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait(3)
+                        except OSError:
+                            pass
+                        if proc.stdout:
+                            try:
+                                proc.stdout.close()
+                            except OSError:
+                                pass
+
+            if connected:
+                checks.append({
+                    "name": "Локальное подключение",
+                    "ok": True,
+                    "detail": f"Успешное подключение к 127.0.0.1:{port} ({latency_ms} мс)",
+                })
+            elif "command not found" in low_out:
+                checks.append({
+                    "name": "Локальное подключение",
+                    "ok": False,
+                    "detail": "Бинарник hysteria не найден",
+                })
+            elif any(k in low_out for k in ("authentication", "status code", "status 200", "status 404", "unexpected status")):
+                checks.append({
+                    "name": "Локальное подключение",
+                    "ok": False,
+                    "detail": "Сервер отклонил авторизацию (пароль в config.yaml не совпадает с запущенной службой — нажмите «Сохранить и применить» или «Рестарт»)",
+                })
+            elif any(k in low_out for k in ("pin", "certificate", "x509", "tls")):
+                checks.append({
+                    "name": "Локальное подключение",
+                    "ok": False,
+                    "detail": "Ошибка TLS / pinSHA256 (нажмите «Сбросить к изначальным» для синхронизации отпечатка)",
+                })
+            elif any(k in low_out for k in ("timeout", "deadline", "no recent network", "connection refused")):
+                checks.append({
+                    "name": "Локальное подключение",
+                    "ok": False,
+                    "detail": "Таймаут подключения к локальному UDP-порту",
+                })
+            else:
+                checks.append({
+                    "name": "Локальное подключение",
+                    "ok": False,
+                    "detail": "Не удалось подключиться (проверьте «Логи»)",
+                })
+
+        ok = all(c["ok"] for c in checks)
+        if ok:
+            summary = f"Подключение Hysteria 2 работает ({latency_ms} мс)" if latency_ms is not None else "Проверки пройдены"
+        else:
+            first_fail = next((c["detail"] for c in checks if not c["ok"]), "Проверка не пройдена")
+            summary = first_fail
+        return {
+            "ok": ok,
+            "pin_match": pin_match,
+            "latency_ms": latency_ms,
+            "checks": checks,
+            "summary": summary,
+        }
+    finally:
+        panel._test_lock.release()
+
+
 # ───────────────────────── обновление панели ─────────────────────────
 def _ver_tuple(v: str):
     if not isinstance(v, str):
@@ -912,7 +1212,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(check_update(p, force=force))
         return self.send_json({"error": "not found"}, 404)
 
-    def _apply_config(self, raw: str, restart: bool, extra=None):
+    def _apply_config(self, raw: str, restart: bool, extra=None, on_success=None):
         p = self.panel
         ok, msg = validate(raw)
         if not ok:
@@ -953,6 +1253,8 @@ class Handler(BaseHTTPRequestHandler):
                     500,
                 )
             res["restart"] = {"code": code, "out": out, **st}
+        if on_success:
+            on_success(res)
         return self.send_json(res)
 
     def do_POST(self):
@@ -1016,7 +1318,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/config/reset" and method == "POST":
             new_cfg = build_default_hy_config(p)
             raw = dump_yaml(new_cfg)
-            return self._apply_config(raw, bool(data.get("restart")), extra={"config": new_cfg})
+
+            def _sync_after_reset(res):
+                sync_panel_cert_pin(p, (new_cfg.get("tls") or {}).get("cert", ""))
+                res["panel"] = public_panel(p)
+
+            return self._apply_config(
+                raw,
+                bool(data.get("restart")),
+                extra={"config": new_cfg},
+                on_success=_sync_after_reset,
+            )
+
+        if path == "/api/test" and method == "POST":
+            res = test_hy_connection(p)
+            return self.send_json(res, 409 if res.get("busy") else 200)
 
         if path == "/api/preview":
             return self.send_json({"raw": dump_yaml(data.get("config") or {})})

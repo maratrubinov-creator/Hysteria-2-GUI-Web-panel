@@ -145,6 +145,8 @@ if sys.argv[4] in ("migrate", "update", "rollback"):
             break
     assert state["phase"] == ("rolled_back" if mode == "rollback" else "success"), state["phase"]
     assert state["managed"] == (mode != "rollback")
+    assert state["migrate"] == (mode == "rollback")
+    assert state["requested_migration"] == (mode != "update")
     sys.exit(0)
 for path in ('/service','/stats','/config','/uri?user=user1','/logs?n=20','/update'):
     data=get(path)

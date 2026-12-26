@@ -1121,7 +1121,7 @@ def system_state(panel):
 
 
 def save_phase(panel, phase, migrate, tag):
-    state = dict(phase=phase, time=time.time(), migrate=migrate, tag=tag)
+    state = dict(phase=phase, time=time.time(), requested_migration=migrate, tag=tag)
     _atomic_write(panel.dir / "system-update.json", json.dumps(state), 0o600)
     return state
 
@@ -1157,7 +1157,7 @@ def start_system_update(panel, migrate, tag):
 def system_worker():
     panel = Panel(SYSTEM_DATA)
     job = system_state(panel)
-    tag, migrate = job["tag"], job["migrate"]
+    tag, migrate = job["tag"], job["requested_migration"]
     def mark(phase):
         save_phase(panel, phase, migrate, tag)
     try:

@@ -913,7 +913,7 @@ function buildUpdateCard() {
     if (pending) statusEl.replaceChildren();
     if (j.phase !== 'idle') {
       const success = j.phase === 'success';
-      const msg = success && j.migrate ? 'Сертификат домена подключён. Импортируйте новые ссылки из раздела «Пользователи» на всех устройствах.' : phases[j.phase];
+      const msg = success && j.requested_migration && j.managed ? 'Сертификат домена подключён. Импортируйте новые ссылки из раздела «Пользователи» на всех устройствах.' : phases[j.phase];
       systemBox.append(h('div', { class: 'upd-box' },
         h('span', { class: 'pill ' + (pending ? 'warn' : success ? 'ok' : 'bad') }, j.tag || 'Обновление'),
         h('div', { class: 'hint' }, msg)));

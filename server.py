@@ -41,7 +41,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.7.4"
+VERSION = "0.7.5"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -570,6 +570,18 @@ def cert_status(panel: Panel) -> dict:
     if is_domain:
         _, timer_state = run(["systemctl", "is-active", "--", "hy2-domain-tls.timer"])
     return {"mode": mode, "expires_at": expires_at, "days_left": days_left, "timer": timer_state}
+
+
+def log_unit(panel: Panel, key: str):
+    """Разрешённый список systemd-служб для просмотра логов."""
+    k = (key or "hysteria").strip().lower()
+    mapping = {
+        "hysteria": panel.data.get("service", ""),
+        "tls": "hy2-domain-tls.service",
+        "caddy": "caddy.service",
+        "panel": panel.panel_service,
+    }
+    return mapping.get(k)
 
 
 def service_status(panel: Panel):
@@ -1926,7 +1938,13 @@ class Handler(BaseHTTPRequestHandler):
         p = self.panel
         if u.path == "/api/config":
             cfg, raw, exists = read_hy_config(p)
-            return self.send_json({"config": cfg, "raw": raw, "exists": exists, "panel": public_panel(p)})
+            return self.send_json({
+                "config": cfg,
+                "raw": raw,
+                "exists": exists,
+                "panel": public_panel(p),
+                "managed_tls": managed_cert(p, (cfg.get("tls") or {}).get("cert")),
+            })
         if u.path == "/api/service":
             return self.send_json(service_status(p))
         if u.path == "/api/logs":
@@ -1934,11 +1952,12 @@ class Handler(BaseHTTPRequestHandler):
                 n = max(10, min(int(q.get("n", ["200"])[0]), 2000))
             except ValueError:
                 return self.send_json({"error": "bad n"}, 400)
-            svc = p.data["service"]
-            if not _valid_unit(svc):
-                return self.send_json({"error": "bad service name"}, 400)
+            unit_key = q.get("unit", ["hysteria"])[0].strip() or "hysteria"
+            svc = log_unit(p, unit_key)
+            if not svc or not _valid_unit(svc):
+                return self.send_json({"error": "bad unit"}, 400)
             _, out = run(["journalctl", "-u", svc, "-n", str(n), "--no-pager", "-o", "short-iso"], 15)
-            return self.send_json({"logs": out})
+            return self.send_json({"logs": out, "unit": unit_key, "service": svc})
         if u.path == "/api/stats":
             return self.send_json({
                 "traffic": stats_call(p, "/traffic"),
@@ -2134,6 +2153,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": "Укажите пользователя"}, 400)
             res = stats_kick(p, user)
             return self.send_json(res, 200 if res.get("ok") else 502)
+
+        if path == "/api/stats/clear" and method == "POST":
+            res = stats_call(p, "/traffic?clear=1")
+            if isinstance(res, dict) and "error" in res:
+                return self.send_json(res, 502)
+            return self.send_json({"ok": True, "traffic": res})
+
+        if path == "/api/tls/sync" and method == "POST":
+            cfg, _, _ = read_hy_config(p)
+            if not managed_cert(p, (cfg.get("tls") or {}).get("cert")):
+                return self.send_json({"error": "Синхронизация доступна только при использовании сертификата домена"}, 422)
+            code, out = run(["systemctl", "start", "--", "hy2-domain-tls.service"], 30)
+            return self.send_json({"ok": code == 0, "code": code, "out": out, **service_status(p)}, 200 if code == 0 else 500)
 
         if path == "/api/preview":
             return self.send_json({"raw": dump_yaml(data.get("config") or {})})

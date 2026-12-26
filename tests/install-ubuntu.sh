@@ -398,4 +398,43 @@ assert service_status(p)["tls"]["mode"] == "domain"
 result = test_hy_connection(p)
 assert result["ok"] and result["latency_ms"] is not None, result["summary"]
 PY
+# Verify v0.7.5 live HTTPS endpoints (multi-service logs, managed_tls, stats clear, manual TLS sync)
+mkdir -p /run/systemd/system/hy2-domain-tls.service.d
+printf '[Service]\nEnvironment=SSL_CERT_FILE=%s\n' "$SSL_CERT_FILE" >/run/systemd/system/hy2-domain-tls.service.d/test-ca.conf
+systemctl daemon-reload
+/usr/bin/python3 - reset "$new_url" "$caddy_ca" <<'PY'
+import json, ssl, sys, urllib.error, urllib.request
+pw_file, base, ca_file = sys.argv[1], sys.argv[2].rstrip('/'), sys.argv[3]
+api = base + '/api'
+ctx = ssl.create_default_context(cafile=ca_file)
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+password = next(l.split(': ', 1)[1].strip() for l in open(pw_file, encoding='utf-8') if l.startswith('Пароль администратора:'))
+req = urllib.request.Request(api + '/login', json.dumps({'password': password}).encode(), {'Content-Type': 'application/json'})
+with opener.open(req, timeout=10) as res:
+    cookie = res.getheader('Set-Cookie').split(';')[0]
+def call(path, method='GET', body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    hdrs = {'Cookie': cookie}
+    if data is not None:
+        hdrs['Content-Type'] = 'application/json'
+    r = urllib.request.Request(api + path, data=data, headers=hdrs, method=method)
+    try:
+        resp = opener.open(r, timeout=30)
+    except urllib.error.HTTPError as e:
+        resp = e
+    return resp.status, json.load(resp)
+st, cfg = call('/config')
+assert st == 200 and cfg['managed_tls'] is True
+for unit, svc in (('hysteria', 'hysteria-server.service'), ('tls', 'hy2-domain-tls.service'), ('caddy', 'caddy.service'), ('panel', 'hy2-panel.service')):
+    st, lg = call(f'/logs?unit={unit}&n=10')
+    assert st == 200 and lg['unit'] == unit and lg['service'] == svc and isinstance(lg['logs'], str), (unit, st, lg)
+assert call('/logs?unit=bad&n=10')[0] == 400
+st, clr = call('/stats/clear', 'POST', {})
+assert st == 200 and clr.get('ok') is True and 'traffic' in clr, (st, clr)
+st, syn = call('/tls/sync', 'POST', {})
+assert st == 200 and syn.get('ok') is True and syn.get('tls', {}).get('mode') == 'domain', (st, syn)
+call('/logout', 'POST', {})
+PY
+rm -rf /run/systemd/system/hy2-domain-tls.service.d
+systemctl daemon-reload
 echo "OK"

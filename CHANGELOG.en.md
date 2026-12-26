@@ -2,6 +2,13 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.7.5
+- **Multi-service logs & live filter:** `GET /api/logs?unit=hysteria|tls|caddy|panel&n=...` with a strict server-side allowlist; *Logs* now adds a service selector (`Hysteria 2`, `hy2-domain-tls`, `Caddy`, `hy2-panel`), live substring filter with match count, and a Copy button.
+- **Overview auto-refresh & traffic reset:** added a **5s auto-refresh** toggle (automatically stopped on tab switch and skipped when hidden), plus loopback-only `POST /api/stats/clear` and a **Reset counters** button.
+- **Manual domain-TLS sync:** added `POST /api/tls/sync` (`systemctl start -- hy2-domain-tls.service`) and a **Sync TLS** button in *Overview* when domain TLS is active.
+- **Domain-TLS UX polish:** `GET /api/config` now returns `managed_tls`; *Main* replaces the self-signed generator with a Caddy-managed TLS note, and *Panel Settings* disables `pinSHA256` and `insecure` automatically (updating the `SNI` placeholder to `panel.example.com`).
+- Updated `README.md`, `README.en.md`, `tests/test_api.py` (`test_14_logs_units_stats_clear_and_tls_sync`), and `tests/install-ubuntu.sh`.
+
 ## 0.7.4
 - **Offline QR codes in Users:** added a pure-Python QR encoder (ISO/IEC 18004, EC-L, zero external dependencies), `GET /api/qr?user=...`, and a **QR** button next to Link and Config (strict CSP compatible via `data:image/svg+xml`).
 - **Optional Port Hopping (`mport`):** added `port_hopping` to *Panel Settings* (`POST /api/panel` with port-range validation) and emitted it into `hysteria2://` URIs and client configs (`hysteria`, `xray` `udphop`, `singbox` `server_ports`). Unchanged when empty.

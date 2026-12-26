@@ -25,7 +25,7 @@ from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.2"
+VERSION = "0.3.0"
 SESSION_TTL = 12 * 3600
 
 DEFAULT_PANEL = {

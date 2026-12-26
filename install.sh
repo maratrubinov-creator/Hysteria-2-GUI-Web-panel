@@ -22,7 +22,8 @@ STATS_PORT="${HY2_STATS_PORT:-9999}"
 SNI="${HY2_SNI:-bing.com}"
 SKIP="${HY2_SKIP_SERVER:-0}"
 INSTALLER_SHA="${HY2_INSTALLER_SHA256:-}"
-LISTEN= RESET=0
+LISTEN=""
+RESET=0
 for arg in "$@"; do
   case "$arg" in
     -h|--help) usage; exit 0 ;;

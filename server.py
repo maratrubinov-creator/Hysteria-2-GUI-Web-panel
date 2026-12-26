@@ -39,7 +39,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -508,8 +508,9 @@ def build_uri(panel: Panel, user: str):
     if panel.data.get("sni"):
         q["sni"] = panel.data["sni"]
     if not cfg.get("acme"):
-        pin = (panel.data.get("pin_sha256") or "").strip()
+        pin = (panel.data.get("pin_sha256") or "").strip().replace(":", "").lower()
         if pin:
+            q["insecure"] = "1"
             q["pinSHA256"] = pin
         elif panel.data.get("insecure"):
             q["insecure"] = "1"
@@ -1040,7 +1041,7 @@ class Handler(BaseHTTPRequestHandler):
             if "pin_sha256" in res:
                 with p._lock:
                     p.data["pin_sha256"] = res["pin_sha256"]
-                    p.data["insecure"] = False
+                    p.data["insecure"] = True
                     p.save()
             return self.send_json(res, 200 if "error" not in res else 500)
 

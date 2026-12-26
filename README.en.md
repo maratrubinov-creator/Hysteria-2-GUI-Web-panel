@@ -36,7 +36,7 @@ During setup, the installer asks for your domain, installs Hysteria 2 and Caddy,
 - **Users & links:** create users, generate passwords, copy `hysteria2://` URIs (including `auth.type=password`).
 - **Built-in updater:** check GitHub releases and update directly from *Panel Settings* or run `sudo hy2-panel-update` (tarball validation + automatic rollback on failure).
 - **Reliability:** YAML preview & manual editor, automatic cleanup of inactive mode sections, 30 rolling backups, automatic `config.yaml` rollback on failed restart, and `journalctl` log viewer.
-- **Certificates:** self-signed EC certificate generator with `subjectAltName` and `pinSHA256` (no `insecure=1`).
+- **Certificates:** self-signed EC certificate generator with `subjectAltName` and `pinSHA256` (client links include `insecure=1` and colon-free hex `pinSHA256`).
 
 ---
 
@@ -54,7 +54,7 @@ Fresh installations (and the panel's template) use safe defaults with zero exter
 | `masquerade` | `proxy` (`https://www.<SNI>`, `rewriteHost: true`) | Masks HTTP/3 requests on UDP 443 as a regular website |
 | `trafficStats` | `127.0.0.1:9999` + random `secret` | Loopback-only traffic & online stats API |
 
-Self-signed client links use `pinSHA256` without `insecure=1`.
+Self-signed client links include both `insecure=1` and colon-free hex `pinSHA256`, which is required by Hysteria 2 clients (`hysteria`, `v2rayN`/`v2rayNG`, `Hiddify`, `sing-box`, etc.).
 
 ---
 

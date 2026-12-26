@@ -601,9 +601,9 @@ async function genCert() {
   try {
     const r = await api('/api/selfsigned', 'POST', { cn, cert: getP(S.cfg, 'tls.cert') || '', key: getP(S.cfg, 'tls.key') || '' });
     setP(S.cfg, 'tls.cert', r.cert); setP(S.cfg, 'tls.key', r.key);
-    await api('/api/panel', 'POST', { sni: cn, insecure: false, pin_sha256: r.pin_sha256 });
-    S.panel.sni = cn; S.panel.pin_sha256 = r.pin_sha256; S.panel.insecure = false;
-    markDirty(); renderBody(); toast('Сертификат создан. Отпечаток SHA-256 сохранён (insecure отключён).');
+    await api('/api/panel', 'POST', { sni: cn, insecure: true, pin_sha256: r.pin_sha256 });
+    S.panel.sni = cn; S.panel.pin_sha256 = r.pin_sha256; S.panel.insecure = true;
+    markDirty(); renderBody(); toast('Сертификат создан. Отпечаток SHA-256 сохранён для ссылок.');
   } catch (e) { toast(e.message, 'err'); }
 }
 
@@ -886,7 +886,7 @@ async function viewSettings(m) {
     const i = h('input', { type: 'text', value: draft[k] ?? '', placeholder: ph || '', disabled, oninput: e => { draft[k] = e.target.value; } });
     return h('div', { class: 'f' }, h('label', {}, l), h('div', {}, i, hint ? h('div', { class: 'hint' }, hint) : null));
   };
-  const insec = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), 'Добавлять insecure=1 (только если pinSHA256 пуст и нет ACME)');
+  const insec = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), 'Добавлять insecure=1 (обязательно для самоподписанного сертификата; при наличии pinSHA256 добавляется автоматически)');
   const roHint = 'Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.';
   m.append(h('div', { class: 'card' }, h('h3', {}, 'Панель'), h('p', { class: 'sub' }, 'Пути и параметры для генерации клиентских ссылок.'),
     inpf('public_host', 'Адрес сервера', 'vpn.example.com или IP', 'Попадает в hysteria2://…@ХОСТ:порт'),

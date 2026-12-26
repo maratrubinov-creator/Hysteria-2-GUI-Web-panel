@@ -398,16 +398,26 @@ assert service_status(p)["tls"]["mode"] == "domain"
 result = test_hy_connection(p)
 assert result["ok"] and result["latency_ms"] is not None, result["summary"]
 PY
-# Verify v0.7.5 live HTTPS endpoints (multi-service logs, managed_tls, stats clear, manual TLS sync)
+# Verify v0.8.0 systemd sandboxing, strict nonce CSP, and Caddy conflict guard
+grep -qx 'ProtectSystem=strict' /etc/systemd/system/hy2-panel.service
+grep -qx 'PrivateTmp=yes' /etc/systemd/system/hy2-panel.service
+grep -qx 'ProtectHome=yes' /etc/systemd/system/hy2-panel.service
+systemctl is-active --quiet hy2-panel
+# Verify v0.7.5 + v0.8.0 live HTTPS endpoints (multi-service logs, managed_tls, stats clear, manual TLS sync, CSP nonce, Caddy guard)
 mkdir -p /run/systemd/system/hy2-domain-tls.service.d
 printf '[Service]\nEnvironment=SSL_CERT_FILE=%s\n' "$SSL_CERT_FILE" >/run/systemd/system/hy2-domain-tls.service.d/test-ca.conf
 systemctl daemon-reload
 /usr/bin/python3 - reset "$new_url" "$caddy_ca" <<'PY'
-import json, ssl, sys, urllib.error, urllib.request
+import json, re, ssl, sys, urllib.error, urllib.request
 pw_file, base, ca_file = sys.argv[1], sys.argv[2].rstrip('/'), sys.argv[3]
 api = base + '/api'
 ctx = ssl.create_default_context(cafile=ca_file)
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+with opener.open(base + '/', timeout=10) as res:
+    csp = res.getheader('Content-Security-Policy') or ''
+    html = res.read().decode('utf-8')
+m = re.search(r"script-src 'self' 'nonce-([^']+)'", csp)
+assert m and f'<script nonce="{m.group(1)}">' in html and "script-src 'self' 'unsafe-inline'" not in csp, csp
 password = next(l.split(': ', 1)[1].strip() for l in open(pw_file, encoding='utf-8') if l.startswith('Пароль администратора:'))
 req = urllib.request.Request(api + '/login', json.dumps({'password': password}).encode(), {'Content-Type': 'application/json'})
 with opener.open(req, timeout=10) as res:
@@ -425,6 +435,9 @@ def call(path, method='GET', body=None):
     return resp.status, json.load(resp)
 st, cfg = call('/config')
 assert st == 200 and cfg['managed_tls'] is True
+bad_cfg = json.loads(json.dumps(cfg['config']))
+bad_cfg['masquerade'] = {'type': 'string', 'listenHTTPS': ':443', 'string': {'content': 'x'}}
+assert call('/config', 'PUT', {'config': bad_cfg, 'restart': False})[0] == 422
 for unit, svc in (('hysteria', 'hysteria-server.service'), ('tls', 'hy2-domain-tls.service'), ('caddy', 'caddy.service'), ('panel', 'hy2-panel.service')):
     st, lg = call(f'/logs?unit={unit}&n=10')
     assert st == 200 and lg['unit'] == unit and lg['service'] == svc and isinstance(lg['logs'], str), (unit, st, lg)

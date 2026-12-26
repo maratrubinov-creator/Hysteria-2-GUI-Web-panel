@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.8.0
+- **Systemd sandboxing (`hy2-panel.service`):** added `PrivateTmp=yes`, `ProtectHome=yes`, `ProtectSystem=strict`, `ReadWritePaths`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectKernelLogs=yes`, `ProtectControlGroups=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, and `LockPersonality=yes`.
+- **Release checksum verification (`SHA256SUMS`):** `tools/releases.py` now uploads a `SHA256SUMS` asset for `v0.8.0+` releases; `server.py` and the `hy2-panel-update` CLI verify SHA-256 digests of every extracted file (gracefully skipping pre-`v0.8.0` tags without the asset).
+- **Strict per-request CSP nonce:** removed `'unsafe-inline'` from `script-src` and `style-src` by injecting a fresh cryptographic `nonce` into `<script>` and `<style>` on every `GET /` response.
+- **Caddy conflict guard & `listen` validation:** `validate()` verifies `listen` port range (1–65535) and blocks `masquerade.listenHTTP`/`listenHTTPS` on TCP `80`/`443` while Caddy is active.
+- **Safe domain change in `install.sh`:** `sudo ./install.sh --domain new-panel.example.com` now safely rotates domain TLS, updates `sni`/`public_host` and `masquerade.proxy.url`, and rolls back on failure.
+- **UI & CI polish:** tightened desktop sidebar spacing so the Logout link stays visible at `1280×800`; upgraded GitHub Actions workflows to `actions/checkout@v6`.
+- Updated `tests/test_api.py` (`test_15_csp_nonce_caddy_conflict_and_checksums`), `tests/install-ubuntu.sh`, `README.md`, and `README.en.md`.
+
 ## 0.7.6
 - **Simplified updater UI:** removed the redundant **Update system components** (*«Обновить системные компоненты»*) button from *Panel Settings*. Upgrading to a new release still updates both the panel and all system components automatically, and legacy domain-TLS migration (*«Перейти на сертификат домена»*) remains available. Use `sudo ./install.sh` over SSH if manual repair is ever needed.
 - Updated `README.md` and `README.en.md`.

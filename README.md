@@ -95,8 +95,8 @@ sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path
 # Задать свой ключ пути (8–64 символа: латиница, цифры, _ или -)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --path my_custom_key_123
 
-# Сменить домен панели
-sudo env HY2_SKIP_SERVER=1 ./install.sh --domain new-panel.example.com
+# Сменить домен панели (и перенести сертификат Hysteria на новый домен)
+sudo ./install.sh --domain new-panel.example.com
 
 # Сбросить пароль администратора (все текущие сеансы завершаются)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
@@ -151,8 +151,11 @@ sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
 ## Безопасность
 
 - HTTPS через Caddy (Let's Encrypt) + секретный ключ пути + страница маскировки на всех остальных URL; `/etc/caddy/Caddyfile` закрыт правами `0640`.
+- Песочница systemd для `hy2-panel.service`: `PrivateTmp=yes`, `ProtectHome=yes`, `ProtectSystem=strict`, `ReadWritePaths`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`.
+- Проверка контрольных сумм `SHA256SUMS` при обновлении панели (веб-интерфейс и `hy2-panel-update`).
 - PBKDF2-SHA256 (200 000 итераций), подписанная cookie `HttpOnly; SameSite=Strict; Secure; Path=/<ключ>/` с серверным отзывом при выходе.
-- Rate limit по правому IP из `X-Forwarded-For` от доверенного loopback-прокси, CSRF-проверка `Content-Type`, заголовки `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, CSP.
+- Rate limit по правому IP из `X-Forwarded-For` от доверенного loopback-прокси, CSRF-проверка `Content-Type`, заголовки `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, строгий CSP с per-request `nonce` для `<script>` и `<style>`.
+- Защита от случайного конфликта `masquerade.listenHTTP`/`listenHTTPS` на портах TCP `80`/`443` при активном Caddy.
 - Атомарная запись файлов без окна TOCTOU; loopback-only API статистики без редиректов и прокси; поля `config_path`, `service`, `binary` в веб-интерфейсе только для чтения.
 
 ---

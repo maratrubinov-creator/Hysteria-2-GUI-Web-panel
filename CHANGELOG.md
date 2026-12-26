@@ -2,6 +2,15 @@
 
 **Русский** · [English](CHANGELOG.en.md)
 
+## 0.8.0
+- **Песочница systemd (`hy2-panel.service`):** добавлены `PrivateTmp=yes`, `ProtectHome=yes`, `ProtectSystem=strict`, `ReadWritePaths`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectKernelLogs=yes`, `ProtectControlGroups=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`.
+- **Проверка целостности обновлений (`SHA256SUMS`):** `tools/releases.py` публикует ассет `SHA256SUMS` для релизов начиная с `v0.8.0`; `server.py` и CLI `hy2-panel-update` сверяют SHA-256 всех извлекаемых файлов (для старых релизов без ассета сохранена совместимость).
+- **Строгий CSP с `nonce`:** убран `'unsafe-inline'` из `script-src` и `style-src` — на каждый запрос к `/` генерируется уникальный `nonce` для `<script>` и `<style>`.
+- **Защита от конфликта с Caddy и проверка `listen`:** `validate()` проверяет корректность порта `listen` (1–65535) и блокирует `masquerade.listenHTTP`/`listenHTTPS` на TCP `80`/`443` при активном Caddy.
+- **Безопасная смена домена в `install.sh`:** `sudo ./install.sh --domain new-panel.example.com` теперь умеет переносить сертификат домена, обновлять `sni` / `public_host` и `masquerade.proxy.url` с полным откатом при ошибке.
+- **Полировка UI и CI:** уплотнены вертикальные отступы бокового меню (ссылка «Выйти» видна без прокрутки на `1280×800`); GitHub Actions переведены на `actions/checkout@v6`.
+- Обновлены `tests/test_api.py` (`test_15_csp_nonce_caddy_conflict_and_checksums`), `tests/install-ubuntu.sh`, `README.md` и `README.en.md`.
+
 ## 0.7.6
 - **Упрощён интерфейс обновлений:** убрана лишняя кнопка «Обновить системные компоненты» в разделе «Настройки панели». Обновление до новых версий по-прежнему автоматически обновляет и панель, и все системные компоненты, а переход со старых установок («Перейти на сертификат домена») сохранён. Для ручного восстановления всегда доступно `sudo ./install.sh`.
 - Обновлены `README.md` и `README.en.md`.

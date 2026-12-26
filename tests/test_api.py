@@ -877,6 +877,58 @@ class Api(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_15_csp_nonce_caddy_conflict_and_checksums(self):
+        import hashlib
+        import re
+
+        # Строгий CSP nonce на GET / (меняется между запросами, без 'unsafe-inline' в script-src)
+        nonces = []
+        for _ in range(2):
+            with self.opener.open(self.base + "/", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                csp = resp.headers.get("Content-Security-Policy") or ""
+                body = resp.read().decode("utf-8")
+            m = re.search(r"script-src 'self' 'nonce-([^']+)'", csp)
+            self.assertIsNotNone(m, csp)
+            nonce = m.group(1)
+            self.assertIn(f"style-src 'self' 'nonce-{nonce}'", csp)
+            self.assertIn(f'<script nonce="{nonce}">', body)
+            self.assertIn(f'<style nonce="{nonce}">', body)
+            self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
+            nonces.append(nonce)
+        self.assertNotEqual(nonces[0], nonces[1])
+
+        # Валидация listen-порта и защита от конфликта masquerade.listenHTTP/HTTPS с Caddy
+        base_cfg = "tls: {cert: /c, key: /k}\nauth: {type: password, password: pw}\n"
+        self.assertFalse(hy_server.validate("listen: ':99999'\n" + base_cfg)[0])
+        self.assertFalse(hy_server.validate("listen: ':0'\n" + base_cfg)[0])
+        self.assertTrue(hy_server.validate("listen: ':443'\n" + base_cfg)[0])
+
+        masq_80 = "listen: ':443'\nmasquerade: {type: string, listenHTTP: ':80'}\n" + base_cfg
+        masq_443 = "listen: ':443'\nmasquerade: {type: string, listenHTTPS: ':443'}\n" + base_cfg
+        masq_8080 = "listen: ':443'\nmasquerade: {type: string, listenHTTP: ':8080'}\n" + base_cfg
+        self.assertTrue(hy_server.validate(masq_80, caddy_active=False)[0])
+        self.assertTrue(hy_server.validate(masq_443, caddy_active=False)[0])
+        self.assertFalse(hy_server.validate(masq_80, caddy_active=True)[0])
+        self.assertFalse(hy_server.validate(masq_443, caddy_active=True)[0])
+        self.assertTrue(hy_server.validate(masq_8080, caddy_active=True)[0])
+
+        # Проверка парсинга и сверки SHA256SUMS
+        files = {"server.py": "VERSION = '1.0.0'\n", "index.html": "<title>Hy2 Panel</title>"}
+        sums_ok = "".join(
+            f"{hashlib.sha256(v.encode('utf-8')).hexdigest()}  {k}\n" for k, v in files.items()
+        )
+        parsed = hy_server._parse_sha256sums(sums_ok)
+        self.assertEqual(set(parsed), {"server.py", "index.html"})
+        hy_server._verify_release_checksums(files, sums_ok)
+
+        with self.assertRaises(ValueError):
+            hy_server._verify_release_checksums({**files, "server.py": "tampered"}, sums_ok)
+        with self.assertRaises(ValueError):
+            hy_server._verify_release_checksums({**files, "install.sh": "exit 0"}, sums_ok)
+        with self.assertRaises(ValueError):
+            hy_server._parse_sha256sums("not-a-valid-sha256-line")
+
 
 if __name__ == "__main__":
     unittest.main()

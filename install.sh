@@ -52,6 +52,7 @@ migrate=0
 domain_tls=0
 timer_changed=0
 refresh_tls=0
+change_domain=0
 previous_slot=""
 timer_active=0
 timer_enabled=0
@@ -169,7 +170,23 @@ if (( domain_tls )); then
     die "Проверьте sync_tls.py и существующий таймер сертификата"
   SNI="$DOMAIN"
 elif [[ -e "$UNIT_DIR/$timer" && $SKIP_CADDY == 0 && ( "$DOMAIN" != "$old_domain" || $PANEL_TLS != acme ) ]]; then
-  die "Сначала перенесите сертификат Hysteria на новый домен"
+  if [[ "$PANEL_TLS" != acme ]]; then
+    die "Для смены режима TLS сначала отключите сертификат домена Hysteria"
+  fi
+  if [[ ${HY2_WEB_UPDATE:-0} == 1 ]]; then
+    die "Смена домена через веб-обновление не поддерживается"
+  fi
+  if [[ "$SKIP" == 1 ]]; then
+    die "Для смены домена с сертификатом Hysteria запустите без HY2_SKIP_SERVER=1: sudo ./install.sh --domain $DOMAIN"
+  fi
+  [[ $fresh == 0 && -s "$HERE/sync_tls.py" && -s "$CFG" && -s "$PANEL_DATA/panel.json" ]] ||
+    die "Проверьте sync_tls.py и текущую конфигурацию перед сменой домена"
+  change_domain=1
+  refresh_tls=1
+  previous_slot=$(readlink "$CONF_DIR/caddy-tls/current") || die "Нет текущего сертификата"
+  [[ "$previous_slot" == a || "$previous_slot" == b ]] || die "Нестандартный каталог TLS"
+  if systemctl is-active --quiet "$timer"; then timer_active=1; fi
+  if systemctl is-enabled --quiet "$timer"; then timer_enabled=1; fi
 fi
 
 if [[ ${HY2_WEB_UPDATE:-0} == 1 ]]; then
@@ -361,7 +378,7 @@ rollback() {
       if (( timer_enabled )); then systemctl enable "$timer" || failed=1; fi
       if (( timer_active )); then systemctl start "$timer" || failed=1; fi
     fi
-    if (( migrate && timer_changed && ha )); then systemctl restart "$hy" || failed=1; fi
+    if (( (migrate || change_domain) && timer_changed && ha )); then systemctl restart "$hy" || failed=1; fi
     if (( panel_changed )); then
       if (( pe )); then systemctl enable "$panel" || failed=1; fi
       systemctl reset-failed "$panel" 2>/dev/null || true
@@ -515,6 +532,14 @@ mkdir "$tmp/src"
 tar -xzf "$tmp/release.tar.gz" -C "$tmp/src" --strip-components=1
 [[ -s "$tmp/src/install.sh" && -s "$tmp/src/server.py" && -s "$tmp/src/index.html" ]] ||
   die "В архиве отсутствуют необходимые файлы"
+sums_code=$(curl --proto '=https' --proto-redir '=https' -sSL --max-time 15 \
+  -w '%{http_code}' -o "$tmp/SHA256SUMS" \
+  "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS" || echo "000")
+if [[ "$sums_code" == 200 ]]; then
+  (cd "$tmp/src" && sha256sum -c "$tmp/SHA256SUMS") || die "Несовпадение контрольной суммы SHA-256"
+elif [[ "$sums_code" != 404 ]]; then
+  die "Не удалось проверить контрольные суммы релиза (HTTP $sums_code)"
+fi
 bash -n "$tmp/src/install.sh" || die "Ошибка синтаксиса install.sh"
 /usr/bin/python3 -m py_compile "$tmp/src/server.py" || die "Ошибка синтаксиса server.py"
 bash "$tmp/src/install.sh" "${PASS[@]}"
@@ -555,6 +580,17 @@ ExecStart=/usr/bin/python3 $DEST/server.py --listen $LISTEN --data $PANEL_DATA -
 Restart=on-failure
 UMask=0077
 User=root
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=$PANEL_DATA $CONF_DIR $DEST
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target
@@ -692,10 +728,38 @@ EOF
     /usr/bin/python3 -B "$DEST/sync_tls.py" "$CONF_DIR" "$DOMAIN" --migrate "$PANEL_DATA"
     systemctl start "$panel"
     wait_api "$url" || die "Панель не запустилась"
+  elif (( change_domain )); then
+    systemctl stop "$panel"
+    backup "$CFG"
+    (cd "$DEST" && /usr/bin/python3 -B - "$PANEL_DATA" "$CFG" "$old_domain" "$DOMAIN" <<'PY'
+from pathlib import Path
+import sys, yaml
+from server import Panel, read_hy_config, write_hy_config, validate
+data_dir, cfg_path, old_dom, new_dom = sys.argv[1:]
+p = Panel(Path(data_dir))
+cfg, _, exists = read_hy_config(p)
+if exists and isinstance(cfg, dict):
+    masq = cfg.get("masquerade")
+    if isinstance(masq, dict) and masq.get("type") == "proxy" and isinstance(masq.get("proxy"), dict):
+        if masq["proxy"].get("url") == f"https://{old_dom}":
+            masq["proxy"]["url"] = f"https://{new_dom}"
+            raw = yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True)
+            if validate(raw)[0]:
+                write_hy_config(p, raw)
+pub = (p.data.get("public_host") or "").strip()
+updates = {"sni": new_dom, "pin_sha256": "", "insecure": False}
+if not pub or pub == old_dom:
+    updates["public_host"] = new_dom
+p.data.update(updates)
+p.save()
+PY
+    )
+    systemctl start "$panel"
+    wait_api "$url" || die "Панель не запустилась"
   fi
   systemctl daemon-reload
   timer_changed=1
-  if (( ! refresh_tls )); then
+  if (( ! refresh_tls || change_domain )); then
     systemctl enable "$hy"
     systemctl restart "$hy"
     sleep 2

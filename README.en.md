@@ -2,22 +2,22 @@
 
 [Русский](README.md) · **English**
 
-A lightweight web panel for a [Hysteria 2](https://v2.hysteria.network/) server: every server config parameter is edited through forms, no hand-written YAML. One Python file (`server.py`, the only dependency is PyYAML) and one HTML page.
+A lightweight web panel for a [Hysteria 2](https://v2.hysteria.network/) server: every server config parameter is edited through forms, no hand-written YAML. One Python file (`server.py`, the only dependency is PyYAML) and one `index.html`.
 
-**Status:** early version 0.5.1.
+**Current version:** [v0.5.1](https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel/releases/tag/v0.5.1) (early release).
 
 ## Features
 
-- **Stealth domain HTTPS access with masquerade page via Caddy:** `install.sh` installs Caddy (Let's Encrypt), generates a random URL path key, and serves the panel only at `https://<your-domain>/<key>/`. The root `/` and all other paths serve the masquerade page from `/var/www/masq/index.html` (`Please wait` / `RETRYING CONNECTION`). HTTP/3 is disabled in Caddy (`protocols h1 h2`) so UDP 443 remains free for Hysteria 2.
+- **Stealth domain HTTPS access with masquerade page:** `install.sh` installs Caddy (Let's Encrypt), generates a random URL path key, and serves the panel only at `https://<domain>/<key>/`. The root `/` and all other paths serve the masquerade page from `/var/www/masq/index.html` (`Please wait` / `RETRYING CONNECTION`). HTTP/3 is disabled in Caddy (`protocols h1 h2`) so **UDP 443** remains dedicated to Hysteria 2.
 - **Every server parameter:** listen address, own certificate or ACME (http, tls, dns), Salamander obfuscation, QUIC, bandwidth limits, `speedTest`, `disableUDP`, auth (`password`, `userpass`, `http`, `command`), DNS resolver, sniff, ACL, outbounds (`direct`, `socks5`, `http`), masquerade (`proxy`, `file`, `string`), traffic stats.
 - **Users:** add, generate passwords, copy a `hysteria2://` link (including for `auth.type=password`).
-- **Overview:** service status, start, stop, restart, autostart, online users and traffic per user.
-- **YAML:** preview, manual edit, a backup on every save (the last 30 are kept) and automatic rollback when a restart fails.
-- **Logs** from journalctl and a **self-signed certificate** with SAN and `pinSHA256` for links (without `insecure=1`).
+- **Overview:** service status, start, stop, restart, autostart, online users and traffic per user, refresh button.
+- **YAML:** preview, manual edit, cleanup of orphaned sections when switching modes, a backup on every save (last 30 kept), and automatic rollback on failed restart.
+- **Logs and certificates:** `journalctl` viewer and self-signed certificate generation with `subjectAltName` and `pinSHA256` for links (without `insecure=1`).
 
-## Install
+## Quick Install
 
-Use a Debian or Ubuntu server with systemd, Git, and a domain whose DNS A-record points to the server IP. Allow TCP 80/443 (for Caddy and Let's Encrypt) and UDP 443 (for Hysteria 2) in your server and provider firewalls.
+Use a Debian or Ubuntu server with systemd, Git, and a domain whose DNS A-record points to the server IP. Allow **TCP 80/443** (Caddy and Let's Encrypt) and **UDP 443** (Hysteria 2) in your server and provider firewalls.
 
 ```bash
 git clone https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel
@@ -25,45 +25,101 @@ cd Hysteria-2-GUI-Web-panel
 sudo ./install.sh --domain panel.example.com
 ```
 
-If you run `sudo ./install.sh` without `--domain` in an interactive terminal, the installer prompts for the domain. Save the printed URL (with its random path key) and admin password:
+If you run `sudo ./install.sh` without `--domain` in an interactive terminal, the installer prompts for the domain.
 
-```text
-https://panel.example.com/<random-key>/
+After installation, save the printed values:
+- **Panel URL:** `https://panel.example.com/<random-key>/`
+- **Admin password** (not logged to `journalctl`)
+- **First Hysteria 2 user:** `user1` (client link is available under Users)
+
+> **Note:** the root path (`https://panel.example.com/`) and all other URLs serve `/var/www/masq/index.html`. Requests without a trailing slash (`/<key>`) receive a `308` redirect to `/<key>/`. While Caddy is running, do not enable Hysteria `masquerade.listenHTTP`/`listenHTTPS` on TCP 80/443.
+
+## Operations & Maintenance
+
+```bash
+# Update (preserves domain, path key, TLS mode, masquerade page, password and Hysteria config)
+git pull --ff-only && sudo ./install.sh
+
+# Rotate the secret path key (old URL immediately serves the masquerade page)
+sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path
+
+# Set a custom path key (8–64 chars: letters, digits, _ or -)
+sudo env HY2_SKIP_SERVER=1 ./install.sh --path my_custom_key_123
+
+# Change the panel domain
+sudo env HY2_SKIP_SERVER=1 ./install.sh --domain new-panel.example.com
+
+# Reset the admin password (invalidates existing sessions)
+sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
 ```
 
-The root path (`https://panel.example.com/`) and all other URLs serve the masquerade page from `/var/www/masq/index.html` (can be customized; preserved on reinstall). Locally, `hy2-panel` binds only to `127.0.0.1:8787` with `--trust-proxy`.
+- **Custom masquerade page:** replace `/var/www/masq/index.html` — existing files are preserved on reinstall.
+- **Rollback on failure:** if an install/update fails, `install.sh` attempts to restore replaced files and the previous state of `hy2-panel`, `hysteria-server`, and `caddy`. Packages, the upstream binary, service definitions created by the upstream installer, and its system account may remain — keep an independent backup.
+- **Existing Hysteria config:** a nonempty `config.yaml` is preserved. If the binary is missing, restore it separately. For a custom Hysteria service or panel-only updates, use `HY2_SKIP_SERVER=1`.
 
-- Update from the repository with `git pull --ff-only && sudo ./install.sh`. The domain, path key, TLS mode, backend address, password and settings are retained.
-- To rotate the secret path key:
-  ```bash
-  sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path
-  ```
-  (or pass a custom key via `--path <key>` / `HY2_PANEL_PATH`, 8–64 characters `[A-Za-z0-9_-]`).
-- Environment variables via `sudo env`:
-  - `HY2_PANEL_DOMAIN` — panel domain (alternative to `--domain`).
-  - `HY2_PANEL_PATH` — custom URL path key (alternative to `--path`).
-  - `HY2_MASQ_DIR` — masquerade page directory (default `/var/www/masq`).
-  - `HY2_PANEL_EMAIL` — email for Let's Encrypt notifications (optional).
-  - `HY2_PANEL_TLS` — `acme` (default) or `internal` (Caddy local CA for testing).
-  - `HY2_SKIP_CADDY=1` — skip installing/configuring Caddy (when using your own HTTPS reverse proxy).
-  - `HY2_PORT` (UDP 443), `HY2_STATS_PORT` (TCP 9999 on `127.0.0.1`), `HY2_SNI` (bing.com), `HY2_HOST` (auto-detected if omitted), and `HY2_INSTALLER_SHA256` (optional SHA-256 verification of `get.hy2.sh`).
-- An existing nonempty Hysteria config is preserved. If the binary is missing, restore it separately. For a custom Hysteria service or panel-only install, use `sudo env HY2_SKIP_SERVER=1 ./install.sh`.
-- To recover access run `sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password` from the trusted checkout. This reinstalls the panel, generates a new password and invalidates existing sessions. Rotate any old password recorded by earlier versions in the journal.
-- On failure the installer attempts to restore replaced files and the previous state of `hy2-panel`, `hysteria-server` and `caddy`. Packages, the upstream binary, service definitions created by the upstream installer and its system account may remain. Keep an independent backup.
+## Installer Options (`install.sh`)
 
-Manual run: `python3 server.py --listen 127.0.0.1:8787 --data ./data --config ./config.yaml [--service hysteria-server.service] [--binary hysteria] [--secure-cookie] [--trust-proxy]`.
+### Flags
+
+| Flag | Purpose |
+| --- | --- |
+| `--domain <domain>` / `--domain=<domain>` | Domain for the web panel (prompted in TTY if omitted) |
+| `--path <key>` / `--path=<key>` | Custom URL path key (8–64 chars `[A-Za-z0-9_-]`) |
+| `--rotate-path` | Generate a new random URL path key |
+| `--reset-password` | Reset admin password and invalidate sessions |
+| `-h`, `--help` | Show usage help |
+
+### Environment Variables (`sudo env ... ./install.sh`)
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HY2_PANEL_DOMAIN` | — | Panel domain (alternative to `--domain`) |
+| `HY2_PANEL_PATH` | random (24 hex) | URL path key (alternative to `--path`) |
+| `HY2_MASQ_DIR` | `/var/www/masq` | Masquerade page directory |
+| `HY2_PANEL_EMAIL` | — | Email for Let's Encrypt notifications |
+| `HY2_PANEL_TLS` | `acme` | `acme` (Let's Encrypt) or `internal` (Caddy local CA for testing) |
+| `HY2_SKIP_CADDY` | `0` | `1` — skip installing/configuring Caddy (own HTTPS proxy) |
+| `HY2_SKIP_SERVER` | `0` | `1` — install/update panel only |
+| `HY2_PORT` | `443` | Hysteria 2 UDP port |
+| `HY2_STATS_PORT` | `9999` | Traffic stats API TCP port on `127.0.0.1` |
+| `HY2_SNI` | `bing.com` | SNI for the self-signed Hysteria certificate |
+| `HY2_HOST` | auto-detected | External server address for `hysteria2://` links |
+| `HY2_INSTALLER_SHA256` | — | Optional SHA-256 verification of `get.hy2.sh` |
+
+## Server Files & Services
+
+| Path | Service / Purpose | Ports / Permissions |
+| --- | --- | --- |
+| `/opt/hy2-panel/` | `hy2-panel.service` (`server.py`, `index.html`) | `127.0.0.1:8787` (TCP, `--trust-proxy`) |
+| `/etc/hy2-panel/` | `panel.json` and `backups/` (last 30 kept) | `0600` / `0700` |
+| `/etc/hysteria/` | `hysteria-server.service` (`config.yaml`, `server.crt`, `server.key`) | UDP `443`, stats `127.0.0.1:9999`; key/config `0640` (service group) |
+| `/etc/caddy/Caddyfile` | `caddy.service` (HTTPS proxy, HTTP/3 disabled) | TCP `80`, `443`; `0640` (Caddy group) |
+| `/var/www/masq/index.html` | Static masquerade page | `0644` |
 
 ## Security
 
-Domain HTTPS via Caddy (automatic Let's Encrypt) + secret URL path key (masquerade page from `/var/www/masq/index.html` on all other URLs, `0640` permissions on `/etc/caddy/Caddyfile`), PBKDF2 password, signed `HttpOnly; SameSite=Strict; Secure` cookie scoped to `Path=/<key>/` with server-side revocation on logout, per-client login rate limit using the rightmost `X-Forwarded-For` entry from a trusted loopback proxy, Content-Type check against CSRF, atomic config/key writes without TOCTOU windows, and loopback-only stats API requests (no redirects or proxies).
+- Domain HTTPS via Caddy (automatic Let's Encrypt) + secret URL path key; unmatched URLs serve the masquerade page, and `/etc/caddy/Caddyfile` uses `0640` permissions.
+- PBKDF2-SHA256 password hash (200,000 iterations); signed `HttpOnly; SameSite=Strict; Secure; Path=/<key>/` cookie with server-side revocation on logout.
+- Per-client login rate limit using the rightmost `X-Forwarded-For` entry from a trusted loopback proxy, `Content-Type` CSRF check, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and CSP.
+- Atomic writes for configs, keys, and `panel.json` without TOCTOU windows; `Content-Length` limits and `15s` socket timeout.
+- Loopback-only traffic stats API (`127.0.0.1`/`[::1]`) with redirects and system proxies disabled.
+- `config_path`, `service`, and `binary` are **read-only** in the web UI — configured via CLI flags or `panel.json`.
 
-`config_path`, `service` and `binary` are **read-only** in the web UI and configured via CLI flags (`--config`, `--service`, `--binary`) or `panel.json`.
+## Manual Run & Development
 
-## Development
+```bash
+python3 server.py --listen 127.0.0.1:8787 --data ./data --config ./config.yaml \
+  [--service hysteria-server.service] [--binary hysteria] [--secure-cookie] [--trust-proxy]
+```
+
+Local checks:
 
 ```bash
 pip install "pyyaml>=6.0,<7"
+python3 -m py_compile server.py tools/releases.py
 python3 -m unittest discover -s tests -v
+bash -n install.sh tools/release.sh tests/install-ubuntu.sh
+shellcheck -S warning install.sh tools/release.sh tests/install-ubuntu.sh
 ```
 
 Changelog: [CHANGELOG.en.md](CHANGELOG.en.md). License: MIT.

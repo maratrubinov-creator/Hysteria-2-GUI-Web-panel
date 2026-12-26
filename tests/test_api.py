@@ -394,6 +394,26 @@ class Api(unittest.TestCase):
                 proc.stdout.close()
             tmp.cleanup()
 
+    def test_background_update_lock(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            panel = hy_server.Panel(Path(tmp))
+            opts = {"available": True, "migrate": True}
+            tag = "v" + hy_server.VERSION
+            with patch.object(hy_server, "system_options", return_value=opts), patch.object(hy_server, "run", return_value=(0, "")) as run:
+                for bad in ("v0.1.0", "main", "v999.0.0"):
+                    with self.assertRaises(ValueError):
+                        hy_server.start_system_update(panel, True, bad)
+                hy_server.start_system_update(panel, True, tag)
+                with self.assertRaises(ValueError):
+                    hy_server.start_system_update(panel, True, tag)
+                self.assertEqual(run.call_count, 1)
+                hy_server.save_phase(panel, "success", True, tag)
+                state = hy_server.system_state(hy_server.Panel(Path(tmp)))
+                self.assertTrue(state["requested_migration"])
+                self.assertNotIn("migrate", state)
+                self.assertFalse(hy_server.system_busy(panel))
+
     def test_09_update_helpers_and_api(self):
         # Сравнение версий
         self.assertLess(hy_server._ver_tuple("0.5.1"), hy_server._ver_tuple("0.6.0"))
@@ -448,6 +468,20 @@ class Api(unittest.TestCase):
 
         # /api/update требует авторизации и JSON Content-Type
         self.assertEqual(self.call("/api/update", auth=False)[0], 401)
+        self.assertEqual(self.call("/api/system-update", auth=False)[0], 401)
+        self.assertEqual(self.call("/api/system-update", "POST", {}, auth=False)[0], 401)
+        self.assertEqual(self.call("/api/system-update", "POST", {}, ctype="text/plain")[0], 415)
+        self.assertEqual(self.call("/api/system-update", "POST", {"action": "migrate"})[0], 422)
+        self.assertEqual(self.call("/api/system-update", "POST", {"action": "migrate", "confirm": True, "tag": "v0.7.1"})[0], 422)
+        self.assertEqual(self.call("/api/system-update")[1]["available"], False)
+        files = {"root/server.py": good_srv, "root/index.html": good_html,
+                 "root/install.sh": "exit 0", "root/sync_tls.py": "pass"}
+        self.assertEqual(len(hy_server._extract_panel_files(make_tar(files), full=True)), 4)
+        with self.assertRaises(ValueError):
+            hy_server._extract_panel_files(make_tar({**files, "other/install.sh": "exit 1"}), full=True)
+        del files["root/install.sh"]
+        with self.assertRaises(ValueError):
+            hy_server._extract_panel_files(make_tar(files), full=True)
         self.assertEqual(self.call("/api/update", "POST", {}, auth=False, ctype="text/plain")[0], 415)
 
     def test_10_reset_config_to_defaults(self):

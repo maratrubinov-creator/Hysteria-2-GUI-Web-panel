@@ -44,7 +44,7 @@ During setup, the installer asks for your domain, installs Hysteria 2 and Caddy,
 
 Fresh installs share one domain. Point DNS (including any AAAA record) directly at the VPS. Caddy obtains a Let's Encrypt certificate over TCP. Hysteria uses UDP. Links use the domain as SNI without `insecure` or `pinSHA256`.
 
-To migrate 0.6.5, take a VPS snapshot for rollback and run `sudo ./install.sh --domain-tls` from the updated checkout. Requires the original `server.crt` and `server.key` paths, unchanged domain and default system Caddy storage. This restarts the service, preserves users and port, and backs up the old YAML. Reimport fresh links from Users on every device. Regular panel updates preserve existing TLS.
+From 0.6.5 or 0.7.0, snapshot the VPS, update to 0.7.1 or later and choose «Перейти на сертификат домена» in settings. CLI alternative: `sudo ./install.sh --domain-tls`. Requires the original `server.crt` and `server.key` paths, unchanged domain and default system Caddy storage. This restarts the service, preserves users and port, and backs up the old YAML. Reimport fresh links from Users on every device. Regular panel updates preserve existing TLS.
 
 Installation waits up to 180 seconds. The hourly `hy2-domain-tls.timer` checks the chain, hostname and key before switching. Failed checks leave the last pair active. Check `sudo journalctl -u hy2-domain-tls.service -u caddy -n 40`. Local tests cannot check external UDP.
 
@@ -66,7 +66,9 @@ By default, self-signed client links include only `pinSHA256` (64-char lowercase
 
 ## Updating the Panel
 
-Three supported methods — all preserve your domain, path key, TLS mode, masquerade page, password, and Hysteria config:
+On standard Caddy/systemd deployments, web updates starting from 0.7.1 install the panel, service, Caddy configuration, CLI and TLS synchronization components. Hysteria and Caddy binaries are unchanged. Custom deployments retain panel-only updates.
+
+From 0.6.5 or 0.7.0, first update the panel, then return to settings and confirm domain TLS separately. «Обновить системные компоненты» reapplies the installed release on managed TLS setups. GitHub connectivity is required. Status persists across restarts. Installation errors trigger rollback of files and services. Incomplete recovery requires SSH or a snapshot.
 
 1. **Web UI:** go to *Panel Settings → Обновление панели* → **Check for updates** → **Update to vX.Y.Z**. The archive is validated, current files are backed up, and the panel restarts with automatic rollback if startup fails.
 2. **CLI helper:**

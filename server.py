@@ -40,7 +40,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -931,15 +931,22 @@ def _ver_tuple(v: str):
     return tuple(int(p) for p in s.split("."))
 
 
-def _extract_panel_files(tar_bytes: bytes, expected_version: str = None):
+def _extract_panel_files(tar_bytes: bytes, expected_version: str = None, full=False):
     """Безопасно извлекает и проверяет server.py и index.html из архива релиза."""
+    wanted = {"server.py", "index.html"}
+    if full:
+        wanted.update({"install.sh", "sync_tls.py"})
     found = {}
+    root = None
     try:
         with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:gz") as tf:
             for member in tf.getmembers():
                 parts = member.name.replace("\\", "/").split("/")
-                if len(parts) != 2 or parts[0] in ("", ".", "..") or parts[1] not in ("server.py", "index.html"):
+                if len(parts) != 2 or parts[0] in ("", ".", "..") or parts[1] not in wanted:
                     continue
+                if parts[1] in found or (root and root != parts[0]):
+                    raise ValueError("Повторяющийся файл или смешанные каталоги")
+                root = parts[0]
                 if not member.isfile() or member.size <= 0 or member.size > MAX_BODY:
                     raise ValueError(f"Недопустимый файл в архиве: {member.name}")
                 fh = tf.extractfile(member)
@@ -969,6 +976,11 @@ def _extract_panel_files(tar_bytes: bytes, expected_version: str = None):
         want = expected_version.strip().lstrip("vV")
         if m.group(1) != want:
             raise ValueError(f"Версия в архиве ({m.group(1)}) не совпадает с релизом ({want})")
+    if full:
+        if set(found) != wanted:
+            raise ValueError("Неполный комплект обновления")
+        compile(found["sync_tls.py"], "sync_tls.py", "exec")
+        return found
     return server_src, html_src
 
 
@@ -1036,24 +1048,9 @@ def _schedule_panel_restart(panel: Panel, backup_dir: Path):
         run(["systemctl", "restart", "--no-block", "--", svc], 10)
 
 
-def apply_update(panel: Panel, tag: str = None, force: bool = False):
-    if not os.access(str(HERE), os.W_OK):
-        raise ValueError("Каталог панели недоступен для записи")
-    if tag:
-        tag = tag.strip()
-        if not TAG_RE.match(tag):
-            raise ValueError("Некорректный тег релиза")
-        latest = tag.lstrip("vV")
-    else:
-        info = check_update(panel, force=True)
-        if "error" in info:
-            raise RuntimeError(info["error"])
-        tag = info["tag"]
-        latest = info["latest"]
-
-    if not force and _ver_tuple(latest) <= _ver_tuple(VERSION):
-        raise ValueError(f"Уже установлена актуальная версия ({VERSION})")
-
+def download_release(tag):
+    if not TAG_RE.fullmatch(tag):
+        raise ValueError("Некорректная версия")
     tar_url = f"https://api.github.com/repos/{UPDATE_REPO}/tarball/{tag}"
     req = urllib.request.Request(
         tar_url,
@@ -1078,6 +1075,142 @@ def apply_update(panel: Panel, tag: str = None, force: bool = False):
     except (urllib.error.URLError, OSError) as e:
         raise RuntimeError(f"Не удалось скачать обновление: {e}")
 
+    return tar_bytes
+
+
+SYSTEM_UNIT = "hy2-panel-maintenance.service"
+SYSTEM_DATA = Path("/etc/hy2-panel")
+SYSTEM_MUTEX = threading.Lock()
+
+
+def system_options(panel):
+    if (HERE != Path("/opt/hy2-panel") or panel.dir != SYSTEM_DATA
+            or panel.panel_service != "hy2-panel.service"
+            or panel.data.get("service") != "hysteria-server.service"
+            or panel.data.get("config_path") != "/etc/hysteria/config.yaml"
+            or not hasattr(os, "geteuid") or os.geteuid() != 0
+            or not shutil.which("systemd-run")):
+        return {"available": False}
+    try:
+        caddy = Path("/etc/caddy/Caddyfile").read_text("utf-8").splitlines()
+        cfg, _, exists = read_hy_config(panel)
+        if not exists or "# Managed by hy2-panel" not in caddy or "# hy2-panel-tls: acme" not in caddy:
+            return {"available": False}
+        tls = cfg.get("tls") or {}
+        mode = (tls.get("cert"), tls.get("key"))
+        legacy = mode == ("/etc/hysteria/server.crt", "/etc/hysteria/server.key")
+        managed = mode == ("/etc/hysteria/caddy-tls/current/chain.crt", "/etc/hysteria/caddy-tls/current/server.key")
+        timer = Path("/etc/systemd/system/hy2-domain-tls.timer").is_file()
+        if cfg.get("acme") or not ((legacy and not timer) or (managed and timer)):
+            return {"available": False}
+        eligible = cfg.get("auth", {}).get("type") in ("userpass", "password")
+        return {"available": eligible, "managed": managed, "migrate": eligible and legacy}
+    except (OSError, ValueError, AttributeError, yaml.YAMLError):
+        return {"available": False}
+
+
+def system_state(panel):
+    try:
+        state = json.loads((panel.dir / "system-update.json").read_text("utf-8"))
+    except FileNotFoundError:
+        return {"phase": "idle"}
+    if state["phase"] in ("starting", "downloading", "installing") and time.time() - state["time"] > 30:
+        if run(["systemctl", "is-active", "--quiet", SYSTEM_UNIT], 4)[0] in (3, 4):
+            return {"phase": "interrupted"}
+    return state
+
+
+def save_phase(panel, phase, migrate, tag):
+    state = dict(phase=phase, time=time.time(), requested_migration=migrate, tag=tag)
+    _atomic_write(panel.dir / "system-update.json", json.dumps(state), 0o600)
+    return state
+
+
+def system_busy(panel):
+    return system_state(panel)["phase"] in ("starting", "downloading", "installing")
+
+
+def start_system_update(panel, migrate, tag):
+    with SYSTEM_MUTEX:
+        if system_busy(panel):
+            raise ValueError("Уже выполняется обновление")
+        opts = system_options(panel)
+        if not opts["available"] or (migrate and not opts["migrate"]):
+            raise ValueError("Проверьте режим TLS и штатные пути установки")
+        if tag != "v" + VERSION:
+            if migrate or not TAG_RE.fullmatch(tag) or _ver_tuple(tag[1:]) <= _ver_tuple(VERSION):
+                raise ValueError("Недопустимая версия")
+            if check_update(panel, force=True).get("tag") != tag:
+                raise ValueError("Проверьте последнюю версию ещё раз")
+        state = save_phase(panel, "starting", migrate, tag)
+        # Separate unit survives restarting hy2-panel. Never run shell supplied by an HTTP client.
+        cmd = ["systemd-run", "--quiet", "--collect", "--unit=" + SYSTEM_UNIT,
+               "--property=UMask=0077", "--property=Type=exec",
+               "/usr/bin/python3", "-I", "-B", "-c",
+               "import sys; sys.path.insert(0, '/opt/hy2-panel'); import server; server.system_worker()"]
+        if run(cmd, 15)[0]:
+            save_phase(panel, "launch_failed", migrate, tag)
+            raise ValueError("Не удалось запустить отдельную службу обновления")
+        return state
+
+
+def system_worker():
+    panel = Panel(SYSTEM_DATA)
+    job = system_state(panel)
+    tag, migrate = job["tag"], job["requested_migration"]
+    def mark(phase):
+        save_phase(panel, phase, migrate, tag)
+    try:
+        mark("downloading")
+        if not TAG_RE.fullmatch(tag):
+            raise ValueError("Invalid version")
+        bundle = _extract_panel_files(download_release(tag), tag, full=True)
+        if tag == "v" + VERSION:
+            for name in ("server.py", "index.html"):
+                if bundle[name] != (HERE / name).read_text("utf-8"):
+                    raise ValueError("Local files differ from release")
+        with tempfile.TemporaryDirectory(prefix="hy2-release-", dir=panel.dir) as tmp:
+            for name, content in bundle.items():
+                _atomic_write(Path(tmp) / name, content, 0o600)
+            if run(["/bin/bash", "-n", tmp + "/install.sh"])[0]:
+                raise ValueError("Invalid installer")
+            mark("installing")
+            cmd = ["/bin/bash", tmp + "/install.sh"] + (["--domain-tls"] if migrate else [])
+            proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.PIPE, env={**os.environ, "HY2_WEB_UPDATE": "1"})
+            if proc.returncode:
+                log = proc.stderr.decode("utf-8", "replace")
+                if "Откат неполный" in log:
+                    mark("rollback_failed")
+                elif "Восстанавливаю файлы и службы" in log:
+                    mark("rolled_back")
+                else:
+                    mark("preflight_failed")
+                return
+        mark("success")
+    except Exception:
+        mark("download_failed" if system_state(panel)["phase"] == "downloading" else "interrupted")
+
+
+def apply_update(panel: Panel, tag: str = None, force: bool = False):
+    if not os.access(str(HERE), os.W_OK):
+        raise ValueError("Каталог панели недоступен для записи")
+    if tag:
+        tag = tag.strip()
+        if not TAG_RE.match(tag):
+            raise ValueError("Некорректный тег релиза")
+        latest = tag.lstrip("vV")
+    else:
+        info = check_update(panel, force=True)
+        if "error" in info:
+            raise RuntimeError(info["error"])
+        tag = info["tag"]
+        latest = info["latest"]
+
+    if not force and _ver_tuple(latest) <= _ver_tuple(VERSION):
+        raise ValueError(f"Уже установлена актуальная версия ({VERSION})")
+
+    tar_bytes = download_release(tag)
     new_server, new_html = _extract_panel_files(tar_bytes, expected_version=latest)
 
     with panel._lock:
@@ -1230,6 +1363,8 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file():
                 return self.send_json({"error": "not found"}, 404)
             return self.send_json({"raw": f.read_text("utf-8")})
+        if u.path == "/api/system-update":
+            return self.send_json({**system_options(p), **system_state(p)})
         if u.path == "/api/update":
             force = q.get("force", ["0"])[0] == "1"
             return self.send_json(check_update(p, force=force))
@@ -1330,6 +1465,16 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authed():
             return self.send_json({"error": "unauthorized"}, 401)
 
+        if path == "/api/system-update" and method == "POST":
+            if data.get("action") not in ("update", "migrate") or data.get("confirm") is not True:
+                return self.send_json({"error": "Подтвердите действие"}, 422)
+            try:
+                state = start_system_update(p, data["action"] == "migrate", str(data.get("tag", "")))
+                return self.send_json(state, 202)
+            except ValueError as exc:
+                return self.send_json({"error": str(exc)}, 422)
+        if system_busy(p):
+            return self.send_json({"error": "Дождитесь завершения обновления"}, 409)
         if path == "/api/config" and method == "PUT":
             raw = data.get("raw")
             if raw is None:
@@ -1430,11 +1575,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/update":
             try:
-                res = apply_update(
-                    p,
-                    tag=str(data.get("tag") or "").strip() or None,
-                    force=bool(data.get("force")),
-                )
+                with SYSTEM_MUTEX:
+                    if system_busy(p):
+                        raise ValueError("Дождитесь завершения обновления")
+                    res = apply_update(p, tag=str(data.get("tag") or "").strip() or None)
                 return self.send_json(res)
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 422)

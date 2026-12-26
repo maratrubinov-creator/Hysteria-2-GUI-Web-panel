@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.7.1
+- Update managed components and migrate to domain TLS from panel settings. After upgrading from 0.6.5 or 0.7.0, choose «Перейти на сертификат домена» separately and reimport links.
+- Persistent status, local TLS verification and rollback on failure.
+
 ## 0.7.0
 - New public domain installs share Caddy's Let's Encrypt certificate with Hysteria, with TLS checks and hourly refresh.
 - Existing servers opt in with `sudo ./install.sh --domain-tls`. Reimport client links after migration.

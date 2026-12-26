@@ -193,7 +193,7 @@ class Api(unittest.TestCase):
                 "public_host": "2001:db8::1",
                 "sni": "bing.com",
                 "pin_sha256": "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
-                "insecure": True,
+                "insecure": False,
                 "config_path": "/etc/passwd",
                 "service": "sshd.service",
                 "binary": "/bin/sh",
@@ -204,13 +204,19 @@ class Api(unittest.TestCase):
         self.assertEqual(d["panel"]["service"], "hysteria-server.service")
         self.assertEqual(d["panel"]["binary"], "hysteria")
 
-        # IPv6 в скобках + insecure=1 и pinSHA256 без двоеточий (требуется для самоподписанных сертификатов)
+        # IPv6 в скобках + pinSHA256 без двоеточий и БЕЗ insecure=1 (совместимо с v2rayNG / Xray-core)
         uri = self.call("/api/uri?user=alice")[1]["uri"]
         self.assertTrue(uri.startswith("hysteria2://alice:s3cr%3Aet@[2001:db8::1]:443/"))
         self.assertIn("obfs-password=p%20w", uri)
-        self.assertIn("insecure=1", uri)
         self.assertIn("pinSHA256=aabbccddeeff00112233445566778899", uri)
+        self.assertNotIn("insecure=1", uri)
         self.assertNotIn("%3A", uri.split("?", 1)[1])
+
+        # При явном включении insecure=true в настройках панели параметр добавляется вместе с pinSHA256
+        self.assertEqual(self.call("/api/panel", "POST", {"insecure": True})[0], 200)
+        uri_ins = self.call("/api/uri?user=alice")[1]["uri"]
+        self.assertIn("pinSHA256=aabbccddeeff00112233445566778899", uri_ins)
+        self.assertIn("insecure=1", uri_ins)
 
         # Невалидный public_host / sni / pin -> 422
         self.assertEqual(self.call("/api/panel", "POST", {"public_host": "bad/host"})[0], 422)
@@ -508,15 +514,15 @@ class Api(unittest.TestCase):
             st_c, cert_d, _ = self.call("/api/selfsigned", "POST", {"cn": "bing.com"}, cookie=ck)
             self.assertEqual(st_c, 200)
             real_pin = cert_d["pin_sha256"]
-            # Искажаем pin_sha256 и выключаем insecure, проверяем что reset синхронизирует их обратно с сертификатом
+            # Искажаем pin_sha256 и включаем insecure, проверяем что reset синхронизирует pin и сбрасывает insecure
             self.assertEqual(
-                self.call("/api/panel", "POST", {"pin_sha256": "00" * 32, "insecure": False}, cookie=ck)[0],
+                self.call("/api/panel", "POST", {"pin_sha256": "00" * 32, "insecure": True}, cookie=ck)[0],
                 200,
             )
             st_r, r_d, _ = self.call("/api/config/reset", "POST", {"restart": False}, cookie=ck)
             self.assertEqual(st_r, 200)
             self.assertEqual(r_d["panel"]["pin_sha256"], real_pin)
-            self.assertTrue(r_d["panel"]["insecure"])
+            self.assertFalse(r_d["panel"]["insecure"])
 
     def test_11_self_test_api(self):
         self.assertEqual(self.call("/api/test", "POST", {}, auth=False)[0], 401)

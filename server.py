@@ -40,7 +40,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.6.4"
+VERSION = "0.6.5"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -288,7 +288,7 @@ def sync_panel_cert_pin(panel: Panel, cert_path: str) -> dict:
     if info.get("pin_sha256"):
         with panel._lock:
             panel.data["pin_sha256"] = info["pin_sha256"]
-            panel.data["insecure"] = True
+            panel.data["insecure"] = False
             if not (panel.data.get("sni") or "").strip() and info.get("sni"):
                 panel.data["sni"] = info["sni"]
             panel.save()
@@ -579,9 +579,8 @@ def build_uri(panel: Panel, user: str):
     if not cfg.get("acme"):
         pin = (panel.data.get("pin_sha256") or "").strip().replace(":", "").lower()
         if pin:
-            q["insecure"] = "1"
             q["pinSHA256"] = pin
-        elif panel.data.get("insecure"):
+        if panel.data.get("insecure"):
             q["insecure"] = "1"
     qs = urllib.parse.urlencode(q, quote_via=urllib.parse.quote)
     name = urllib.parse.quote(user or "hy2", safe="")
@@ -1398,7 +1397,7 @@ class Handler(BaseHTTPRequestHandler):
             if "pin_sha256" in res:
                 with p._lock:
                     p.data["pin_sha256"] = res["pin_sha256"]
-                    p.data["insecure"] = True
+                    p.data["insecure"] = False
                     p.save()
             return self.send_json(res, 200 if "error" not in res else 500)
 

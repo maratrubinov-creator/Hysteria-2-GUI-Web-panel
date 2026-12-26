@@ -2,6 +2,12 @@
 
 **Русский** · [English](CHANGELOG.en.md)
 
+## 0.6.5
+- Исправлена генерация ссылок `hysteria2://` для самоподписанных сертификатов (`v2rayNG` / `Xray-core`): параметр `insecure=1` больше не добавляется принудительно при наличии `pinSHA256` (в новых `Xray-core` опция `allowInsecure` удалена и отклоняется).
+- По умолчанию `install.sh`, `POST /api/selfsigned`, `sync_panel_cert_pin` (`POST /api/config/reset`) и кнопка генерации сертификата в UI выставляют `insecure=false`. Если нужен `insecure=1` (например, для официального `hysteria` CLI или `sing-box`), его можно включить вручную в «Настройках панели».
+- Внутренний тест `POST /api/test` по-прежнему передаёт `insecure: true` в локальный Go-клиент `hysteria client` вместе с `pinSHA256`.
+- Обновлены `README.md`, `README.en.md`, unit-тесты (`tests/test_api.py`) и E2E-тест (`tests/install-ubuntu.sh`).
+
 ## 0.6.4
 - `POST /api/config/reset` («Сбросить к изначальным») теперь автоматически сверяет и синхронизирует `pin_sha256` и `insecure=true` (а также пустой `sni`) с реальным файлом сертификата `tls.cert` и возвращает обновлённый `panel` в ответе.
 - Добавлен эндпоинт `POST /api/test` и кнопка **«Проверить подключение»** в разделах «Обзор» и «Основное»: проверяют `config.yaml`, совпадение `pinSHA256` с сертификатом, заполненный `public_host`, статус `hysteria-server` и выполняют реальное локальное подключение `hysteria client` (с безопасной диагностикой без вывода паролей и секретов).

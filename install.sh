@@ -472,7 +472,7 @@ if not existing and skip == '0':
     if hy_bin:
         p.data['binary'] = hy_bin
 if fresh == '1':
-    p.data.update(sni=sni, pin_sha256=pin, insecure=True)
+    p.data.update(sni=sni, pin_sha256=pin, insecure=False)
     if host and not p.data.get('public_host'):
         p.data['public_host'] = host
 if reset == '1' and not p.first_password:

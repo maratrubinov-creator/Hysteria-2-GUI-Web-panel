@@ -298,8 +298,11 @@ echo "Domain TLS migration and strict Hysteria handshake with a disposable local
 storage=/var/lib/caddy/.local/share/caddy
 export SSL_CERT_FILE="$storage/pki/authorities/local/root.crt"
 test -s "$SSL_CERT_FILE"
-test -s "$storage/certificates/internal/$HY2_PANEL_DOMAIN/$HY2_PANEL_DOMAIN.crt"
-sed -i 's|certificates/acme-v02.api.letsencrypt.org-directory|certificates/internal|' sync_tls.py
+cert=$(find "$storage/certificates" -type f -name "$HY2_PANEL_DOMAIN.crt" -print -quit)
+test -s "$cert" || { echo "Missing Caddy test leaf"; exit 1; }
+fixture="$storage/certificates/acme-v02.api.letsencrypt.org-directory"
+mkdir -p "$fixture"
+ln -s "$(dirname "$cert")" "$fixture/$HY2_PANEL_DOMAIN"
 # Keep the Caddy internal issuer, but exercise the public deployment branch and timer.
 sed -i '/echo "    tls {"/,/echo "    }"/c\      echo "    tls internal"' install.sh
 HY2_PANEL_TLS=acme bash install.sh --domain-tls >domain-install

@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.5.0
+- Secret URL path key for domain access (`https://<domain>/<key>/`): the root `/` and all other paths return an empty `404` to hinder scanner discovery.
+- Added `--path`, `--rotate-path` and `HY2_PANEL_PATH` to `install.sh` (random 24-char key by default), key preservation on reinstall, `308` redirect for missing trailing slash, `X-Forwarded-Prefix` header forwarding in Caddy, and `0640` permissions on `/etc/caddy/Caddyfile`.
+- Scoped session cookies in `server.py` to `Path=/<key>/` based on a validated trusted `X-Forwarded-Prefix`. Updated `index.html` to make API requests relative to the current path prefix.
+- Expanded tests: `tests/test_api.py` covers cookie `Path` scoping and invalid prefix rejection; `tests/install-ubuntu.sh` verifies empty `404` on `/` and `/api/session`, full panel access under the secret path, key preservation on reinstall, and rotation via `--rotate-path`.
+
 ## 0.4.0
 - Domain HTTPS access (`https://<domain>/`) without an SSH tunnel: `install.sh` automatically installs and configures Caddy with Let's Encrypt.
 - Caddy disables HTTP/3 (`protocols h1 h2`) so UDP 443 remains free for Hysteria 2. The panel binds only to `127.0.0.1:8787` with `--trust-proxy` (enabling `Secure` session cookies).

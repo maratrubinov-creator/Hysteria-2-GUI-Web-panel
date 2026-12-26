@@ -2,6 +2,22 @@
 
 **Русский** · [English](CHANGELOG.en.md)
 
+## 0.5.0
+- Секретный ключ пути для домена (`https://<домен>/<ключ>/`): корень `/` и все остальные пути возвращают пустой `404`, усложняя обнаружение входа сканерами.
+- В `install.sh` добавлены `--path`, `--rotate-path` и `HY2_PANEL_PATH` (по умолчанию случайный 24-символьный ключ), сохранение ключа при повторной установке, редирект `308` без слэша, передача `X-Forwarded-Prefix` в Caddy и права `0640` на `/etc/caddy/Caddyfile`.
+- В `server.py` cookie сессии привязываются к `Path=/<ключ>/` по доверенному `X-Forwarded-Prefix` (с валидацией). В `index.html` запросы к API идут относительно текущего префикса.
+- Расширены тесты: `tests/test_api.py` проверяет `Path` cookie и отклонение невалидного префикса; `tests/install-ubuntu.sh` проверяет пустой `404` на `/` и `/api/session`, работу панели по секретному пути, сохранение ключа при переустановке и смену ключа через `--rotate-path`.
+
+**Установка на чистом сервере**
+
+```bash
+git clone --branch v0.5.0 --depth 1 https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel.git hy2-panel-0.5.0 &&
+cd hy2-panel-0.5.0 &&
+sudo ./install.sh --domain panel.example.com
+```
+
+[Параметры установки](https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel/blob/v0.5.0/README.md)
+
 ## 0.4.0
 - Доступ к веб-панели по домену (`https://<домен>/`) без SSH-туннеля: `install.sh` автоматически ставит и настраивает Caddy с сертификатом Let's Encrypt.
 - В Caddy отключён HTTP/3 (`protocols h1 h2`), чтобы не конфликтовать с Hysteria 2 за порт UDP 443. Панель слушает только `127.0.0.1:8787` с `--trust-proxy` (выставляется флаг `Secure` на cookie).

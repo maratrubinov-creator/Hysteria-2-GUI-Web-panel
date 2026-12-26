@@ -338,10 +338,31 @@ class Api(unittest.TestCase):
                 resp.read()
                 return resp.status, resp.headers
 
-            # X-Forwarded-Proto: https -> Secure cookie
-            st, h = req({"password": pw}, {"X-Forwarded-Proto": "https", "X-Forwarded-For": "198.51.100.1"})
+            # X-Forwarded-Proto: https -> Secure cookie, X-Forwarded-Prefix -> scoped Path
+            st, h = req(
+                {"password": pw},
+                {
+                    "X-Forwarded-Proto": "https",
+                    "X-Forwarded-For": "198.51.100.1",
+                    "X-Forwarded-Prefix": "/secretkey123",
+                },
+            )
             self.assertEqual(st, 200)
-            self.assertIn("Secure", h.get("Set-Cookie", ""))
+            sc = h.get("Set-Cookie", "")
+            self.assertIn("Secure", sc)
+            self.assertIn("Path=/secretkey123/", sc)
+
+            # Невалидный X-Forwarded-Prefix игнорируется (Path=/)
+            st, h = req(
+                {"password": pw},
+                {
+                    "X-Forwarded-Proto": "https",
+                    "X-Forwarded-For": "198.51.100.2",
+                    "X-Forwarded-Prefix": "/bad;Domain=evil.com",
+                },
+            )
+            self.assertEqual(st, 200)
+            self.assertIn("Path=/;", h.get("Set-Cookie", ""))
 
             # Подмена левого IP в X-Forwarded-For не обходит rate limit (берётся правый IP от прокси)
             for i in range(5):

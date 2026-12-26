@@ -36,7 +36,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -47,6 +47,7 @@ CN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 HOST_RE = re.compile(r"^[A-Za-z0-9.\[\]:-]+$")
 PIN_RE = re.compile(r"^[0-9A-Fa-f:]{16,128}$")
 BACKUP_RE = re.compile(r"^config-\d{8}-\d{6}(?:-\d+)?\.yaml$")
+PREFIX_RE = re.compile(r"^/[A-Za-z0-9_-]{1,128}$")
 
 DEFAULT_PANEL = {
     "config_path": "/etc/hysteria/config.yaml",
@@ -567,11 +568,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
 
     def _cookie_attrs(self):
+        peer_local = self.client_address[0] in ("127.0.0.1", "::1")
         xff_proto = self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
         secure = self.panel.secure_cookie or (
-            self.panel.trust_proxy and self.client_address[0] in ("127.0.0.1", "::1") and xff_proto == "https"
+            self.panel.trust_proxy and peer_local and xff_proto == "https"
         )
-        return "; HttpOnly; SameSite=Strict; Path=/" + ("; Secure" if secure else "")
+        cookie_path = "/"
+        if self.panel.trust_proxy and peer_local:
+            prefix = (self.headers.get("X-Forwarded-Prefix") or "").strip().rstrip("/")
+            if prefix and PREFIX_RE.match(prefix):
+                cookie_path = prefix + "/"
+        return f"; HttpOnly; SameSite=Strict; Path={cookie_path}" + ("; Secure" if secure else "")
 
     def _client_ip(self):
         peer = self.client_address[0]

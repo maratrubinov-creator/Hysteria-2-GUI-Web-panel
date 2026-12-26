@@ -5,7 +5,9 @@ die() { echo "Ошибка: $*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
 Использование: sudo ./install.sh --domain panel.example.com [127.0.0.1:8787] [--path KEY | --rotate-path] [--reset-password]
+  --domain-tls         Перевести существующую Hysteria с server.crt на сертификат домена
 Переменные окружения:
+  HY2_SELF_SIGNED      1 для прежнего режима на чистой установке
   HY2_PANEL_DOMAIN     Домен для веб-панели (если не указан — запрашивается интерактивно)
   HY2_PANEL_PATH       Секретный ключ пути URL (8–64 символа [A-Za-z0-9_-]; по умолчанию случайный)
   HY2_MASQ_DIR         Каталог страницы маскировки (по умолчанию /var/www/masq)
@@ -46,6 +48,9 @@ INSTALLER_SHA="${HY2_INSTALLER_SHA256:-}"
 LISTEN=""
 RESET=0
 ROTATE_PATH=0
+migrate=0
+domain_tls=0
+timer_changed=0
 expect_domain=0
 expect_path=0
 for arg in "$@"; do
@@ -62,6 +67,7 @@ for arg in "$@"; do
   fi
   case "$arg" in
     -h|--help) usage; exit 0 ;;
+    --domain-tls) migrate=1 ;;
     --reset-password) RESET=1 ;;
     --rotate-path) ROTATE_PATH=1 ;;
     --domain) expect_domain=1 ;;
@@ -144,6 +150,22 @@ if [[ $SKIP == 0 && ! -e "$CFG" ]]; then
     [[ ! -e "$f" && ! -L "$f" ]] || die "Найдены файлы Hysteria без конфигурации. Проверьте их вручную"
   done
   fresh=1
+fi
+
+if (( migrate )); then
+  [[ $fresh == 0 && $SKIP == 0 && $SKIP_CADDY == 0 && $PANEL_TLS == acme && -s "$CFG" && -s "$PANEL_DATA/panel.json" && "$old_domain" == "$DOMAIN" ]] ||
+    die "--domain-tls требует установленную панель с тем же доменом и публичным HTTPS"
+  domain_tls=1
+elif [[ $fresh == 1 && $SKIP_CADDY == 0 && $PANEL_TLS == acme && ${HY2_SELF_SIGNED:-0} == 0 ]]; then
+  domain_tls=1
+fi
+timer=hy2-domain-tls.timer
+if (( domain_tls )); then
+  [[ -f "$HERE/sync_tls.py" && ! -e "$UNIT_DIR/$timer" && ! -e "$UNIT_DIR/hy2-domain-tls.service" ]] ||
+    die "Проверьте sync_tls.py и существующий таймер сертификата"
+  SNI="$DOMAIN"
+elif [[ -e "$UNIT_DIR/$timer" && $SKIP_CADDY == 0 && ( "$DOMAIN" != "$old_domain" || $PANEL_TLS != acme ) ]]; then
+  die "Сначала перенесите сертификат Hysteria на новый домен"
 fi
 
 install_deps() {
@@ -297,6 +319,9 @@ rollback() {
   set +e
   if (( ! done_ok )); then
     echo "Установка прервана. Восстанавливаю файлы и службы." >&2
+    if (( timer_changed )); then
+      systemctl disable --now "$timer" 2>/dev/null || true
+    fi
     if (( caddy_changed )); then
       (( ca )) || systemctl stop "$caddy_svc" 2>/dev/null || failed=1
       (( ce )) || systemctl disable "$caddy_svc" 2>/dev/null || failed=1
@@ -314,6 +339,7 @@ rollback() {
       else rm -f -- "${files[n]}" || failed=1; fi
     done
     systemctl daemon-reload || failed=1
+    if (( migrate && timer_changed && ha )); then systemctl restart "$hy" || failed=1; fi
     if (( panel_changed )); then
       if (( pe )); then systemctl enable "$panel" || failed=1; fi
       systemctl reset-failed "$panel" 2>/dev/null || true
@@ -353,11 +379,19 @@ if (( ! SKIP )); then
       fi
       bash "$tmp/install-hy.sh"
     fi
+    if (( domain_tls )); then
+      PIN=""
+    else
     openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
       -keyout "$tmp/server.key" -out "$tmp/server.crt" -subj "/CN=$SNI" \
       -addext "subjectAltName=DNS:$SNI" -days 3650
     PIN=$(openssl x509 -noout -fingerprint -sha256 -in "$tmp/server.crt" | cut -d= -f2)
-    RAW_HOST="${HY2_HOST:-$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)}"
+    fi
+    if (( domain_tls )); then
+      RAW_HOST="${HY2_HOST:-$DOMAIN}"
+    else
+      RAW_HOST="${HY2_HOST:-$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)}"
+    fi
     HOST=$(/usr/bin/python3 - "$RAW_HOST" "${HY2_HOST+1}" <<'PY'
 import ipaddress, re, sys
 val, explicit = sys.argv[1].strip(), bool(sys.argv[2])
@@ -376,15 +410,16 @@ if not ok:
 print(val)
 PY
 )
-    /usr/bin/python3 - "$CONF_DIR" "$PORT" "$SNI" "$STATS_PORT" >"$tmp/config.yaml" <<'PY'
+    /usr/bin/python3 - "$CONF_DIR" "$PORT" "$SNI" "$STATS_PORT" "$domain_tls" >"$tmp/config.yaml" <<'PY'
 import secrets, sys, yaml
-base, port, sni, stats_port = sys.argv[1:]
+base, port, sni, stats_port, managed = sys.argv[1:]
 masq_host = sni if sni.startswith('www.') or sni.count('.') >= 2 else 'www.' + sni
 print(yaml.safe_dump({
     'listen': ':' + port,
-    'tls': {'cert': base+'/server.crt', 'key': base+'/server.key'},
+    'tls': ({'cert': base+'/caddy-tls/current/chain.crt', 'key': base+'/caddy-tls/current/server.key'}
+            if managed == '1' else {'cert': base+'/server.crt', 'key': base+'/server.key'}),
     'auth': {'type': 'userpass', 'userpass': {'user1': secrets.token_urlsafe(15)}},
-    'masquerade': {'type': 'proxy', 'proxy': {'url': 'https://'+masq_host, 'rewriteHost': True}},
+    'masquerade': {'type': 'proxy', 'proxy': {'url': 'https://'+(sni if managed == '1' else masq_host), 'rewriteHost': True}},
     'trafficStats': {'listen': '127.0.0.1:'+stats_port, 'secret': secrets.token_urlsafe(15)}
 }, sort_keys=False))
 PY
@@ -393,18 +428,22 @@ PY
       service_user=$(systemctl show "$hy" -p User --value)
       group=$(id -gn "${service_user:-root}")
     fi
-    install -m 640 -g "$group" "$tmp/server.key" "$CONF_DIR/server.key"
-    install -m 644 "$tmp/server.crt" "$CONF_DIR/server.crt"
+    if (( ! domain_tls )); then
+      install -m 640 -g "$group" "$tmp/server.key" "$CONF_DIR/server.key"
+      install -m 644 "$tmp/server.crt" "$CONF_DIR/server.crt"
+    fi
     install -m 640 -g "$group" "$tmp/config.yaml" "$CFG"
   fi
   hy_bin=$(command -v hysteria || echo /usr/local/bin/hysteria)
   "$hy_bin" version >/dev/null || die "Бинарный файл Hysteria не работает"
   hy_changed=1
+  if (( ! domain_tls )); then
   systemctl enable --now "$hy"
   sleep 2
   active "$hy" || die "Hysteria не запустилась, проверьте journalctl -u $hy"
   if (( fresh )); then
     ss -H -lun "sport = :$PORT" | grep -q . || die "Hysteria не слушает UDP $PORT"
+  fi
   fi
 fi
 
@@ -473,7 +512,7 @@ if not existing and skip == '0':
         p.data['binary'] = hy_bin
 if fresh == '1':
     p.data.update(sni=sni, pin_sha256=pin, insecure=False)
-    if host and not p.data.get('public_host'):
+    if host and (not pin or not p.data.get('public_host')):
         p.data['public_host'] = host
 if reset == '1' and not p.first_password:
     p.first_password = secrets.token_urlsafe(16)
@@ -503,7 +542,7 @@ systemctl enable "$panel"
 systemctl restart "$panel"
 url="$(norm_url "$LISTEN")"
 wait_api "$url" || die "Нет ответа от API панели, проверьте journalctl -u $panel"
-if (( ! SKIP )); then active "$hy" || die "Hysteria остановилась"; fi
+if (( ! SKIP && ! domain_tls )); then active "$hy" || die "Hysteria остановилась"; fi
 
 if [[ "$SKIP_CADDY" == 0 ]]; then
   caddy_installed_now=0
@@ -544,6 +583,12 @@ HTML
     echo "$DOMAIN {"
     if [[ "$PANEL_TLS" == internal ]]; then
       echo "    tls internal"
+    elif (( domain_tls )) || [[ -f "$UNIT_DIR/$timer" ]]; then
+      echo "    tls {"
+      echo "        issuer acme {"
+      echo "            ca https://acme-v02.api.letsencrypt.org/directory"
+      echo "        }"
+      echo "    }"
     fi
     echo "    redir /$PANEL_PATH /$PANEL_PATH/ 308"
     echo "    handle_path /$PANEL_PATH/* {"
@@ -581,7 +626,6 @@ HTML
   fi
 fi
 
-done_ok=1
 if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; then
   if (( fresh )); then
     ufw allow "$PORT/udp" || echo "Предупреждение: не удалось добавить правило UFW для UDP $PORT" >&2
@@ -591,6 +635,49 @@ if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; 
     ufw allow 443/tcp || echo "Предупреждение: не удалось добавить правило UFW для TCP 443" >&2
   fi
 fi
+if (( domain_tls )); then
+  for f in "$DEST/sync_tls.py" "$UNIT_DIR/hy2-domain-tls.service" "$UNIT_DIR/$timer"; do backup "$f"; done
+  install -m 644 "$HERE/sync_tls.py" "$DEST/sync_tls.py"
+  cat >"$UNIT_DIR/hy2-domain-tls.service" <<EOF
+[Unit]
+Description=Refresh verified Hysteria TLS certificate from Caddy
+After=caddy.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 -B "$DEST/sync_tls.py" "$CONF_DIR" "$DOMAIN"
+EOF
+  cat >"$UNIT_DIR/$timer" <<EOF
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target
+EOF
+  echo "Ожидаю сертификат Let's Encrypt (до 180 секунд)"
+  /usr/bin/python3 -B "$DEST/sync_tls.py" "$CONF_DIR" "$DOMAIN" --wait 180
+  if (( migrate )); then
+    systemctl stop "$panel"
+    backup "$CFG"
+    /usr/bin/python3 -B "$DEST/sync_tls.py" "$CONF_DIR" "$DOMAIN" --migrate "$PANEL_DATA"
+    systemctl start "$panel"
+    wait_api "$url" || die "Панель не запустилась"
+  fi
+  systemctl daemon-reload
+  timer_changed=1
+  systemctl enable "$hy"
+  systemctl restart "$hy"
+  sleep 2
+  active "$hy" || die "Hysteria не запустилась с сертификатом домена"
+  if (( fresh )); then
+    ss -H -lun "sport = :$PORT" | grep -q . || die "Hysteria не слушает UDP $PORT"
+  fi
+  systemctl enable --now "$timer"
+  echo "Hysteria использует сертификат $DOMAIN. Импортируйте новые ссылки из панели."
+fi
+done_ok=1
 if [[ "$SKIP_CADDY" == 0 ]]; then
   echo "Hy2 Panel установлена: https://$DOMAIN/$PANEL_PATH/"
   echo "Корень домена и остальные пути отдают страницу маскировки ($MASQ_DIR/index.html). Сменить ключ: sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path"

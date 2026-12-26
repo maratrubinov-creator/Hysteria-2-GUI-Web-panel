@@ -42,19 +42,23 @@ During setup, the installer asks for your domain, installs Hysteria 2 and Caddy,
 
 ## Default Hysteria 2 Settings
 
-Fresh installations (and the panel's template) use the original minimal config (as in v0.3.0) with no extra restrictions:
+Fresh installs share one domain. Point DNS (including any AAAA record) directly at the VPS. Caddy obtains a Let's Encrypt certificate over TCP. Hysteria uses UDP. Links use the domain as SNI without `insecure` or `pinSHA256`.
+
+To migrate 0.6.5, take a VPS snapshot for rollback and run `sudo ./install.sh --domain-tls` from the updated checkout. Requires the original `server.crt` and `server.key` paths, unchanged domain and default system Caddy storage. This restarts the service, preserves users and port, and backs up the old YAML. Reimport fresh links from Users on every device. Regular panel updates preserve existing TLS.
+
+Installation waits up to 180 seconds. The hourly `hy2-domain-tls.timer` checks the chain, hostname and key before switching. Failed checks leave the last pair active. Check `sudo journalctl -u hy2-domain-tls.service -u caddy -n 40`. Local tests cannot check external UDP.
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
 | `listen` | `:443` (UDP) | Standard HTTP/3 / QUIC port |
-| `tls` | `server.crt` / `server.key` (no `sniGuard`) | Self-signed EC cert with `subjectAltName=DNS:<SNI>` |
+| `tls` | `caddy-tls/current/chain.crt` + `server.key` | Let's Encrypt |
 | `auth.type` | `userpass` (`user1`) | Per-user credentials with a random password |
-| `masquerade` | `proxy` (`https://www.<SNI>`, `rewriteHost: true`) | Masks HTTP/3 requests on UDP 443 as a regular website |
+| `masquerade` | `proxy` (`https://<SNI>`, `rewriteHost: true`) | Masks HTTP/3 requests on UDP 443 as a regular website |
 | `trafficStats` | `127.0.0.1:9999` + random `secret` | Loopback-only traffic & online stats API |
 
-You can restore these defaults at any time using the **Reset to defaults** (*«Сбросить к изначальным»*) button in *Main* or *YAML* (`POST /api/config/reset`): existing users and `trafficStats` are preserved, `pinSHA256` is automatically synced with the real TLS certificate (with `insecure=false`), the current `config.yaml` is backed up, and the service restarts (with automatic rollback on failure).
+You can restore these defaults at any time using the **Reset to defaults** (*«Сбросить к изначальным»*) button in *Main* or *YAML* (`POST /api/config/reset`): existing users and `trafficStats` are preserved, for self-signed certificates `pinSHA256` is automatically synced with the real TLS certificate (with `insecure=false`), the current `config.yaml` is backed up, and the service restarts (with automatic rollback on failure).
 
-You can also run a quick diagnostics check via **Test connection** (*«Проверить подключение»*) in *Overview* or *Main* (`POST /api/test`): it checks `config.yaml`, whether `pinSHA256` matches the certificate file, whether the server host is set, the service status, and a real local `hysteria client` handshake (without exposing passwords).
+You can also run a quick diagnostics check via **Test connection** (*«Проверить подключение»*) in *Overview* or *Main* (`POST /api/test`): it checks `config.yaml`, the domain certificate or self-signed fingerprint, whether the server host is set, the service status, and a real local `hysteria client` handshake (without exposing passwords).
 
 By default, self-signed client links include only `pinSHA256` (64-char lowercase hex without colons) **without** `insecure=1`, which is required by `v2rayNG` / `Xray-core` (where `allowInsecure` was removed). If a client such as the official `hysteria` CLI or `sing-box` requires `insecure=1`, enable the `insecure` toggle in *Panel Settings*.
 
@@ -120,8 +124,9 @@ sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
 | `HY2_SKIP_SERVER` | `0` | `1` — install/update panel only |
 | `HY2_PORT` | `443` | Hysteria 2 UDP port |
 | `HY2_STATS_PORT` | `9999` | Stats API TCP port on `127.0.0.1` |
+| `HY2_SELF_SIGNED` | `0` | `1` for legacy mode on a fresh install |
 | `HY2_SNI` | `bing.com` | Self-signed Hysteria cert SNI |
-| `HY2_HOST` | auto-detected | Public host for client links |
+| `HY2_HOST` | domain or auto-detected | Public host for client links |
 | `HY2_INSTALLER_SHA256` | — | Optional SHA-256 check for `get.hy2.sh` |
 
 ---
@@ -133,7 +138,7 @@ sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
 | `/opt/hy2-panel/` | `hy2-panel.service` (`server.py`, `index.html`) | `127.0.0.1:8787` (`--trust-proxy`) |
 | `/usr/local/bin/hy2-panel-update` | CLI updater helper | `0755` |
 | `/etc/hy2-panel/` | `panel.json`, `backups/` (30 copies), `update-backup/` | `0600` / `0700` |
-| `/etc/hysteria/` | `hysteria-server.service` (`config.yaml`, `server.crt`, `server.key`) | UDP `443`, `127.0.0.1:9999`; `0640` (service group) |
+| `/etc/hysteria/` | `hysteria-server.service` (`config.yaml`, `caddy-tls/current/`) | UDP `443`, `127.0.0.1:9999`; `0640` (service group) |
 | `/etc/caddy/Caddyfile` | `caddy.service` (HTTPS proxy, HTTP/3 disabled) | TCP `80`, `443`; `0640` (Caddy group) |
 | `/var/www/masq/index.html` | Masquerade page | `0644` |
 

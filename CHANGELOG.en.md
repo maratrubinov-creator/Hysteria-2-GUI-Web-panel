@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.7.0
+- New public domain installs share Caddy's Let's Encrypt certificate with Hysteria, with TLS checks and hourly refresh.
+- Existing servers opt in with `sudo ./install.sh --domain-tls`. Reimport client links after migration.
+
 ## 0.6.5
 - Fixed `hysteria2://` link generation for self-signed certificates (`v2rayNG` / `Xray-core`): `insecure=1` is no longer forced alongside `pinSHA256` (newer `Xray-core` builds removed `allowInsecure` and reject it).
 - `install.sh`, `POST /api/selfsigned`, `sync_panel_cert_pin` (`POST /api/config/reset`), and the UI certificate generator now default to `insecure=false`. Users on clients that require `insecure=1` (such as the official `hysteria` CLI or `sing-box`) can opt in via the `insecure` toggle in *Panel Settings*.

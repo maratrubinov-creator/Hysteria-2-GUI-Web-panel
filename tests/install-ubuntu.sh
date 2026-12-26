@@ -13,7 +13,7 @@ cleanup() {
 }
 trap cleanup EXIT
 echo "127.0.0.1 $HY2_PANEL_DOMAIN" >>/etc/hosts
-cp install.sh server.py index.html "$work/"
+cp install.sh server.py sync_tls.py index.html "$work/"
 cd "$work"
 panel=/etc/hy2-panel/panel.json
 cfg=/etc/hysteria/config.yaml
@@ -292,4 +292,32 @@ login reset "$new_url"
 test -x /usr/local/bin/hy2-panel-update
 bash -n /usr/local/bin/hy2-panel-update
 systemctl is-active --quiet hysteria-server
+
+echo "Domain TLS migration and strict Hysteria handshake with a disposable local CA"
+# Use the actual Caddy chain on this disposable VM. Never contact public ACME for example.com.
+storage=/var/lib/caddy/.local/share/caddy
+export SSL_CERT_FILE="$storage/pki/authorities/local/root.crt"
+test -s "$SSL_CERT_FILE"
+cert=$(find "$storage/certificates" -type f -name "$HY2_PANEL_DOMAIN.crt" -print -quit)
+test -s "$cert" || { echo "Missing Caddy test leaf"; exit 1; }
+fixture="$storage/certificates/acme-v02.api.letsencrypt.org-directory"
+mkdir -p "$fixture"
+ln -s "$(dirname "$cert")" "$fixture/$HY2_PANEL_DOMAIN"
+# Keep the Caddy internal issuer, but exercise the public deployment branch and timer.
+sed -i '/echo "    tls {"/,/echo "    }"/c\      echo "    tls internal"' install.sh
+HY2_PANEL_TLS=acme bash install.sh --domain-tls >domain-install
+systemctl is-active --quiet hy2-domain-tls.timer
+systemctl is-active --quiet hysteria-server
+/usr/bin/python3 - <<'PY'
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+from server import Panel, build_uri, test_hy_connection
+p = Panel(Path("/etc/hy2-panel"))
+for name in ("user1", "user2"):
+    link = urlsplit(build_uri(p, name))
+    assert link.hostname == "panel.example.com"
+    assert parse_qs(link.query) == {"sni": ["panel.example.com"]}
+result = test_hy_connection(p)
+assert result["ok"] and result["latency_ms"] is not None, result["summary"]
+PY
 echo "OK"

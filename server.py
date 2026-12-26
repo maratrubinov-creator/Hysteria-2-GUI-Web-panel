@@ -40,7 +40,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.6.5"
+VERSION = "0.7.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -282,8 +282,17 @@ def _read_cert_info(cert_path: str) -> dict:
     return info
 
 
+def managed_cert(panel, cert):
+    return Path(cert or "") == Path(panel.data["config_path"]).parent / "caddy-tls/current/chain.crt"
+
+
 def sync_panel_cert_pin(panel: Panel, cert_path: str) -> dict:
     """Синхронизирует pin_sha256/insecure (и пустой sni) в panel.json с файлом сертификата."""
+    if managed_cert(panel, cert_path):
+        with panel._lock:
+            panel.data.update(pin_sha256="", insecure=False)
+            panel.save()
+        return {}
     info = _read_cert_info(cert_path)
     if info.get("pin_sha256"):
         with panel._lock:
@@ -317,6 +326,9 @@ def build_default_hy_config(panel: Panel) -> dict:
         masq_host = "www.bing.com"
     except ValueError:
         masq_host = sni if (sni.startswith("www.") or sni.count(".") >= 2) else f"www.{sni}"
+
+    if managed_cert(panel, cert):
+        masq_host = sni
 
     ts = cur.get("trafficStats") if isinstance(cur.get("trafficStats"), dict) else {}
     if _is_nonempty_str(ts.get("listen")):
@@ -576,7 +588,7 @@ def build_uri(panel: Panel, user: str):
         q["obfs-password"] = (obfs.get("salamander") or {}).get("password", "")
     if panel.data.get("sni"):
         q["sni"] = panel.data["sni"]
-    if not cfg.get("acme"):
+    if not cfg.get("acme") and not managed_cert(panel, (cfg.get("tls") or {}).get("cert")):
         pin = (panel.data.get("pin_sha256") or "").strip().replace(":", "").lower()
         if pin:
             q["pinSHA256"] = pin
@@ -603,6 +615,8 @@ def gen_selfsigned(panel: Panel, cn: str, cert_path: str = None, key_path: str =
     cert = Path((cert_path or "").strip() or tls.get("cert") or str(cfg_dir / "server.crt")).resolve()
     key = Path((key_path or "").strip() or tls.get("key") or str(cfg_dir / "server.key")).resolve()
 
+    if any((cfg_dir / "caddy-tls") in p.parents for p in (cert, key)):
+        raise ValueError("Сертификатом домена управляет Caddy")
     if cfg_dir not in cert.parents or cfg_dir not in key.parents:
         raise ValueError("Путь сертификата и ключа должен находиться в каталоге конфигурации")
 
@@ -663,7 +677,15 @@ def test_hy_connection(panel: Panel) -> dict:
         if not valid:
             return {"ok": False, "pin_match": None, "latency_ms": None, "checks": checks, "summary": checks[-1]["detail"]}
 
-        if not cfg.get("acme"):
+        managed = managed_cert(panel, (cfg.get("tls") or {}).get("cert"))
+        if managed:
+            cert_path = cfg["tls"]["cert"]
+            domain = panel.data.get("sni") or ""
+            ok = bool(domain) and run(["openssl", "verify", "-purpose", "sslserver", "-verify_hostname",
+                                       domain, "-untrusted", cert_path, cert_path], 10)[0] == 0
+            checks.append({"name": "Сертификат домена", "ok": ok,
+                           "detail": "Цепочка и имя проверены" if ok else "Проверьте SNI и hy2-domain-tls.service"})
+        elif not cfg.get("acme"):
             cert_path = str((cfg.get("tls") or {}).get("cert") or "").strip()
             cert_info = _read_cert_info(cert_path)
             if cert_info.get("pin_sha256"):
@@ -749,7 +771,9 @@ def test_hy_connection(panel: Panel) -> dict:
             port_raw = listen.rsplit(":", 1)[-1]
             port = port_raw if port_raw.isdigit() and 1 <= int(port_raw) <= 65535 else "443"
             sni = (panel.data.get("sni") or "").strip()
-            if cfg.get("acme"):
+            if managed:
+                tls_cfg = {"sni": sni, "insecure": False}
+            elif cfg.get("acme"):
                 domains = cfg["acme"].get("domains") or []
                 tls_cfg = {"sni": sni or (domains[0] if domains else "localhost")}
             else:
@@ -865,7 +889,7 @@ def test_hy_connection(panel: Panel) -> dict:
                 checks.append({
                     "name": "Локальное подключение",
                     "ok": False,
-                    "detail": "Ошибка TLS / pinSHA256 (нажмите «Сбросить к изначальным» для синхронизации отпечатка)",
+                    "detail": "Проверьте сертификат домена и SNI" if managed else "Ошибка TLS / pinSHA256 (проверьте отпечаток)",
                 })
             elif any(k in low_out for k in ("timeout", "deadline", "no recent network", "connection refused")):
                 checks.append({
@@ -1366,6 +1390,9 @@ class Handler(BaseHTTPRequestHandler):
                 updates["pin_sha256"] = v
             if "insecure" in data:
                 updates["insecure"] = bool(data["insecure"])
+            cfg, _, _ = read_hy_config(p)
+            if managed_cert(p, (cfg.get("tls") or {}).get("cert")) and (updates.get("insecure") or updates.get("pin_sha256")):
+                return self.send_json({"error": "Для сертификата домена оставьте pinSHA256 пустым и insecure выключенным"}, 422)
             with p._lock:
                 p.data.update(updates)
                 p.save()

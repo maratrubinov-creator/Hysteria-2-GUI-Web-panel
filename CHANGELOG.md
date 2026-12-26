@@ -2,6 +2,15 @@
 
 **Русский** · [English](CHANGELOG.en.md)
 
+## 0.9.0
+- **Расширенное управление пользователями:** добавлены поиск по имени/заметке, счётчики активных и отключённых аккаунтов, карточка **«Параметры»** (`GET/POST /api/users/meta`) с заметками, лимитом трафика (ГБ), сбросом счётчика и сроком действия.
+- **Включение и отключение без потери пароля:** `POST /api/users/toggle` безопасно убирает/возвращает пользователя в `auth.userpass` с автооткатом при сбое рестарта, сохраняет пароль в `users_meta` (не раскрывается через API) и отключает активные сессии.
+- **Контроль квот и сроков действия:** фоновый поток проверяет `/traffic` на loopback и даты истечения раз в минуту, автоматически отключает и кикает нарушителей (при сохранении минимум одного активного пользователя).
+- **Ссылки-подписки:** `GET /<ключ>/sub/<токен>?format=base64|uri|hysteria|xray|singbox` с заголовком `Subscription-Userinfo`, `Cache-Control: no-store`, перевыпуском и отключением токена (без `insecure`/`pinSHA256` на доверенном сертификате).
+- **Утилита Port Hopping:** добавлен [tools/port-hopping.sh](tools/port-hopping.sh) (`apply`/`clear`/`status`, поддержка `nftables` и `iptables`), добавлена проверка в `ci.yml`.
+- **Исправление публикации `SHA256SUMS`:** `tools/releases.py` теперь загружает ассет под точным именем `SHA256SUMS` (а не временным именем файла).
+- Обновлены `tests/test_api.py` (`test_16_users_meta_toggle_quotas_and_subscription`), `tests/install-ubuntu.sh`, `README.md` и `README.en.md`.
+
 ## 0.8.0
 - **Песочница systemd (`hy2-panel.service`):** добавлены `PrivateTmp=yes`, `ProtectHome=yes`, `ProtectSystem=strict`, `ReadWritePaths`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectKernelLogs=yes`, `ProtectControlGroups=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`.
 - **Проверка целостности обновлений (`SHA256SUMS`):** `tools/releases.py` публикует ассет `SHA256SUMS` для релизов начиная с `v0.8.0`; `server.py` и CLI `hy2-panel-update` сверяют SHA-256 всех извлекаемых файлов (для старых релизов без ассета сохранена совместимость).

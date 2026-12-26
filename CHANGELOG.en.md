@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.9.0
+- **Extended user management:** added search by username/note, active & disabled counters, and a **Settings** (*«Параметры»*) card (`GET/POST /api/users/meta`) with notes, traffic quota (GB), usage reset, and expiration date.
+- **Disable/re-enable preserving passwords:** `POST /api/users/toggle` safely moves users in/out of `auth.userpass` with rollback on failed restart, stores passwords privately in `users_meta` (never exposed via API), and kicks active sessions.
+- **Quota & expiration enforcement:** a background watcher checks loopback `/traffic` and expiration dates every minute, automatically disabling and kicking violated users while keeping at least one active user.
+- **Subscription URLs:** `GET /<key>/sub/<token>?format=base64|uri|hysteria|xray|singbox` with `Subscription-Userinfo`, `Cache-Control: no-store`, token rotation, and disable support (never emitting `insecure`/`pinSHA256` on trusted certs).
+- **Port Hopping helper:** added [tools/port-hopping.sh](tools/port-hopping.sh) (`apply`/`clear`/`status`, supporting `nftables` and `iptables`), checked in `ci.yml`.
+- **Fixed `SHA256SUMS` asset name:** `tools/releases.py` now uploads the asset with the exact filename `SHA256SUMS` instead of a temp filename.
+- Updated `tests/test_api.py` (`test_16_users_meta_toggle_quotas_and_subscription`), `tests/install-ubuntu.sh`, `README.md`, and `README.en.md`.
+
 ## 0.8.0
 - **Systemd sandboxing (`hy2-panel.service`):** added `PrivateTmp=yes`, `ProtectHome=yes`, `ProtectSystem=strict`, `ReadWritePaths`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectKernelLogs=yes`, `ProtectControlGroups=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, and `LockPersonality=yes`.
 - **Release checksum verification (`SHA256SUMS`):** `tools/releases.py` now uploads a `SHA256SUMS` asset for `v0.8.0+` releases; `server.py` and the `hy2-panel-update` CLI verify SHA-256 digests of every extracted file (gracefully skipping pre-`v0.8.0` tags without the asset).

@@ -466,7 +466,7 @@ function cleanupMode(cfg, path, v) {
 const rnd = (n = 16) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); };
 
 /* ───────── состояние ───────── */
-const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, needsRestart: false, svc: {}, busy: false, upd: null, testRes: null, managedTls: false, autoRefresh: false };
+const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, needsRestart: false, svc: {}, busy: false, upd: null, testRes: null, managedTls: false, autoRefresh: false, usersMeta: {}, userSearch: '' };
 let overviewTimer = null;
 function stopOverviewTimer() { if (overviewTimer) { clearInterval(overviewTimer); overviewTimer = null; } }
 function isManagedTls() {
@@ -690,6 +690,19 @@ async function resetHyConfig() {
 }
 
 /* ───────── Пользователи ───────── */
+function _userMetaBadges(meta, isDisabled) {
+  const tags = [];
+  if (isDisabled) tags.push(h('span', { class: 'pill warn', style: 'font-size:11px;padding:1px 7px' }, 'Отключён'));
+  if (meta.expired) tags.push(h('span', { class: 'pill bad', style: 'font-size:11px;padding:1px 7px' }, 'Истёк'));
+  else if (meta.quota_exceeded) tags.push(h('span', { class: 'pill bad', style: 'font-size:11px;padding:1px 7px' }, 'Лимит'));
+  if (meta.quota_gb > 0) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, `${fmtB(meta.used_bytes)} / ${meta.quota_gb} ГБ`));
+  else if (meta.used_bytes > 0) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, fmtB(meta.used_bytes)));
+  if (meta.expires_at) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, 'до ' + meta.expires_at));
+  if (meta.sub_token) tags.push(h('span', { class: 'pill ok', style: 'font-size:11px;padding:1px 7px' }, 'Подписка'));
+  if (meta.note) tags.push(h('span', { class: 'hint', style: 'margin:0' }, meta.note));
+  return tags.length ? h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;align-items:center' }, tags) : null;
+}
+
 function renderUsers() {
   const a = S.cfg.auth || {};
   if (a.type === 'password')
@@ -706,22 +719,57 @@ function renderUsers() {
       h('p', { class: 'sub' }, 'Список пользователей работает только при типе авторизации «userpass». Сейчас: ' + (a.type || 'не задан') + '.'),
       h('button', { class: 'btn', onclick: () => { S.cfg.auth = { type: 'userpass', userpass: {} }; markDirty(); renderBody(); } }, 'Переключить на userpass'));
   const users = a.userpass = a.userpass || {};
-  const names = Object.keys(users);
+  const activeNames = Object.keys(users);
+  const disabledNames = Object.keys(S.usersMeta || {}).filter(k => S.usersMeta[k]?.disabled && !(k in users));
   const tbody = h('tbody', {});
-  names.forEach(name => {
-    let cur = name;
-    const nm = h('input', { type: 'text', value: name, onchange: e => {
-      const n = e.target.value.trim(); if (!n || (n !== cur && n in users)) { e.target.value = cur; return; }
-      const nu = {}; Object.keys(users).forEach(k => nu[k === cur ? n : k] = users[k]); a.userpass = nu; markDirty(); renderBody(); } });
-    const pw = h('input', { type: 'text', value: users[name], oninput: e => { users[cur] = e.target.value; markDirty(); } });
-    tbody.append(h('tr', {}, h('td', {}, nm), h('td', {}, pw),
-      h('td', { style: 'white-space:nowrap;text-align:right' },
-        h('button', { class: 'btn sm', title: 'Новый пароль', onclick: () => { pw.value = rnd(20); users[cur] = pw.value; markDirty(); } }, '🎲'), ' ',
-        h('button', { class: 'btn sm', onclick: () => copyUri(cur) }, 'Ссылка'), ' ',
-        h('button', { class: 'btn sm', onclick: () => openQr(cur) }, 'QR'), ' ',
-        h('button', { class: 'btn sm', onclick: () => openClientCfg(cur) }, 'Конфиг'), ' ',
-        h('button', { class: 'btn sm bad', title: 'Удалить', onclick: () => { if (confirm('Удалить пользователя ' + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
-  });
+  const search = h('input', { type: 'text', placeholder: 'Поиск по имени или заметке…', value: S.userSearch, style: 'max-width:300px' });
+  const paintRows = () => {
+    tbody.replaceChildren();
+    const q = S.userSearch.trim().toLowerCase();
+    const match = name => {
+      if (!q) return true;
+      const note = String(S.usersMeta[name]?.note || '').toLowerCase();
+      return name.toLowerCase().includes(q) || note.includes(q);
+    };
+    activeNames.filter(match).forEach(name => {
+      let cur = name;
+      const meta = S.usersMeta[name] || {};
+      const nm = h('input', { type: 'text', value: name, onchange: e => {
+        const n = e.target.value.trim(); if (!n || (n !== cur && n in users)) { e.target.value = cur; return; }
+        const nu = {}; Object.keys(users).forEach(k => nu[k === cur ? n : k] = users[k]); a.userpass = nu; markDirty(); renderBody(); } });
+      const pw = h('input', { type: 'text', value: users[name], oninput: e => { users[cur] = e.target.value; markDirty(); } });
+      tbody.append(h('tr', {},
+        h('td', { style: 'vertical-align:top' }, nm, _userMetaBadges(meta, false)),
+        h('td', { style: 'vertical-align:top' }, pw),
+        h('td', { style: 'white-space:nowrap;text-align:right;vertical-align:top' },
+          h('button', { class: 'btn sm', title: 'Новый пароль', onclick: () => { pw.value = rnd(20); users[cur] = pw.value; markDirty(); } }, '🎲'), ' ',
+          h('button', { class: 'btn sm', onclick: () => copyUri(cur) }, 'Ссылка'), ' ',
+          h('button', { class: 'btn sm', onclick: () => openQr(cur) }, 'QR'), ' ',
+          h('button', { class: 'btn sm', onclick: () => openClientCfg(cur) }, 'Конфиг'), ' ',
+          h('button', { class: 'btn sm', onclick: () => openUserMeta(cur, false) }, 'Параметры'), ' ',
+          h('button', { class: 'btn sm bad', title: 'Удалить', onclick: () => { if (confirm('Удалить пользователя ' + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
+    });
+    disabledNames.filter(match).forEach(name => {
+      const meta = S.usersMeta[name] || {};
+      tbody.append(h('tr', { style: 'opacity:.78' },
+        h('td', { style: 'vertical-align:top' }, h('strong', {}, name), _userMetaBadges(meta, true)),
+        h('td', { style: 'vertical-align:top;color:var(--mut);font-size:12.5px' }, 'Пароль сохранён (доступ отключён)'),
+        h('td', { style: 'white-space:nowrap;text-align:right;vertical-align:top' },
+          h('button', { class: 'btn sm pri', onclick: () => toggleUserState(name, false) }, 'Включить'), ' ',
+          h('button', { class: 'btn sm', onclick: () => openUserMeta(name, true) }, 'Параметры'), ' ',
+          h('button', { class: 'btn sm bad', title: 'Удалить запись', onclick: async () => {
+            if (!confirm('Удалить отключённого пользователя ' + name + '?')) return;
+            try {
+              const r = await api('/api/users/meta', 'POST', { user: name, delete: true });
+              S.usersMeta = r.users || {};
+              renderBody();
+              toast('Запись удалена');
+            } catch (e) { toast(e.message, 'err'); }
+          } }, '✕'))));
+    });
+  };
+  search.oninput = () => { S.userSearch = search.value; paintRows(); };
+  paintRows();
   const addUser = () => {
     const n = nn.value.trim();
     if (!n) return toast('Введите имя пользователя', 'err');
@@ -729,11 +777,114 @@ function renderUsers() {
     users[n] = rnd(20); markDirty(); renderBody();
   };
   const nn = h('input', { type: 'text', placeholder: 'новый пользователь', onkeydown: e => e.key === 'Enter' && addUser() });
+  const counters = [h('span', { class: 'pill ok' }, 'активных: ' + activeNames.length)];
+  if (disabledNames.length) counters.push(h('span', { class: 'pill warn' }, 'отключённых: ' + disabledNames.length));
   return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
-    h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка» копирует hysteria2:// URI, «QR» показывает код для сканирования, «Конфиг» скачивает файл конфигурации (.yaml / .json). Используются сохранённые настройки.'),
+    h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка», «QR» и «Конфиг» используют сохранённые настройки; «Параметры» управляет заметкой, квотой, сроком действия, отключением и ссылкой-подпиской.'),
+    h('div', { class: 'row', style: 'margin-bottom:12px;flex-wrap:wrap;align-items:center' }, search, counters, h('span', { class: 'spacer' })),
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Имя'), h('th', {}, 'Пароль'), h('th', {}, ''))), tbody),
     h('div', { class: 'row', style: 'margin-top:14px' }, nn,
       h('button', { class: 'btn pri', onclick: addUser }, 'Добавить')));
+}
+
+async function toggleUserState(u, disable) {
+  if (S.dirty) return toast('Сначала сохраните или сбросьте несохранённые изменения', 'err');
+  const msg = disable
+    ? `Отключить пользователя ${u}? Пароль сохранится, активные сессии будут разорваны, служба перезапустится.`
+    : `Включить пользователя ${u}? Доступ восстановится с прежним паролем, служба перезапустится.`;
+  if (!confirm(msg)) return;
+  try {
+    const r = await api('/api/users/toggle', 'POST', { user: u, disabled: disable, restart: true });
+    S.cfg = r.config;
+    S.usersMeta = r.users || {};
+    S.needsRestart = false;
+    renderBody();
+    toast(disable ? `Пользователь ${u} отключён` : `Пользователь ${u} включён`);
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+function openUserMeta(u, isDisabled) {
+  const body = $('#body');
+  if (!body) return;
+  for (const id of ['#client-qr-card', '#client-cfg-card', '#user-meta-card']) {
+    const old = $(id, body);
+    if (old) old.remove();
+  }
+  const meta = S.usersMeta[u] || {};
+  const noteIn = h('input', { type: 'text', maxlength: '200', value: meta.note || '', placeholder: 'например, телефон или офис' });
+  const quotaIn = h('input', { type: 'number', min: '0', step: '0.1', value: meta.quota_gb ? String(meta.quota_gb) : '', placeholder: '0 — без лимита' });
+  const expIn = h('input', { type: 'date', value: meta.expires_at || '' });
+  const subBox = h('div', { class: 'upd-box' });
+  const paintSub = m => {
+    subBox.replaceChildren();
+    if (m.sub_token) {
+      const subUrl = location.origin + BASE + 'sub/' + m.sub_token;
+      const urlIn = h('input', { type: 'text', readonly: true, value: subUrl });
+      subBox.append(
+        h('div', { class: 'hint', style: 'margin:0' }, 'Ссылка-подписка (поддерживает ?format=base64, uri, hysteria, xray, singbox):'),
+        h('div', { class: 'row', style: 'flex-wrap:wrap' }, urlIn,
+          h('button', { class: 'btn pri sm', type: 'button', onclick: async () => {
+            try { await navigator.clipboard.writeText(subUrl); toast('Ссылка подписки скопирована'); }
+            catch (e) { prompt('Подписка:', subUrl); }
+          } }, 'Копировать'),
+          h('button', { class: 'btn sm', type: 'button', onclick: () => doSub('rotate') }, 'Перевыпустить'),
+          h('button', { class: 'btn sm bad', type: 'button', onclick: () => doSub('disable') }, 'Отключить')));
+    } else {
+      subBox.append(
+        h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
+          h('span', { class: 'hint', style: 'margin:0' }, 'Подписка не создана.'),
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'btn sm pri', type: 'button', onclick: () => doSub('enable') }, 'Создать ссылку подписки')));
+    }
+  };
+  const doSub = async action => {
+    try {
+      const r = await api('/api/users/meta', 'POST', { user: u, sub_action: action });
+      S.usersMeta = r.users || {};
+      paintSub(S.usersMeta[u] || {});
+      toast(action === 'disable' ? 'Подписка отключена' : 'Токен подписки обновлён');
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  paintSub(meta);
+  const card = h('div', { id: 'user-meta-card', class: 'card' },
+    h('div', { class: 'row', style: 'align-items:center;margin-bottom:8px;flex-wrap:wrap' },
+      h('h3', { style: 'margin:0' }, 'Параметры: ' + u),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => card.remove() }, '✕')),
+    h('div', { class: 'f' }, h('label', {}, 'Заметка'), h('div', {}, noteIn)),
+    h('div', { class: 'f' }, h('label', {}, 'Лимит трафика (ГБ)'),
+      h('div', {}, quotaIn, h('div', { class: 'hint' }, `Использовано: ${fmtB(meta.used_bytes || 0)}. Проверяется автоматически каждую минуту по API статистики.`))),
+    h('div', { class: 'f' }, h('label', {}, 'Срок действия'),
+      h('div', {}, expIn, h('div', { class: 'hint' }, 'Оставьте пустым для бессрочного доступа.'))),
+    h('div', { class: 'actions-end' },
+      h('button', { class: 'btn pri', type: 'button', onclick: async () => {
+        try {
+          const r = await api('/api/users/meta', 'POST', {
+            user: u,
+            note: noteIn.value.trim(),
+            quota_gb: quotaIn.value === '' ? 0 : Number(quotaIn.value),
+            expires_at: expIn.value.trim(),
+          });
+          S.usersMeta = r.users || {};
+          renderBody();
+          openUserMeta(u, isDisabled);
+          toast('Параметры сохранены');
+        } catch (e) { toast(e.message, 'err'); }
+      } }, 'Сохранить параметры'),
+      h('button', { class: 'btn', type: 'button', onclick: async () => {
+        try {
+          const r = await api('/api/users/meta', 'POST', { user: u, reset_usage: true });
+          S.usersMeta = r.users || {};
+          renderBody();
+          openUserMeta(u, isDisabled);
+          toast('Счётчик трафика пользователя сброшен');
+        } catch (e) { toast(e.message, 'err'); }
+      } }, 'Сбросить трафик'),
+      h('button', { class: 'btn ' + (isDisabled ? 'pri' : 'bad'), type: 'button', onclick: () => toggleUserState(u, !isDisabled) },
+        isDisabled ? 'Включить пользователя' : 'Отключить пользователя')),
+    h('div', { style: 'margin-top:14px' }, subBox));
+  body.append(card);
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 async function copyUri(u) {
   try {
@@ -753,7 +904,7 @@ async function copyUri(u) {
 async function openQr(u) {
   const body = $('#body');
   if (!body) return;
-  for (const id of ['#client-qr-card', '#client-cfg-card']) {
+  for (const id of ['#client-qr-card', '#client-cfg-card', '#user-meta-card']) {
     const old = $(id, body);
     if (old) old.remove();
   }
@@ -791,7 +942,7 @@ async function openQr(u) {
 async function openClientCfg(u, fmt = 'hysteria') {
   const body = $('#body');
   if (!body) return;
-  for (const id of ['#client-qr-card', '#client-cfg-card']) {
+  for (const id of ['#client-qr-card', '#client-cfg-card', '#user-meta-card']) {
     const old = $(id, body);
     if (old) old.remove();
   }
@@ -1276,7 +1427,7 @@ async function viewSettings(m) {
   const roHint = 'Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.';
   m.append(h('div', { class: 'card' }, h('h3', {}, 'Панель'), h('p', { class: 'sub' }, 'Пути и параметры для генерации клиентских ссылок.'),
     inpf('public_host', 'Адрес сервера', 'vpn.example.com или IP', 'Попадает в hysteria2://…@ХОСТ:порт'),
-    inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', 'Опционально. Диапазон UDP-портов для клиентов (на сервере настройте DNAT на порт Hysteria, напр. iptables -t nat -A PREROUTING -p udp --dport 20000:50000 -j REDIRECT --to-ports 443).'),
+    inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', 'Опционально. Диапазон UDP-портов для клиентов. На сервере настройте редирект: sudo ./tools/port-hopping.sh apply 20000-50000 443'),
     inpf('sni', 'SNI для клиентов', 'panel.example.com'),
     managed
       ? inpf('pin_sha256', 'pinSHA256', '', 'Отключено: используется доверенный сертификат домена (Let’s Encrypt).', true, '')
@@ -1319,7 +1470,12 @@ async function save(restart) {
   } catch (e) { toast(e.message, 'err'); }
   S.busy = false;
 }
-async function reload() { const r = await api('/api/config'); S.cfg = r.config; S.raw = r.raw; S.panel = r.panel; S.exists = r.exists; S.managedTls = Boolean(r.managed_tls); S.dirty = false; const d = $('#dirty'); if (d) d.hidden = true; }
+async function reload() {
+  const [r, mr] = await Promise.all([api('/api/config'), api('/api/users/meta').catch(() => ({ users: {} }))]);
+  S.cfg = r.config; S.raw = r.raw; S.panel = r.panel; S.exists = r.exists; S.managedTls = Boolean(r.managed_tls);
+  S.usersMeta = mr.users || {}; S.dirty = false;
+  const d = $('#dirty'); if (d) d.hidden = true;
+}
 
 /* ───────── каркас ───────── */
 function render() {

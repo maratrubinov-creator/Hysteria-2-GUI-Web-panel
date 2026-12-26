@@ -41,7 +41,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -57,6 +57,8 @@ PIN_RE = re.compile(r"^[0-9A-Fa-f:]{16,128}$")
 BACKUP_RE = re.compile(r"^config-\d{8}-\d{6}(?:-\d+)?\.yaml$")
 PREFIX_RE = re.compile(r"^/[A-Za-z0-9_-]{1,128}$")
 TAG_RE = re.compile(r"^v[0-9]+(?:\.[0-9]+)+$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SUB_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 DEFAULT_PANEL = {
     "config_path": "/etc/hysteria/config.yaml",
@@ -66,6 +68,7 @@ DEFAULT_PANEL = {
     "port_hopping": "",
     "password_hash": "",
     "secret": "",
+    "users_meta": {},
 }
 
 DEFAULT_HY_CONFIG = {
@@ -189,6 +192,9 @@ class Panel:
             if not self.data["password_hash"]:
                 self.first_password = secrets.token_urlsafe(12)
                 self.data["password_hash"] = hash_password(self.first_password)
+                changed = True
+            if not isinstance(self.data.get("users_meta"), dict):
+                self.data["users_meta"] = {}
                 changed = True
             if changed:
                 self.save()
@@ -2018,6 +2024,63 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if u.path.startswith("/sub/"):
+            token = u.path[len("/sub/"):].strip("/")
+            user, meta = find_user_by_sub_token(self.panel, token)
+            if not user or meta.get("disabled"):
+                body = b"not found\n"
+                self.send_response(404)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self._security_headers()
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            uri = build_uri(self.panel, user)
+            if not uri:
+                body = b"not found\n"
+                self.send_response(404)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self._security_headers()
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            q_sub = urllib.parse.parse_qs(u.query)
+            fmt = q_sub.get("format", ["base64"])[0].strip().lower()
+            if fmt == "base64":
+                content = base64.b64encode((uri + "\n").encode("utf-8")).decode("ascii")
+                ctype = "text/plain; charset=utf-8"
+            elif fmt == "uri":
+                content = uri + "\n"
+                ctype = "text/plain; charset=utf-8"
+            elif fmt in ("hysteria", "xray", "singbox"):
+                res_cfg = build_client_config(self.panel, user, fmt)
+                content = res_cfg["content"]
+                ctype = res_cfg["content_type"]
+            else:
+                body = b"bad format\n"
+                self.send_response(400)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self._security_headers()
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            body = content.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            if float(meta.get("quota_gb") or 0) > 0 or meta.get("expires_at") or int(meta.get("used_bytes") or 0) > 0:
+                self.send_header("Subscription-Userinfo", _sub_userinfo_header(meta))
+            self._security_headers()
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if not u.path.startswith("/api/"):
             return self.send_json({"error": "not found"}, 404)
         if u.path == "/api/session":
@@ -2056,6 +2119,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/uri":
             uri = build_uri(p, q.get("user", [""])[0])
             return self.send_json({"uri": uri})
+        if u.path == "/api/users/meta":
+            return self.send_json({"users": public_users_meta(p)})
         if u.path == "/api/qr":
             uri = build_uri(p, q.get("user", [""])[0])
             if not uri:
@@ -2244,6 +2309,23 @@ class Handler(BaseHTTPRequestHandler):
             res = stats_kick(p, user)
             return self.send_json(res, 200 if res.get("ok") else 502)
 
+        if path == "/api/users/meta" and method == "POST":
+            try:
+                users = update_user_meta(p, str(data.get("user") or ""), data)
+                return self.send_json({"ok": True, "users": users})
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 422)
+
+        if path == "/api/users/toggle" and method == "POST":
+            try:
+                new_cfg, raw, commit_cb = prepare_user_toggle(
+                    p, str(data.get("user") or ""), bool(data.get("disabled"))
+                )
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 422)
+            restart = True if "restart" not in data else bool(data.get("restart"))
+            return self._apply_config(raw, restart, extra={"config": new_cfg}, on_success=commit_cb)
+
         if path == "/api/stats/clear" and method == "POST":
             res = stats_call(p, "/traffic?clear=1")
             if isinstance(res, dict) and "error" in res:
@@ -2348,6 +2430,280 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
 
+def _valid_date(s: str) -> bool:
+    if not isinstance(s, str) or not DATE_RE.match(s):
+        return False
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False
+
+
+def _user_meta_entry(panel: Panel, user: str) -> dict:
+    um = panel.data.setdefault("users_meta", {})
+    entry = um.get(user)
+    if not isinstance(entry, dict):
+        entry = {}
+        um[user] = entry
+    return entry
+
+
+def public_users_meta(panel: Panel, now_utc: datetime = None) -> dict:
+    """Возвращает метаданные пользователей без disabled_password."""
+    today = (now_utc or datetime.now(timezone.utc)).strftime("%Y-%m-%d")
+    out = {}
+    with panel._lock:
+        um = panel.data.get("users_meta") or {}
+        if not isinstance(um, dict):
+            return out
+        for u, m in um.items():
+            if not isinstance(m, dict):
+                continue
+            quota_gb = float(m.get("quota_gb") or 0)
+            used_bytes = int(m.get("used_bytes") or 0)
+            expires_at = str(m.get("expires_at") or "")
+            out[str(u)] = {
+                "note": str(m.get("note") or ""),
+                "disabled": bool(m.get("disabled")),
+                "quota_gb": quota_gb,
+                "used_bytes": used_bytes,
+                "expires_at": expires_at,
+                "sub_token": str(m.get("sub_token") or ""),
+                "expired": bool(expires_at and _valid_date(expires_at) and expires_at < today),
+                "quota_exceeded": bool(quota_gb > 0 and used_bytes >= int(quota_gb * (1024 ** 3))),
+            }
+    return out
+
+
+def update_user_meta(panel: Panel, user: str, payload: dict) -> dict:
+    if not _is_nonempty_str(user) or len(user.strip()) > 128:
+        raise ValueError("Некорректное имя пользователя")
+    u = user.strip()
+    with panel._lock:
+        um = panel.data.setdefault("users_meta", {})
+        if payload.get("delete") is True:
+            um.pop(u, None)
+            panel.save()
+            return public_users_meta(panel)
+        entry = _user_meta_entry(panel, u)
+        if "note" in payload:
+            note = str(payload["note"] or "").strip()
+            if len(note) > 200:
+                raise ValueError("Заметка не должна превышать 200 символов")
+            entry["note"] = note
+        if "quota_gb" in payload:
+            raw_q = payload["quota_gb"]
+            try:
+                q = float(0 if raw_q in ("", None) else raw_q)
+            except (TypeError, ValueError):
+                raise ValueError("Лимит трафика должен быть числом")
+            if q < 0 or q > 1_000_000:
+                raise ValueError("Лимит трафика должен быть от 0 до 1 000 000 ГБ")
+            entry["quota_gb"] = round(q, 3)
+        if "expires_at" in payload:
+            exp = str(payload["expires_at"] or "").strip()
+            if exp and not _valid_date(exp):
+                raise ValueError("Срок действия должен быть в формате ГГГГ-ММ-ДД")
+            entry["expires_at"] = exp
+        if payload.get("reset_usage") is True:
+            entry["used_bytes"] = 0
+            entry["last_live_bytes"] = 0
+        sub_action = str(payload.get("sub_action") or "").strip().lower()
+        if sub_action:
+            if sub_action not in ("enable", "rotate", "disable"):
+                raise ValueError("Неизвестное действие для подписки")
+            if sub_action == "disable":
+                entry["sub_token"] = ""
+            elif sub_action == "rotate" or not entry.get("sub_token"):
+                entry["sub_token"] = secrets.token_urlsafe(24)
+        panel.save()
+    return public_users_meta(panel)
+
+
+def find_user_by_sub_token(panel: Panel, token: str):
+    if not isinstance(token, str) or not SUB_TOKEN_RE.fullmatch(token):
+        return None, None
+    with panel._lock:
+        um = panel.data.get("users_meta") or {}
+        if not isinstance(um, dict):
+            return None, None
+        for u, m in um.items():
+            if not isinstance(m, dict):
+                continue
+            stored = str(m.get("sub_token") or "")
+            if stored and hmac.compare_digest(stored, token):
+                return str(u), dict(m)
+    return None, None
+
+
+def _sub_userinfo_header(meta: dict) -> str:
+    used = int(meta.get("used_bytes") or 0)
+    quota_gb = float(meta.get("quota_gb") or 0)
+    total = int(quota_gb * (1024 ** 3)) if quota_gb > 0 else 0
+    exp_s = str(meta.get("expires_at") or "")
+    exp_ts = 0
+    if exp_s and _valid_date(exp_s):
+        dt = datetime.strptime(exp_s, "%Y-%m-%d").replace(hour=23, minute=59, second=59, tzinfo=timezone.utc)
+        exp_ts = int(dt.timestamp())
+    return f"upload=0; download={used}; total={total}; expire={exp_ts}"
+
+
+def prepare_user_toggle(panel: Panel, user: str, disabled: bool):
+    """Готовит новый YAML и callback фиксации users_meta для включения/отключения пользователя."""
+    if not _is_nonempty_str(user):
+        raise ValueError("Укажите пользователя")
+    u = user.strip()
+    cfg, _, exists = read_hy_config(panel)
+    if not exists or not isinstance(cfg, dict):
+        raise ValueError("Файл config.yaml ещё не создан")
+    auth = cfg.get("auth") if isinstance(cfg.get("auth"), dict) else {}
+    if auth.get("type") != "userpass":
+        raise ValueError("Отключение пользователей доступно только для auth.type=userpass")
+    up = dict(auth.get("userpass") or {})
+    with panel._lock:
+        meta = dict((panel.data.get("users_meta") or {}).get(u) or {})
+    if disabled:
+        if u not in up:
+            raise ValueError("Пользователь не найден среди активных")
+        if len(up) <= 1:
+            raise ValueError("Нельзя отключить единственного активного пользователя")
+        saved_pw = str(up.pop(u))
+
+        def _commit_disable(res):
+            with panel._lock:
+                entry = _user_meta_entry(panel, u)
+                entry["disabled"] = True
+                entry["disabled_password"] = saved_pw
+                panel.save()
+            stats_kick(panel, u)
+            res["users"] = public_users_meta(panel)
+
+        cfg["auth"]["userpass"] = up
+        return cfg, dump_yaml(cfg), _commit_disable
+
+    pw = str(meta.get("disabled_password") or "") or secrets.token_urlsafe(15)
+    if u in up:
+        raise ValueError("Пользователь уже активен")
+    up[u] = pw
+
+    def _commit_enable(res):
+        with panel._lock:
+            entry = _user_meta_entry(panel, u)
+            entry["disabled"] = False
+            entry.pop("disabled_password", None)
+            panel.save()
+        res["users"] = public_users_meta(panel)
+
+    cfg["auth"]["userpass"] = up
+    return cfg, dump_yaml(cfg), _commit_enable
+
+
+def enforce_user_limits(panel: Panel, now_utc: datetime = None, restart: bool = True) -> dict:
+    """Обновляет счётчики квот по loopback /traffic и отключает/кикает пользователей с превышенным лимитом или сроком."""
+    cfg, _, exists = read_hy_config(panel)
+    if not exists or not isinstance(cfg, dict):
+        return {"disabled": [], "kicked": []}
+    auth = cfg.get("auth") if isinstance(cfg.get("auth"), dict) else {}
+    if auth.get("type") != "userpass":
+        return {"disabled": [], "kicked": []}
+    up = dict(auth.get("userpass") or {})
+    today = (now_utc or datetime.now(timezone.utc)).strftime("%Y-%m-%d")
+
+    with panel._lock:
+        um = panel.data.setdefault("users_meta", {})
+        has_quota = any(isinstance(m, dict) and float(m.get("quota_gb") or 0) > 0 for m in um.values())
+        has_exp = any(isinstance(m, dict) and bool(m.get("expires_at")) for m in um.values())
+    if not has_quota and not has_exp:
+        return {"disabled": [], "kicked": []}
+
+    changed = False
+    if has_quota:
+        tr = stats_call(panel, "/traffic")
+        if isinstance(tr, dict) and "error" not in tr:
+            with panel._lock:
+                um = panel.data.setdefault("users_meta", {})
+                for u, m in um.items():
+                    if not isinstance(m, dict) or float(m.get("quota_gb") or 0) <= 0:
+                        continue
+                    row = tr.get(u)
+                    if not isinstance(row, dict):
+                        continue
+                    live = int(row.get("tx") or 0) + int(row.get("rx") or 0)
+                    last = int(m.get("last_live_bytes") or 0)
+                    delta = (live - last) if live >= last else live
+                    if delta > 0 or live != last:
+                        m["used_bytes"] = int(m.get("used_bytes") or 0) + max(0, delta)
+                        m["last_live_bytes"] = live
+                        changed = True
+
+    violated = []
+    with panel._lock:
+        um = panel.data.get("users_meta") or {}
+        for u in list(up.keys()):
+            m = um.get(u)
+            if not isinstance(m, dict):
+                continue
+            exp = str(m.get("expires_at") or "")
+            q_gb = float(m.get("quota_gb") or 0)
+            used = int(m.get("used_bytes") or 0)
+            is_exp = bool(exp and _valid_date(exp) and exp < today)
+            is_over = bool(q_gb > 0 and used >= int(q_gb * (1024 ** 3)))
+            if is_exp or is_over:
+                violated.append(u)
+
+    disabled_list = []
+    kicked_list = []
+    if violated:
+        to_disable = []
+        for u in violated:
+            if len(up) - len(to_disable) > 1:
+                to_disable.append(u)
+            else:
+                stats_kick(panel, u)
+                kicked_list.append(u)
+        if to_disable:
+            saved_pws = {}
+            for u in to_disable:
+                saved_pws[u] = str(up.pop(u))
+            cfg["auth"]["userpass"] = up
+            write_hy_config(panel, dump_yaml(cfg))
+            if restart:
+                svc = panel.data.get("service", "")
+                if _valid_unit(svc):
+                    run(["systemctl", "restart", "--", svc], 30)
+            with panel._lock:
+                for u, pw in saved_pws.items():
+                    entry = _user_meta_entry(panel, u)
+                    entry["disabled"] = True
+                    entry["disabled_password"] = pw
+                changed = True
+            for u in to_disable:
+                stats_kick(panel, u)
+                disabled_list.append(u)
+                kicked_list.append(u)
+
+    if changed:
+        with panel._lock:
+            panel.save()
+    return {"disabled": disabled_list, "kicked": kicked_list}
+
+
+def start_limit_watcher(panel: Panel):
+    def _loop():
+        while True:
+            time.sleep(60)
+            try:
+                if system_busy(panel):
+                    continue
+                enforce_user_limits(panel)
+            except Exception:
+                pass
+
+    t = threading.Thread(target=_loop, name="hy2-limit-watcher", daemon=True)
+    t.start()
+
+
 def public_panel(p: Panel):
     return {k: p.data.get(k, "") for k in ("config_path", "service", "binary", "public_host", "port_hopping", "sni", "pin_sha256", "insecure")}
 
@@ -2383,6 +2739,7 @@ def main():
     panel.secure_cookie = a.secure_cookie
     panel.trust_proxy = a.trust_proxy
     Handler.panel = panel
+    start_limit_watcher(panel)
     if panel.first_password:
         print("=" * 60)
         print(f" Первый запуск. Пароль администратора: {panel.first_password}")

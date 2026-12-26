@@ -929,6 +929,167 @@ class Api(unittest.TestCase):
         with self.assertRaises(ValueError):
             hy_server._parse_sha256sums("not-a-valid-sha256-line")
 
+    def test_16_users_meta_toggle_quotas_and_subscription(self):
+        import base64
+        from datetime import datetime, timezone
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import yaml
+
+        self.assertEqual(self.call("/api/users/meta", auth=False)[0], 401)
+        self.assertEqual(self.call("/api/users/meta", "POST", {}, auth=False, ctype="text/plain")[0], 415)
+        self.assertEqual(self.call("/api/users/toggle", "POST", {}, auth=False)[0], 401)
+        self.assertEqual(self.call("/api/users/toggle", "POST", {}, auth=False, ctype="text/plain")[0], 415)
+
+        ck = self.cookie or self.login()
+        managed = str(self.cfg.parent / "caddy-tls" / "current" / "chain.crt")
+        dom_cfg = {
+            "listen": ":443",
+            "tls": {"cert": managed, "key": str(self.cfg.parent / "caddy-tls" / "current" / "server.key")},
+            "auth": {"type": "userpass", "userpass": {"alice": "alice-pw", "bob": "bob-pw"}},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": dom_cfg}, cookie=ck)[0], 200)
+        self.assertEqual(
+            self.call("/api/panel", "POST", {
+                "public_host": "panel.example.com",
+                "sni": "panel.example.com",
+                "pin_sha256": "",
+                "insecure": False,
+            }, cookie=ck)[0],
+            200,
+        )
+
+        # Валидация meta
+        self.assertEqual(self.call("/api/users/meta", "POST", {"user": "bob", "expires_at": "bad-date"}, cookie=ck)[0], 422)
+        self.assertEqual(self.call("/api/users/meta", "POST", {"user": "bob", "quota_gb": -5}, cookie=ck)[0], 422)
+
+        # Создание метаданных и подписки
+        st, d, _ = self.call("/api/users/meta", "POST", {
+            "user": "bob",
+            "note": "phone",
+            "quota_gb": 10,
+            "expires_at": "2099-01-31",
+            "sub_action": "enable",
+        }, cookie=ck)
+        self.assertEqual(st, 200)
+        bob_meta = d["users"]["bob"]
+        self.assertEqual(bob_meta["note"], "phone")
+        self.assertEqual(bob_meta["quota_gb"], 10.0)
+        self.assertEqual(bob_meta["expires_at"], "2099-01-31")
+        token = bob_meta["sub_token"]
+        self.assertTrue(len(token) >= 24)
+        self.assertNotIn("disabled_password", bob_meta)
+
+        # /sub/<token> без авторизации
+        def fetch_sub(path):
+            try:
+                with self.opener.open(self.base + path, timeout=5) as r:
+                    return r.status, r.read().decode("utf-8"), r.headers
+            except urllib.error.HTTPError as e:
+                return e.code, e.read().decode("utf-8"), e.headers
+
+        st, body, hdrs = fetch_sub(f"/sub/{token}")
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("Cache-Control"), "no-store")
+        self.assertIn("total=10737418240", hdrs.get("Subscription-Userinfo", ""))
+        decoded = base64.b64decode(body.strip()).decode("utf-8")
+        self.assertIn("panel.example.com:443", decoded)
+        self.assertNotIn("insecure=", decoded)
+        self.assertNotIn("pinSHA256=", decoded)
+
+        st_u, body_u, _ = fetch_sub(f"/sub/{token}?format=uri")
+        self.assertEqual(st_u, 200)
+        self.assertTrue(body_u.startswith("hysteria2://bob:bob-pw@panel.example.com:443/"))
+
+        st_h, body_h, _ = fetch_sub(f"/sub/{token}?format=hysteria")
+        self.assertEqual(st_h, 200)
+        self.assertEqual(yaml.safe_load(body_h)["auth"], "bob:bob-pw")
+        self.assertNotIn("insecure", body_h)
+
+        st_x, body_x, _ = fetch_sub(f"/sub/{token}?format=xray")
+        self.assertEqual(st_x, 200)
+        self.assertEqual(json.loads(body_x)["outbounds"][0]["protocol"], "hysteria")
+
+        st_s, body_s, _ = fetch_sub(f"/sub/{token}?format=singbox")
+        self.assertEqual(st_s, 200)
+        self.assertEqual(json.loads(body_s)["outbounds"][0]["type"], "hysteria2")
+
+        self.assertEqual(fetch_sub(f"/sub/{token}?format=nope")[0], 400)
+        self.assertEqual(fetch_sub("/sub/not-a-valid-token-0000000000000")[0], 404)
+
+        # Отключение bob: пароль скрыт, из config.yaml удалён, подписка отдаёт 404
+        st, td, _ = self.call("/api/users/toggle", "POST", {"user": "bob", "disabled": True, "restart": False}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertNotIn("bob", td["config"]["auth"]["userpass"])
+        self.assertTrue(td["users"]["bob"]["disabled"])
+        self.assertNotIn("disabled_password", td["users"]["bob"])
+        self.assertEqual(fetch_sub(f"/sub/{token}")[0], 404)
+
+        # Нельзя отключить единственного активного пользователя (alice)
+        self.assertEqual(
+            self.call("/api/users/toggle", "POST", {"user": "alice", "disabled": True, "restart": False}, cookie=ck)[0],
+            422,
+        )
+
+        # Повторное включение bob восстанавливает прежний пароль
+        st, te, _ = self.call("/api/users/toggle", "POST", {"user": "bob", "disabled": False, "restart": False}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertEqual(te["config"]["auth"]["userpass"]["bob"], "bob-pw")
+        self.assertFalse(te["users"]["bob"]["disabled"])
+        self.assertEqual(fetch_sub(f"/sub/{token}")[0], 200)
+
+        # Перевыпуск и отключение токена подписки
+        st, rot, _ = self.call("/api/users/meta", "POST", {"user": "bob", "sub_action": "rotate"}, cookie=ck)
+        self.assertEqual(st, 200)
+        new_token = rot["users"]["bob"]["sub_token"]
+        self.assertNotEqual(new_token, token)
+        self.assertEqual(fetch_sub(f"/sub/{token}")[0], 404)
+        self.assertEqual(fetch_sub(f"/sub/{new_token}")[0], 200)
+        self.assertEqual(self.call("/api/users/meta", "POST", {"user": "bob", "sub_action": "disable"}, cookie=ck)[0], 200)
+        self.assertEqual(fetch_sub(f"/sub/{new_token}")[0], 404)
+
+        # Unit-проверка enforce_user_limits (квота + истечение срока)
+        class MockTraffic(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *a):
+                pass
+
+            def do_GET(self):
+                payload = json.dumps({"bob": {"tx": 2 * 1024**3, "rx": 1024**2}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        srv = HTTPServer(("127.0.0.1", 0), MockTraffic)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as td_dir:
+                p_obj = hy_server.Panel(Path(td_dir))
+                cfg_path = Path(td_dir) / "cfg.yaml"
+                p_obj.data["config_path"] = str(cfg_path)
+                cfg_path.write_text(
+                    yaml.safe_dump({
+                        "listen": ":443",
+                        "tls": {"cert": str(Path(td_dir) / "caddy-tls/current/chain.crt"), "key": str(Path(td_dir) / "caddy-tls/current/server.key")},
+                        "auth": {"type": "userpass", "userpass": {"alice": "a-pw", "bob": "b-pw", "carol": "c-pw"}},
+                        "trafficStats": {"listen": f"127.0.0.1:{srv.server_port}"},
+                    }),
+                    encoding="utf-8",
+                )
+                hy_server.update_user_meta(p_obj, "bob", {"quota_gb": 1})
+                hy_server.update_user_meta(p_obj, "carol", {"expires_at": "2020-01-01"})
+                res = hy_server.enforce_user_limits(
+                    p_obj, now_utc=datetime(2026, 12, 27, tzinfo=timezone.utc), restart=False
+                )
+                self.assertEqual(set(res["disabled"]), {"bob", "carol"})
+                after = yaml.safe_load(cfg_path.read_text("utf-8"))
+                self.assertEqual(list(after["auth"]["userpass"].keys()), ["alice"])
+                self.assertEqual(p_obj.data["users_meta"]["bob"]["disabled_password"], "b-pw")
+                self.assertEqual(p_obj.data["users_meta"]["carol"]["disabled_password"], "c-pw")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

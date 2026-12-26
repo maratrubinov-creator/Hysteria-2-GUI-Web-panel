@@ -29,6 +29,7 @@ UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
 UNIT="$UNIT_DIR/hy2-panel.service"
 CADDYFILE="${CADDYFILE:-/etc/caddy/Caddyfile}"
 MASQ_DIR="${HY2_MASQ_DIR:-/var/www/masq}"
+UPDATE_BIN="${HY2_UPDATE_BIN:-/usr/local/bin/hy2-panel-update}"
 CFG="$CONF_DIR/config.yaml"
 PORT="${HY2_PORT:-443}"
 STATS_PORT="${HY2_STATS_PORT:-9999}"
@@ -76,7 +77,7 @@ done
 [[ "$SKIP" == 0 || "$SKIP" == 1 ]] || die "HY2_SKIP_SERVER должен быть 0 или 1"
 [[ "$SKIP_CADDY" == 0 || "$SKIP_CADDY" == 1 ]] || die "HY2_SKIP_CADDY должен быть 0 или 1"
 [[ "$PANEL_TLS" == acme || "$PANEL_TLS" == internal ]] || die "HY2_PANEL_TLS должен быть acme или internal"
-for path in "$CONF_DIR" "$PANEL_DATA" "$DEST" "$UNIT_DIR" "$CADDYFILE" "$MASQ_DIR"; do
+for path in "$CONF_DIR" "$PANEL_DATA" "$DEST" "$UNIT_DIR" "$CADDYFILE" "$MASQ_DIR" "$UPDATE_BIN"; do
   [[ "$path" =~ ^/[a-zA-Z0-9_./-]+$ && "$path/" != */../* ]] || die "Проверьте пути установки"
 done
 if [[ -n "$PANEL_EMAIL" && ! "$PANEL_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
@@ -381,8 +382,15 @@ base, port, sni, stats_port = sys.argv[1:]
 masq_host = sni if sni.startswith('www.') or sni.count('.') >= 2 else 'www.' + sni
 print(yaml.safe_dump({
     'listen': ':' + port,
-    'tls': {'cert': base+'/server.crt', 'key': base+'/server.key'},
+    'tls': {'cert': base+'/server.crt', 'key': base+'/server.key', 'sniGuard': 'dns-san'},
     'auth': {'type': 'userpass', 'userpass': {'user1': secrets.token_urlsafe(15)}},
+    'sniff': {'enable': True, 'timeout': '2s', 'rewriteDomain': False},
+    'acl': {'inline': [
+        'reject(127.0.0.0/8)',
+        'reject(::1/128)',
+        'reject(169.254.0.0/16)',
+        'reject(fe80::/10)',
+    ]},
     'masquerade': {'type': 'proxy', 'proxy': {'url': 'https://'+masq_host, 'rewriteHost': True}},
     'trafficStats': {'listen': '127.0.0.1:'+stats_port, 'secret': secrets.token_urlsafe(15)}
 }, sort_keys=False))
@@ -407,12 +415,57 @@ PY
   fi
 fi
 
-mkdir -p "$DEST" "$PANEL_DATA"
-for f in "$DEST/server.py" "$DEST/index.html" "$UNIT"; do backup "$f"; done
+mkdir -p "$DEST" "$PANEL_DATA" "$(dirname "$UPDATE_BIN")"
+for f in "$DEST/server.py" "$DEST/index.html" "$UNIT" "$UPDATE_BIN"; do backup "$f"; done
 panel_changed=1
 if (( pa )); then systemctl stop "$panel"; check_ports 0 0; fi
 backup "$PANEL_DATA/panel.json"
 install -m 644 "$HERE/server.py" "$HERE/index.html" "$DEST/"
+cat >"$tmp/hy2-panel-update" <<'UPD'
+#!/usr/bin/env bash
+# CLI-обновление Hy2 Panel до последнего (или указанного --tag vX.Y.Z) релиза.
+set -euo pipefail
+die() { echo "Ошибка: $*" >&2; exit 1; }
+[[ $EUID == 0 ]] || die "Запустите sudo hy2-panel-update"
+REPO="maratrubinov-creator/Hysteria-2-GUI-Web-panel"
+TAG=""
+PASS=()
+expect_tag=0
+for arg in "$@"; do
+  if (( expect_tag )); then
+    TAG="$arg"
+    expect_tag=0
+    continue
+  fi
+  case "$arg" in
+    --tag) expect_tag=1 ;;
+    --tag=*) TAG="${arg#--tag=}" ;;
+    *) PASS+=("$arg") ;;
+  esac
+done
+(( ! expect_tag )) || die "Укажите значение после --tag"
+if [[ -z "$TAG" ]]; then
+  TAG=$(curl --proto '=https' --proto-redir '=https' -fsSL --max-time 15 \
+    -H 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/$REPO/releases/latest" |
+    /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("tag_name",""))')
+fi
+[[ "$TAG" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || die "Некорректный тег релиза: $TAG"
+echo "Загрузка Hy2 Panel $TAG..."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 \
+  -H 'Accept: application/vnd.github+json' \
+  "https://api.github.com/repos/$REPO/tarball/$TAG" -o "$tmp/release.tar.gz"
+mkdir "$tmp/src"
+tar -xzf "$tmp/release.tar.gz" -C "$tmp/src" --strip-components=1
+[[ -s "$tmp/src/install.sh" && -s "$tmp/src/server.py" && -s "$tmp/src/index.html" ]] ||
+  die "В архиве отсутствуют необходимые файлы"
+bash -n "$tmp/src/install.sh" || die "Ошибка синтаксиса install.sh"
+/usr/bin/python3 -m py_compile "$tmp/src/server.py" || die "Ошибка синтаксиса server.py"
+bash "$tmp/src/install.sh" "${PASS[@]}"
+UPD
+install -m 755 "$tmp/hy2-panel-update" "$UPDATE_BIN"
 # Создание учётной записи вне systemd исключает печать пароля в журнал.
 PW=$(cd "$DEST" && /usr/bin/python3 -B - "$PANEL_DATA" "$RESET" "$fresh" "${HOST:-}" "$SNI" "${PIN:-}" "$CFG" "$SKIP" "$hy_bin" <<'PY'
 import sys, secrets

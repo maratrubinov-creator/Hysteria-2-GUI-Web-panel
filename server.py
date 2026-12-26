@@ -8,14 +8,17 @@ import argparse
 import base64
 import hashlib
 import hmac
+import io
 import ipaddress
 import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -36,11 +39,14 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
 LOCK_FAIL_MAX_IPS = 256
+UPDATE_REPO = "maratrubinov-creator/Hysteria-2-GUI-Web-panel"
+UPDATE_CACHE_TTL = 300
+MAX_TARBALL = 10_000_000
 
 UNIT_RE = re.compile(r"^[A-Za-z0-9_.@-]+$")
 CN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
@@ -48,6 +54,7 @@ HOST_RE = re.compile(r"^[A-Za-z0-9.\[\]:-]+$")
 PIN_RE = re.compile(r"^[0-9A-Fa-f:]{16,128}$")
 BACKUP_RE = re.compile(r"^config-\d{8}-\d{6}(?:-\d+)?\.yaml$")
 PREFIX_RE = re.compile(r"^/[A-Za-z0-9_-]{1,128}$")
+TAG_RE = re.compile(r"^v[0-9]+(?:\.[0-9]+)+$")
 
 DEFAULT_PANEL = {
     "config_path": "/etc/hysteria/config.yaml",
@@ -60,9 +67,19 @@ DEFAULT_PANEL = {
 
 DEFAULT_HY_CONFIG = {
     "listen": ":443",
-    "tls": {"cert": "/etc/hysteria/server.crt", "key": "/etc/hysteria/server.key"},
+    "tls": {"cert": "/etc/hysteria/server.crt", "key": "/etc/hysteria/server.key", "sniGuard": "dns-san"},
     "auth": {"type": "userpass", "userpass": {}},
+    "sniff": {"enable": True, "timeout": "2s"},
+    "acl": {
+        "inline": [
+            "reject(127.0.0.0/8)",
+            "reject(::1/128)",
+            "reject(169.254.0.0/16)",
+            "reject(fe80::/10)",
+        ]
+    },
     "masquerade": {"type": "proxy", "proxy": {"url": "https://www.bing.com", "rewriteHost": True}},
+    "trafficStats": {"listen": "127.0.0.1:9999"},
 }
 
 
@@ -132,6 +149,8 @@ class Panel:
         self.revoked = {}  # nonce -> exp
         self.secure_cookie = False
         self.trust_proxy = False
+        self._update_cache = (0.0, None)
+        self.panel_service = "hy2-panel.service"
         self.data = dict(DEFAULT_PANEL)
         self.first_password = None
         self.load()
@@ -548,6 +567,186 @@ def gen_selfsigned(panel: Panel, cn: str, cert_path: str = None, key_path: str =
     return {"cert": str(cert), "key": str(key), "pin_sha256": pin}
 
 
+# ───────────────────────── обновление панели ─────────────────────────
+def _ver_tuple(v: str):
+    if not isinstance(v, str):
+        return ()
+    s = v.strip().lstrip("vV")
+    if not re.match(r"^[0-9]+(?:\.[0-9]+)+$", s):
+        return ()
+    return tuple(int(p) for p in s.split("."))
+
+
+def _extract_panel_files(tar_bytes: bytes, expected_version: str = None):
+    """Безопасно извлекает и проверяет server.py и index.html из архива релиза."""
+    found = {}
+    try:
+        with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:gz") as tf:
+            for member in tf.getmembers():
+                parts = member.name.replace("\\", "/").split("/")
+                if len(parts) != 2 or parts[0] in ("", ".", "..") or parts[1] not in ("server.py", "index.html"):
+                    continue
+                if not member.isfile() or member.size <= 0 or member.size > MAX_BODY:
+                    raise ValueError(f"Недопустимый файл в архиве: {member.name}")
+                fh = tf.extractfile(member)
+                if fh is None:
+                    raise ValueError(f"Не удалось прочитать {member.name}")
+                raw = fh.read(MAX_BODY + 1)
+                if len(raw) > MAX_BODY:
+                    raise ValueError(f"Файл слишком большой: {member.name}")
+                found[parts[1]] = raw.decode("utf-8")
+    except (tarfile.TarError, OSError, UnicodeDecodeError) as e:
+        raise ValueError(f"Ошибка распаковки архива: {e}")
+
+    if "server.py" not in found or "index.html" not in found:
+        raise ValueError("В архиве отсутствуют server.py или index.html")
+    server_src = found["server.py"]
+    html_src = found["index.html"]
+    try:
+        compile(server_src, "server.py", "exec")
+    except SyntaxError as e:
+        raise ValueError(f"Синтаксическая ошибка в новом server.py: {e}")
+    if "<title>Hy2 Panel</title>" not in html_src or "<script>" not in html_src:
+        raise ValueError("Некорректный index.html в архиве обновления")
+    m = re.search(r'^VERSION\s*=\s*"([0-9]+(?:\.[0-9]+)+)"\s*$', server_src, re.M)
+    if not m:
+        raise ValueError("Не найдена версия VERSION в новом server.py")
+    if expected_version:
+        want = expected_version.strip().lstrip("vV")
+        if m.group(1) != want:
+            raise ValueError(f"Версия в архиве ({m.group(1)}) не совпадает с релизом ({want})")
+    return server_src, html_src
+
+
+def check_update(panel: Panel, force: bool = False):
+    now = time.time()
+    can_apply = os.access(str(HERE), os.W_OK)
+    with panel._lock:
+        ts, cached = panel._update_cache
+        if not force and cached and now - ts < UPDATE_CACHE_TTL:
+            return {**cached, "can_apply": can_apply}
+    url = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"Hy2Panel/{VERSION}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            data = json.loads(r.read().decode("utf-8") or "{}")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return {"current": VERSION, "error": f"Не удалось проверить обновления: {e}", "can_apply": can_apply}
+
+    tag = str(data.get("tag_name") or "").strip()
+    latest = tag.lstrip("vV")
+    if not TAG_RE.match(tag) or not _ver_tuple(latest):
+        return {"current": VERSION, "error": "Получен некорректный тег релиза", "can_apply": can_apply}
+    result = {
+        "current": VERSION,
+        "latest": latest,
+        "tag": tag,
+        "update_available": _ver_tuple(latest) > _ver_tuple(VERSION),
+        "url": str(data.get("html_url") or ""),
+        "published_at": str(data.get("published_at") or ""),
+        "notes": str(data.get("body") or "")[:4000],
+        "can_apply": can_apply,
+    }
+    with panel._lock:
+        panel._update_cache = (now, result)
+    return result
+
+
+def _schedule_panel_restart(panel: Panel, backup_dir: Path):
+    svc = panel.panel_service
+    if not _valid_unit(svc):
+        return
+    q_svc = shlex.quote(svc)
+    q_here = shlex.quote(str(HERE))
+    q_bak = shlex.quote(str(backup_dir))
+    script = (
+        f"sleep 0.6; "
+        f"systemctl restart -- {q_svc} || true; "
+        f"for _ in $(seq 1 10); do "
+        f"  systemctl is-active --quiet -- {q_svc} && exit 0; "
+        f"  sleep 1; "
+        f"done; "
+        f"cp -a -- {q_bak}/server.py {q_here}/server.py 2>/dev/null || true; "
+        f"cp -a -- {q_bak}/index.html {q_here}/index.html 2>/dev/null || true; "
+        f"systemctl restart -- {q_svc} || true"
+    )
+    unit_name = f"hy2-panel-updater-{int(time.time())}"
+    code, _ = run(["systemd-run", "--quiet", "--no-block", f"--unit={unit_name}", "/bin/bash", "-c", script], 10)
+    if code != 0:
+        run(["systemctl", "restart", "--no-block", "--", svc], 10)
+
+
+def apply_update(panel: Panel, tag: str = None, force: bool = False):
+    if not os.access(str(HERE), os.W_OK):
+        raise ValueError("Каталог панели недоступен для записи")
+    if tag:
+        tag = tag.strip()
+        if not TAG_RE.match(tag):
+            raise ValueError("Некорректный тег релиза")
+        latest = tag.lstrip("vV")
+    else:
+        info = check_update(panel, force=True)
+        if "error" in info:
+            raise RuntimeError(info["error"])
+        tag = info["tag"]
+        latest = info["latest"]
+
+    if not force and _ver_tuple(latest) <= _ver_tuple(VERSION):
+        raise ValueError(f"Уже установлена актуальная версия ({VERSION})")
+
+    tar_url = f"https://api.github.com/repos/{UPDATE_REPO}/tarball/{tag}"
+    req = urllib.request.Request(
+        tar_url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"Hy2Panel/{VERSION}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            chunks = []
+            total = 0
+            while True:
+                chunk = r.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_TARBALL:
+                    raise ValueError("Архив обновления превышает допустимый размер")
+                chunks.append(chunk)
+            tar_bytes = b"".join(chunks)
+    except (urllib.error.URLError, OSError) as e:
+        raise RuntimeError(f"Не удалось скачать обновление: {e}")
+
+    new_server, new_html = _extract_panel_files(tar_bytes, expected_version=latest)
+
+    with panel._lock:
+        bdir = panel.dir / "update-backup"
+        bdir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(bdir, 0o700)
+        except OSError:
+            pass
+        for fname in ("server.py", "index.html"):
+            cur = HERE / fname
+            if cur.is_file():
+                _atomic_write(bdir / fname, cur.read_text("utf-8"), 0o600)
+        _atomic_write(HERE / "server.py", new_server, 0o644)
+        _atomic_write(HERE / "index.html", new_html, 0o644)
+        panel._update_cache = (0.0, None)
+
+    timer = threading.Timer(0.3, _schedule_panel_restart, args=(panel, bdir))
+    timer.daemon = True
+    timer.start()
+    return {"ok": True, "updated_to": latest, "tag": tag, "restarting": True}
+
+
 # ───────────────────────── HTTP ─────────────────────────
 class PanelHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
@@ -677,6 +876,9 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file():
                 return self.send_json({"error": "not found"}, 404)
             return self.send_json({"raw": f.read_text("utf-8")})
+        if u.path == "/api/update":
+            force = q.get("force", ["0"])[0] == "1"
+            return self.send_json(check_update(p, force=force))
         return self.send_json({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -841,6 +1043,19 @@ class Handler(BaseHTTPRequestHandler):
                     p.data["insecure"] = False
                     p.save()
             return self.send_json(res, 200 if "error" not in res else 500)
+
+        if path == "/api/update":
+            try:
+                res = apply_update(
+                    p,
+                    tag=str(data.get("tag") or "").strip() or None,
+                    force=bool(data.get("force")),
+                )
+                return self.send_json(res)
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 422)
+            except RuntimeError as e:
+                return self.send_json({"error": str(e)}, 502)
 
         return self.send_json({"error": "not found"}, 404)
 

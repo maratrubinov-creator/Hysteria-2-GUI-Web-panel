@@ -125,16 +125,22 @@ def post(path, method, payload):
     r=urllib.request.Request(api+path,json.dumps(payload).encode(),{'Content-Type':'application/json','Cookie':cookie},method=method)
     with opener.open(r,timeout=30) as res:
         return res.status, json.load(res)
-for path in ('/service','/stats','/config','/uri?user=user1','/logs?n=20'):
+for path in ('/service','/stats','/config','/uri?user=user1','/logs?n=20','/update'):
     data=get(path)
     if path=='/service':
         assert data['active']=='active' and data['enabled']=='enabled'
     elif path=='/stats':
         assert 'error' not in data['traffic'] and 'error' not in data['online']
+    elif path=='/update':
+        assert data['current']=='0.6.0'
     elif path=='/config':
         assert data['exists'] and 'user1' in data['config']['auth']['userpass']
         orig_panel = data['panel']
         orig_cfg = data['config']
+        assert orig_cfg.get('tls', {}).get('sniGuard') == 'dns-san'
+        assert orig_cfg.get('sniff', {}).get('enable') is True
+        acl_rules = orig_cfg.get('acl', {}).get('inline', [])
+        assert 'reject(127.0.0.0/8)' in acl_rules and 'reject(169.254.0.0/16)' in acl_rules
     elif path=='/uri?user=user1':
         uri = data['uri'] or ''
         assert uri.startswith('hysteria2://') and '@example.com:443/' in uri
@@ -206,5 +212,7 @@ new_url=$(extract_url rotated)
 [[ "$new_url" =~ ^https://panel\.example\.com/[A-Za-z0-9_-]{8,64}/$ && "$new_url" != "$panel_url" ]]
 check_masq "$panel_url"
 login reset "$new_url"
+test -x /usr/local/bin/hy2-panel-update
+bash -n /usr/local/bin/hy2-panel-update
 systemctl is-active --quiet hysteria-server
 echo "OK"

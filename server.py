@@ -40,7 +40,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.7.1"
+VERSION = "0.7.2"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -1120,8 +1120,10 @@ def system_state(panel):
     return state
 
 
-def save_phase(panel, phase, migrate, tag):
+def save_phase(panel, phase, migrate, tag, reason=None):
     state = dict(phase=phase, time=time.time(), requested_migration=migrate, tag=tag)
+    if reason:
+        state["reason"] = reason
     _atomic_write(panel.dir / "system-update.json", json.dumps(state), 0o600)
     return state
 
@@ -1183,7 +1185,17 @@ def system_worker():
                 if "Откат неполный" in log:
                     mark("rollback_failed")
                 elif "Восстанавливаю файлы и службы" in log:
-                    mark("rolled_back")
+                    # Only persist known categories. Installer output can contain private paths and URLs.
+                    reasons = {
+                        "Ошибка конфигурации Caddy": "caddy_config",
+                        "Caddy не запустился": "caddy_start",
+                        "Нет проверенной пары": "certificate",
+                        "Не удалось подтвердить локальное TLS-подключение": "handshake",
+                        "Hysteria не запустилась": "hysteria_start",
+                        "Таймер сертификата не запустился": "timer",
+                    }
+                    reason = next((code for msg, code in reasons.items() if msg in log), None)
+                    save_phase(panel, "rolled_back", migrate, tag, reason)
                 else:
                     mark("preflight_failed")
                 return

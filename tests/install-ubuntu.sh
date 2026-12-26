@@ -125,7 +125,7 @@ def post(path, method, payload):
     r=urllib.request.Request(api+path,json.dumps(payload).encode(),{'Content-Type':'application/json','Cookie':cookie},method=method)
     with opener.open(r,timeout=30) as res:
         return res.status, json.load(res)
-if sys.argv[4] in ("migrate", "update", "rollback"):
+if sys.argv[4] in ("migrate", "update", "rollback", "rollback_tls"):
     import time
     mode = sys.argv[4]
     state = get('/system-update')
@@ -143,9 +143,12 @@ if sys.argv[4] in ("migrate", "update", "rollback"):
             continue
         if state["phase"] not in ("starting", "downloading", "installing"):
             break
-    assert state["phase"] == ("rolled_back" if mode == "rollback" else "success"), state["phase"]
-    assert state["managed"] == (mode != "rollback")
-    assert state["migrate"] == (mode == "rollback")
+    rollback = mode.startswith("rollback")
+    assert state["phase"] == ("rolled_back" if rollback else "success"), state["phase"]
+    if mode == "rollback":
+        assert state["reason"] == "caddy_config", state.get("reason")
+    assert state["managed"] == (not rollback)
+    assert state["migrate"] == rollback
     assert state["requested_migration"] == (mode != "update")
     sys.exit(0)
 for path in ('/service','/stats','/config','/uri?user=user1','/logs?n=20','/update'):
@@ -326,8 +329,19 @@ test -s "$cert" || { echo "Missing Caddy test leaf"; exit 1; }
 fixture="$storage/certificates/acme-v02.api.letsencrypt.org-directory"
 mkdir -p "$fixture"
 ln -s "$(dirname "$cert")" "$fixture/$HY2_PANEL_DOMAIN"
-# Keep the Caddy internal issuer, but exercise the public deployment branch and timer.
-sed -i '/echo "    tls {"/,/echo "    }"/c\      echo "    tls internal"' install.sh
+# Validate production ACME syntax before switching the disposable VM to its local CA.
+python3 - <<'PY'
+from pathlib import Path
+p = Path("install.sh")
+script = p.read_text()
+anchor = '  caddy_group=$(systemctl show'
+assert script.count(anchor) == 1
+fixture = r'''  grep -q 'issuer acme' "$tmp/Caddyfile" || die "Missing ACME test block"
+  sed -i '/^    tls {$/,/^    }$/c\    tls internal' "$tmp/Caddyfile"
+  caddy validate --config "$tmp/Caddyfile" --adapter caddyfile >/dev/null || die "Invalid test Caddyfile"
+'''
+p.write_text(script.replace(anchor, fixture + anchor))
+PY
 # Simulate a published archive locally and trust only the VM's temporary test CA.
 sed -i 's/^# hy2-panel-tls: internal$/# hy2-panel-tls: acme/' "$caddyfile"
 sed -i '2i export SSL_CERT_FILE=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt' install.sh
@@ -336,7 +350,8 @@ install -m 644 server.py /opt/hy2-panel/server.py
 systemctl restart hy2-panel
 sleep 2
 cp install.sh working.sh
-sed -i '/^done_ok=1/i die "Simulated post-install failure"' install.sh
+# Reproduce 0.7.1 with the invalid ACME subdirective before testing corrected syntax.
+sed -i 's|dir https://acme-v02.api.letsencrypt.org/directory|ca https://acme-v02.api.letsencrypt.org/directory|' install.sh
 test_archive() {
   tar -czf /root/hy2-test.tar.gz --transform='s,^,source/,' server.py index.html sync_tls.py install.sh
 }
@@ -344,6 +359,13 @@ test_archive
 cp "$cfg" before-migrate.yaml
 cp "$panel" before-migrate.json
 login reset "$new_url" rollback
+cmp "$cfg" before-migrate.yaml
+cmp "$panel" before-migrate.json
+echo "Invalid ACME directive rejected and rollback confirmed"
+cp working.sh install.sh
+sed -i '/^done_ok=1/i die "Simulated post-install failure"' install.sh
+test_archive
+login reset "$new_url" rollback_tls
 cmp "$cfg" before-migrate.yaml
 cmp "$panel" before-migrate.json
 cp working.sh install.sh

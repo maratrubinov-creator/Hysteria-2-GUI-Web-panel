@@ -913,7 +913,15 @@ function buildUpdateCard() {
     if (pending) statusEl.replaceChildren();
     if (j.phase !== 'idle') {
       const success = j.phase === 'success';
-      const msg = success && j.requested_migration && j.managed ? 'Сертификат домена подключён. Импортируйте новые ссылки из раздела «Пользователи» на всех устройствах.' : phases[j.phase];
+      const reasons = {
+        caddy_config: 'Caddy отклонил конфигурацию HTTPS.',
+        caddy_start: 'Caddy не запустился.',
+        certificate: 'Не удалось получить проверенный сертификат. Проверьте DNS и TCP 80/443.',
+        handshake: 'Не удалось установить локальное TLS-соединение с Hysteria.',
+        hysteria_start: 'Не удалось запустить Hysteria.',
+        timer: 'Не запустился таймер обновления сертификата.'
+      };
+      const msg = success && j.requested_migration && j.managed ? 'Сертификат домена подключён. Импортируйте новые ссылки из раздела «Пользователи» на всех устройствах.' : j.phase === 'rolled_back' && reasons[j.reason] ? reasons[j.reason] + ' Предыдущие настройки восстановлены.' : phases[j.phase];
       systemBox.append(h('div', { class: 'upd-box' },
         h('span', { class: 'pill ' + (pending ? 'warn' : success ? 'ok' : 'bad') }, j.tag || 'Обновление'),
         h('div', { class: 'hint' }, msg)));

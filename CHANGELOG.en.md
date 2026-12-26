@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.7.2
+- Corrected the Caddy ACME directory directive for public HTTPS. After a rollback on 0.7.1, update the panel, then retry the domain certificate migration.
+- Show a safe reason for common rollback failures. Ubuntu CI validates the production Caddyfile before substituting the test CA.
+
 ## 0.7.1
 - Update managed components and migrate to domain TLS from panel settings. After upgrading from 0.6.5 or 0.7.0, choose «Перейти на сертификат домена» separately and reimport links.
 - Persistent status, local TLS verification and rollback on failure.

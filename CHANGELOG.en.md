@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.6.1
+- Fixed the stuck "unsaved changes" badge: `.dirty { display: inline-flex }` overrode the browser's `[hidden]` rule, leaving the badge visible after saving. Added `[hidden] { display: none !important }`.
+- Reduced wide empty side margins on large displays: removed `max-width: 980px` from `main` so the header and cards span the content pane cleanly with compact `24px` horizontal padding (`14px` on mobile).
+
 ## 0.6.0
 - **Fluent Design UI:** full Fluent 2 redesign (Mica/Acrylic surfaces, left active indicator pill, Toggle Switches, dark & light themes, fixed login screen and mobile padding).
 - **Hardened Hysteria 2 defaults:** added `tls.sniGuard: dns-san`, `sniff.enable: true`, and default ACL rules blocking loopback and link-local (`127.0.0.0/8`, `::1/128`, `169.254.0.0/16`, `fe80::/10`) to protect the panel, stats API, and cloud metadata.

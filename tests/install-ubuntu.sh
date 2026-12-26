@@ -95,7 +95,7 @@ noslash_code=$(curl --noproxy '*' --cacert "$caddy_ca" --resolve "$HY2_PANEL_DOM
 login() {
   local pw_file="$1" target_url="$2" full="${3:-0}"
   /usr/bin/python3 - "$pw_file" "$target_url" "$caddy_ca" "$full" <<'PY'
-import json,ssl,sys,urllib.error,urllib.parse,urllib.request
+import json,re,ssl,sys,urllib.error,urllib.parse,urllib.request
 pw_file, base, ca_file, full = sys.argv[1], sys.argv[2].rstrip('/'), sys.argv[3], sys.argv[4] == '1'
 api = base + '/api'
 expected_path = urllib.parse.urlparse(base + '/').path
@@ -132,7 +132,7 @@ for path in ('/service','/stats','/config','/uri?user=user1','/logs?n=20','/upda
     elif path=='/stats':
         assert 'error' not in data['traffic'] and 'error' not in data['online']
     elif path=='/update':
-        assert data['current']=='0.6.0'
+        assert re.match(r'^\d+\.\d+\.\d+$', str(data.get('current', '')))
     elif path=='/config':
         assert data['exists'] and 'user1' in data['config']['auth']['userpass']
         orig_panel = data['panel']

@@ -41,7 +41,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.7.6"
+VERSION = "0.8.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -400,7 +400,29 @@ def _is_nonempty_str(val) -> bool:
     return isinstance(val, str) and bool(val.strip())
 
 
-def validate(raw: str):
+def _listen_port(val: str):
+    if not isinstance(val, str):
+        return None
+    s = val.strip()
+    if not s or ":" not in s:
+        return None
+    port_s = s.rsplit(":", 1)[-1]
+    if not port_s.isdigit():
+        return None
+    p = int(port_s)
+    return p if 1 <= p <= 65535 else None
+
+
+def caddy_managed_active() -> bool:
+    """Проверяет, управляет ли Caddy портами TCP 80/443 на этом сервере."""
+    cf = Path("/etc/caddy/Caddyfile")
+    try:
+        return cf.is_file() and "# Managed by hy2-panel" in cf.read_text("utf-8").splitlines()
+    except OSError:
+        return False
+
+
+def validate(raw: str, caddy_active: bool = False):
     """Проверка: валидный YAML и структурная корректность параметров Hysteria 2."""
     try:
         obj = yaml.safe_load(raw)
@@ -408,8 +430,15 @@ def validate(raw: str):
         return False, f"YAML: {e}"
     if not isinstance(obj, dict):
         return False, "Корень конфига должен быть словарём"
-    if "listen" in obj and not _is_nonempty_str(obj["listen"]):
-        return False, "listen должен быть непустой строкой, например ':443'"
+    if "listen" in obj:
+        if not _is_nonempty_str(obj["listen"]) or _listen_port(obj["listen"]) is None:
+            return False, "listen должен содержать порт 1–65535, например ':443'"
+    if caddy_active and isinstance(obj.get("masquerade"), dict):
+        masq = obj["masquerade"]
+        for field_name in ("listenHTTP", "listenHTTPS"):
+            val = masq.get(field_name)
+            if _is_nonempty_str(val) and _listen_port(val) in (80, 443):
+                return False, "Порты TCP 80 и 443 заняты Caddy — очистите masquerade.listenHTTP и masquerade.listenHTTPS"
     a = obj.get("auth")
     if not isinstance(a, dict) or not _is_nonempty_str(a.get("type")):
         return False, "Не задан auth.type"
@@ -1644,6 +1673,55 @@ def _schedule_panel_restart(panel: Panel, backup_dir: Path):
         run(["systemctl", "restart", "--no-block", "--", svc], 10)
 
 
+SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?([A-Za-z0-9_.-]+)$")
+
+
+def _parse_sha256sums(text: str) -> dict:
+    """Разбирает файл SHA256SUMS в словарь {filename: sha256_hex_lower}."""
+    sums = {}
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        m = SHA256_LINE_RE.match(line)
+        if not m:
+            raise ValueError(f"Некорректная строка в SHA256SUMS: {line[:80]}")
+        sums[m.group(2)] = m.group(1).lower()
+    return sums
+
+
+def _verify_release_checksums(files: dict, sums_text: str):
+    """Сверяет SHA-256 каждого извлечённого файла релиза с SHA256SUMS."""
+    sums = _parse_sha256sums(sums_text)
+    for name, content in files.items():
+        expected = sums.get(name)
+        if not expected:
+            raise ValueError(f"В SHA256SUMS отсутствует контрольная сумма для {name}")
+        actual = hashlib.sha256(content.encode("utf-8")).hexdigest().lower()
+        if not hmac.compare_digest(actual, expected):
+            raise ValueError(f"Несовпадение SHA-256 для {name}")
+
+
+def fetch_release_checksums(tag: str):
+    """Загружает SHA256SUMS релиза. Возвращает None при 404 (старые релизы без ассета)."""
+    if not TAG_RE.fullmatch(tag):
+        raise ValueError("Некорректная версия")
+    url = f"https://github.com/{UPDATE_REPO}/releases/download/{tag}/SHA256SUMS"
+    req = urllib.request.Request(url, headers={"User-Agent": f"Hy2Panel/{VERSION}"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            raw = r.read(65537)
+            if len(raw) > 65536:
+                raise ValueError("Файл SHA256SUMS слишком большой")
+            return raw.decode("utf-8")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise RuntimeError(f"Не удалось скачать SHA256SUMS: HTTP {e.code}")
+    except (urllib.error.URLError, OSError, UnicodeDecodeError) as e:
+        raise RuntimeError(f"Не удалось скачать SHA256SUMS: {e}")
+
+
 def download_release(tag):
     if not TAG_RE.fullmatch(tag):
         raise ValueError("Некорректная версия")
@@ -1763,6 +1841,9 @@ def system_worker():
         if not TAG_RE.fullmatch(tag):
             raise ValueError("Invalid version")
         bundle = _extract_panel_files(download_release(tag), tag, full=True)
+        sums = fetch_release_checksums(tag)
+        if sums is not None:
+            _verify_release_checksums(bundle, sums)
         if tag == "v" + VERSION:
             for name in ("server.py", "index.html"):
                 if bundle[name] != (HERE / name).read_text("utf-8"):
@@ -1820,6 +1901,9 @@ def apply_update(panel: Panel, tag: str = None, force: bool = False):
 
     tar_bytes = download_release(tag)
     new_server, new_html = _extract_panel_files(tar_bytes, expected_version=latest)
+    sums = fetch_release_checksums(tag)
+    if sums is not None:
+        _verify_release_checksums({"server.py": new_server, "index.html": new_html}, sums)
 
     with panel._lock:
         bdir = panel.dir / "update-backup"
@@ -1915,14 +1999,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         if u.path in ("/", "/index.html"):
-            data = (HERE / "index.html").read_bytes()
+            nonce = secrets.token_urlsafe(16)
+            html = (HERE / "index.html").read_text("utf-8")
+            html = html.replace("<style>", f'<style nonce="{nonce}">', 1)
+            html = html.replace("<script>", f'<script nonce="{nonce}">', 1)
+            data = html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+                f"default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'nonce-{nonce}'; "
+                "style-src-attr 'unsafe-inline'; img-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
             )
             self._security_headers()
             self.end_headers()
@@ -2017,7 +2107,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _apply_config(self, raw: str, restart: bool, extra=None, on_success=None):
         p = self.panel
-        ok, msg = validate(raw)
+        ok, msg = validate(raw, caddy_active=caddy_managed_active())
         if not ok:
             return self.send_json({"error": msg}, 422)
         cfg_path = Path(p.data["config_path"])

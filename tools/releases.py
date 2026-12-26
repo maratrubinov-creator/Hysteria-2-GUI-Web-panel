@@ -5,9 +5,42 @@ Run by .github/workflows/releases.yml on every change of the changelog on main.
 Missing releases are created, changed notes are rewritten, nothing is deleted.
 --dry-run only shows what would be done. Needs the whole history and gh.
 """
-import json, re, subprocess, sys, time
+import hashlib, json, os, re, subprocess, sys, tempfile, time
 
 HEAD = re.compile(r'^## ([0-9]+(?:\.[0-9]+)+)\s*$', re.M)
+CHECKSUM_FILES = ('server.py', 'index.html', 'sync_tls.py', 'install.sh')
+
+
+def build_checksums(sha):
+    lines = []
+    for name in CHECKSUM_FILES:
+        exists = subprocess.run(['git', 'cat-file', '-e', f'{sha}:{name}'], capture_output=True).returncode == 0
+        if not exists:
+            continue
+        raw = subprocess.run(['git', 'show', f'{sha}:{name}'], check=True, capture_output=True).stdout
+        digest = hashlib.sha256(raw).hexdigest()
+        lines.append(f'{digest}  {name}\n')
+    return ''.join(lines)
+
+
+def upload_checksums(tag, sha, dry=False):
+    sums = build_checksums(sha)
+    if not sums:
+        return
+    if dry:
+        print('would upload SHA256SUMS for', tag)
+        return
+    fd, tmp_path = tempfile.mkstemp(prefix='hy2-sums-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(sums)
+        run('gh', 'release', 'upload', tag, tmp_path + '#SHA256SUMS', '--clobber')
+        print('uploaded SHA256SUMS', tag)
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
 
 
 def run(*args, stdin=None):
@@ -55,6 +88,11 @@ def main():
             if (have[tag]['body'] or '').replace('\r\n', '\n').strip() != notes.strip() and not dry:
                 run('gh', 'release', 'edit', tag, '--notes-file', '-', stdin=notes)
                 print('updated', tag)
+            assets = {a.get('name') for a in have[tag].get('assets') or []}
+            if order(v) >= (0, 8, 0) and 'SHA256SUMS' not in assets:
+                sha = at.get(v)
+                if sha:
+                    upload_checksums(tag, sha, dry=dry)
             continue
         sha = next((at[w] for w in versions[versions.index(v):] if w in at), None)
         if sha is None:
@@ -64,6 +102,8 @@ def main():
         if not dry:
             run('gh', 'release', 'create', tag, '--target', sha, '--title', 'Hy2 Panel ' + v,
                 latest, '--notes-file', '-', stdin=notes)
+            if order(v) >= (0, 8, 0):
+                upload_checksums(tag, sha, dry=False)
             time.sleep(2)
 
 

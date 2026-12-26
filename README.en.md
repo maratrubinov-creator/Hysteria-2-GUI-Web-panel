@@ -95,8 +95,8 @@ sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path
 # Set a custom path key (8–64 chars: letters, digits, _ or -)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --path my_custom_key_123
 
-# Change the panel domain
-sudo env HY2_SKIP_SERVER=1 ./install.sh --domain new-panel.example.com
+# Change the panel domain (and migrate Hysteria domain TLS to the new domain)
+sudo ./install.sh --domain new-panel.example.com
 
 # Reset admin password (invalidates all active sessions)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
@@ -151,8 +151,11 @@ sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
 ## Security
 
 - Domain HTTPS via Caddy (Let's Encrypt) + secret URL path key + masquerade page on unmatched URLs; `/etc/caddy/Caddyfile` is `0640`.
+- Systemd sandboxing on `hy2-panel.service`: `PrivateTmp=yes`, `ProtectHome=yes`, `ProtectSystem=strict`, `ReadWritePaths`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`.
+- `SHA256SUMS` checksum verification during web and CLI (`hy2-panel-update`) updates.
 - PBKDF2-SHA256 (200,000 iterations), signed `HttpOnly; SameSite=Strict; Secure; Path=/<key>/` cookie with server-side revocation on logout.
-- Rate limiting using the rightmost `X-Forwarded-For` IP from a trusted loopback proxy, `Content-Type` CSRF check, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and CSP.
+- Rate limiting using the rightmost `X-Forwarded-For` IP from a trusted loopback proxy, `Content-Type` CSRF check, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and strict CSP with per-request `nonce` for `<script>` and `<style>`.
+- Conflict guard preventing `masquerade.listenHTTP`/`listenHTTPS` from binding TCP `80`/`443` while Caddy is active.
 - Atomic file writes without TOCTOU windows; loopback-only stats API without redirects or proxies; read-only `config_path`, `service`, and `binary` in the web UI.
 
 ---

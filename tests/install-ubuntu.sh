@@ -375,14 +375,24 @@ login reset "$new_url" update
 systemctl is-active --quiet hy2-domain-tls.timer
 systemctl is-active --quiet hysteria-server
 /usr/bin/python3 - <<'PY'
+import json, yaml
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from server import Panel, build_uri, test_hy_connection
+from server import Panel, build_client_config, build_uri, service_status, test_hy_connection
 p = Panel(Path("/etc/hy2-panel"))
 for name in ("user1", "user2"):
     link = urlsplit(build_uri(p, name))
     assert link.hostname == "panel.example.com"
     assert parse_qs(link.query) == {"sni": ["panel.example.com"]}
+for fmt in ("hysteria", "xray", "singbox"):
+    cc = build_client_config(p, "user1", fmt)
+    assert cc["trusted_tls"] is True
+    raw = cc["content"]
+    for forbidden in ("insecure", "pinSHA256", "allowInsecure", "pinnedPeerCertSha256"):
+        assert forbidden not in raw, (fmt, forbidden)
+    obj = yaml.safe_load(raw) if fmt == "hysteria" else json.loads(raw)
+    assert "panel.example.com" in json.dumps(obj)
+assert service_status(p)["tls"]["mode"] == "domain"
 result = test_hy_connection(p)
 assert result["ok"] and result["latency_ms"] is not None, result["summary"]
 PY

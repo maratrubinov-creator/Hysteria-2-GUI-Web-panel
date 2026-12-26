@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -40,7 +41,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.7.2"
+VERSION = "0.7.3"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -493,15 +494,64 @@ def write_hy_config(panel: Panel, raw: str):
         _atomic_write(path, raw, 0o640, group=service_group(panel))
 
 
+_OPENSSL_MONTHS = {
+    "Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+    "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,
+}
+_OPENSSL_DATE_RE = re.compile(r"^([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})(?:\s+GMT)?$")
+
+
+def _parse_openssl_date(text: str):
+    m = _OPENSSL_DATE_RE.match((text or "").strip())
+    if not m:
+        return None
+    month = _OPENSSL_MONTHS.get(m.group(1))
+    if not month:
+        return None
+    try:
+        return datetime(
+            int(m.group(6)), month, int(m.group(2)),
+            int(m.group(3)), int(m.group(4)), int(m.group(5)),
+            tzinfo=timezone.utc,
+        )
+    except ValueError:
+        return None
+
+
+def cert_status(panel: Panel) -> dict:
+    """Возвращает режим TLS, срок действия сертификата и состояние таймера синхронизации."""
+    cfg, _, _ = read_hy_config(panel)
+    if not isinstance(cfg, dict):
+        cfg = {}
+    if cfg.get("acme"):
+        return {"mode": "acme", "expires_at": "", "days_left": None, "timer": ""}
+    cert = str((cfg.get("tls") or {}).get("cert") or "").strip()
+    is_domain = managed_cert(panel, cert)
+    mode = "domain" if is_domain else "selfsigned"
+    expires_at = ""
+    days_left = None
+    if cert and Path(cert).is_file():
+        code, out = run(["openssl", "x509", "-noout", "-enddate", "-in", cert], 10)
+        if code == 0 and "notAfter=" in out:
+            dt = _parse_openssl_date(out.split("notAfter=", 1)[1].splitlines()[0])
+            if dt is not None:
+                expires_at = dt.strftime("%Y-%m-%d")
+                days_left = int((dt - datetime.now(timezone.utc)).total_seconds() // 86400)
+    timer_state = ""
+    if is_domain:
+        _, timer_state = run(["systemctl", "is-active", "--", "hy2-domain-tls.timer"])
+    return {"mode": mode, "expires_at": expires_at, "days_left": days_left, "timer": timer_state}
+
+
 def service_status(panel: Panel):
     svc = panel.data["service"]
     if not _valid_unit(svc):
-        return {"active": "unknown", "enabled": "unknown", "version": "", "service": svc, "error": "bad service name"}
+        return {"active": "unknown", "enabled": "unknown", "version": "", "service": svc, "error": "bad service name", "tls": cert_status(panel)}
     _, active = run(["systemctl", "is-active", "--", svc])
     _, enabled = run(["systemctl", "is-enabled", "--", svc])
     _, ver = run([panel.data["binary"], "version"])
     version = next((l.split(":", 1)[1].strip() for l in ver.splitlines() if l.lower().startswith("version")), ver[:80])
-    return {"active": active, "enabled": enabled, "version": version, "service": svc}
+    return {"active": active, "enabled": enabled, "version": version, "service": svc, "tls": cert_status(panel)}
 
 
 def _parse_loopback_listen(listen: str):
@@ -559,6 +609,32 @@ def stats_call(panel: Panel, path: str):
         return {"error": f"API статистики недоступен: {e}"}
 
 
+def stats_kick(panel: Panel, user: str) -> dict:
+    """Отключает активные сессии пользователя через loopback API /kick."""
+    if not _is_nonempty_str(user):
+        return {"error": "Укажите пользователя"}
+    cfg, _, _ = read_hy_config(panel)
+    ts = cfg.get("trafficStats") or {}
+    listen = ts.get("listen")
+    if not listen:
+        return {"error": "trafficStats.listen не задан — включите его в разделе «Статистика»"}
+    host = _parse_loopback_listen(str(listen))
+    if not host:
+        return {"error": "trafficStats.listen должен указывать на локальный адрес (127.0.0.1 или ::1)"}
+    body = json.dumps([user.strip()]).encode("utf-8")
+    req = urllib.request.Request(f"http://{host}/kick", data=body, method="POST")
+    req.add_header("Content-Type", "application/json")
+    if ts.get("secret"):
+        req.add_header("Authorization", str(ts["secret"]))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
+    try:
+        with opener.open(req, timeout=4) as r:
+            r.read()
+        return {"ok": True}
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return {"error": f"Не удалось отключить пользователя: {e}"}
+
+
 def build_uri(panel: Panel, user: str):
     cfg, _, _ = read_hy_config(panel)
     a = cfg.get("auth") or {}
@@ -597,6 +673,158 @@ def build_uri(panel: Panel, user: str):
     qs = urllib.parse.urlencode(q, quote_via=urllib.parse.quote)
     name = urllib.parse.quote(user or "hy2", safe="")
     return f"hysteria2://{cred}@{host}:{port}/" + (f"?{qs}" if qs else "") + f"#{name}"
+
+
+def build_client_config(panel: Panel, user: str, fmt: str = "hysteria"):
+    """Формирует клиентский файл конфигурации (Hysteria 2 YAML, Xray/v2rayN JSON или sing-box JSON)."""
+    fmt = (fmt or "hysteria").strip().lower()
+    if fmt not in ("hysteria", "xray", "singbox"):
+        raise ValueError("Неподдерживаемый формат: ожидается hysteria, xray или singbox")
+    cfg, _, _ = read_hy_config(panel)
+    a = cfg.get("auth") or {}
+    if a.get("type") == "userpass":
+        pw = (a.get("userpass") or {}).get(user)
+        if pw is None:
+            return None
+        auth_str = f"{user}:{pw}"
+        label = str(user)
+    elif a.get("type") == "password":
+        auth_str = str(a.get("password", ""))
+        label = "hy2"
+    else:
+        return None
+
+    host_raw = (panel.data.get("public_host") or "YOUR_HOST").strip()
+    host_clean = host_raw.strip("[]")
+    host_bracketed = host_clean
+    is_ip = False
+    try:
+        ip = ipaddress.ip_address(host_clean)
+        is_ip = True
+        if ip.version == 6:
+            host_bracketed = f"[{ip}]"
+    except ValueError:
+        pass
+
+    listen = str(cfg.get("listen", ":443"))
+    port_raw = listen.rsplit(":", 1)[-1]
+    port = int(port_raw) if port_raw.isdigit() and 1 <= int(port_raw) <= 65535 else 443
+
+    sni = (panel.data.get("sni") or "").strip()
+    if not sni and host_clean and host_clean != "YOUR_HOST" and not is_ip:
+        sni = host_clean
+
+    trusted_tls = bool(cfg.get("acme") or managed_cert(panel, (cfg.get("tls") or {}).get("cert")))
+    pin = ""
+    insecure = False
+    if not trusted_tls:
+        pin = (panel.data.get("pin_sha256") or "").strip().replace(":", "").lower()
+        insecure = bool(panel.data.get("insecure"))
+
+    obfs = cfg.get("obfs") or {}
+    obfs_pw = (obfs.get("salamander") or {}).get("password", "") if obfs.get("type") == "salamander" else ""
+    safe_u = re.sub(r"[^A-Za-z0-9._-]+", "_", label).strip("._-") or "user"
+
+    if fmt == "hysteria":
+        doc = {
+            "server": f"{host_bracketed}:{port}",
+            "auth": auth_str,
+        }
+        if obfs_pw:
+            doc["obfs"] = {"type": "salamander", "salamander": {"password": obfs_pw}}
+        tls_doc = {}
+        if sni:
+            tls_doc["sni"] = sni
+        if not trusted_tls:
+            if pin:
+                tls_doc["pinSHA256"] = pin
+            if insecure:
+                tls_doc["insecure"] = True
+        if tls_doc:
+            doc["tls"] = tls_doc
+        doc["socks5"] = {"listen": "127.0.0.1:1080"}
+        doc["http"] = {"listen": "127.0.0.1:8080"}
+        return {
+            "filename": f"hy2-{safe_u}.yaml",
+            "format": fmt,
+            "content_type": "text/yaml; charset=utf-8",
+            "content": yaml.safe_dump(doc, sort_keys=False, allow_unicode=True),
+            "trusted_tls": trusted_tls,
+        }
+
+    if fmt == "xray":
+        tls_settings = {"alpn": ["h3"]}
+        if sni:
+            tls_settings["serverName"] = sni
+        if not trusted_tls and pin:
+            tls_settings["pinnedPeerCertSha256"] = pin
+        stream = {
+            "network": "hysteria",
+            "hysteriaSettings": {"version": 2, "auth": auth_str},
+            "security": "tls",
+            "tlsSettings": tls_settings,
+        }
+        if obfs_pw:
+            stream["finalmask"] = {
+                "udp": [{"type": "salamander", "settings": {"password": obfs_pw}}]
+            }
+        doc = {
+            "log": {"loglevel": "warning"},
+            "inbounds": [
+                {"tag": "socks", "listen": "127.0.0.1", "port": 10808, "protocol": "socks", "settings": {"udp": True}},
+                {"tag": "http", "listen": "127.0.0.1", "port": 10809, "protocol": "http"},
+            ],
+            "outbounds": [
+                {
+                    "tag": "proxy",
+                    "protocol": "hysteria",
+                    "settings": {"version": 2, "address": host_clean, "port": port},
+                    "streamSettings": stream,
+                },
+                {"tag": "direct", "protocol": "freedom"},
+            ],
+        }
+        return {
+            "filename": f"hy2-{safe_u}-xray.json",
+            "format": fmt,
+            "content_type": "application/json; charset=utf-8",
+            "content": json.dumps(doc, indent=2, ensure_ascii=False) + "\n",
+            "trusted_tls": trusted_tls,
+        }
+
+    # sing-box
+    tls_doc = {"enabled": True}
+    if sni:
+        tls_doc["server_name"] = sni
+    if not trusted_tls and insecure:
+        tls_doc["insecure"] = True
+    outbound = {
+        "type": "hysteria2",
+        "tag": "proxy",
+        "server": host_clean,
+        "server_port": port,
+        "password": auth_str,
+        "tls": tls_doc,
+    }
+    if obfs_pw:
+        outbound["obfs"] = {"type": "salamander", "password": obfs_pw}
+    doc = {
+        "log": {"level": "warn"},
+        "inbounds": [
+            {"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 2080},
+        ],
+        "outbounds": [
+            outbound,
+            {"type": "direct", "tag": "direct"},
+        ],
+    }
+    return {
+        "filename": f"hy2-{safe_u}-singbox.json",
+        "format": fmt,
+        "content_type": "application/json; charset=utf-8",
+        "content": json.dumps(doc, indent=2, ensure_ascii=False) + "\n",
+        "trusted_tls": trusted_tls,
+    }
 
 
 def gen_selfsigned(panel: Panel, cn: str, cert_path: str = None, key_path: str = None):
@@ -1363,6 +1591,27 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/uri":
             uri = build_uri(p, q.get("user", [""])[0])
             return self.send_json({"uri": uri})
+        if u.path == "/api/client-config":
+            user = q.get("user", [""])[0]
+            fmt = q.get("format", ["hysteria"])[0]
+            try:
+                res = build_client_config(p, user, fmt)
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+            if res is None:
+                return self.send_json({"error": "Пользователь не найден в сохранённом конфиге"}, 404)
+            if q.get("download", ["0"])[0] == "1":
+                body = res["content"].encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", res["content_type"])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Disposition", f'attachment; filename="{res["filename"]}"')
+                self.send_header("Cache-Control", "no-store")
+                self._security_headers()
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            return self.send_json(res)
         if u.path == "/api/backups":
             bdir = p.dir / "backups"
             names = sorted((x.name for x in bdir.glob("config-*.yaml")), reverse=True) if bdir.exists() else []
@@ -1513,6 +1762,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/test" and method == "POST":
             res = test_hy_connection(p)
             return self.send_json(res, 409 if res.get("busy") else 200)
+
+        if path == "/api/kick" and method == "POST":
+            user = str(data.get("user") or "").strip()
+            if not user:
+                return self.send_json({"error": "Укажите пользователя"}, 400)
+            res = stats_kick(p, user)
+            return self.send_json(res, 200 if res.get("ok") else 502)
 
         if path == "/api/preview":
             return self.send_json({"raw": dump_yaml(data.get("config") or {})})

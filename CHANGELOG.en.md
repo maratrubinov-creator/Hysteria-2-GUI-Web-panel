@@ -2,6 +2,13 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.0.0
+- **UI localization (RU / EN):** added a language switcher on the login screen, sidebar footer, and *Panel Settings* (persisted in `localStorage`).
+- **Encrypted server backup (`.hy2bak`):** added `POST /api/backup/export` and `POST /api/backup/import` (`AES-256-CBC` via `openssl` + `PBKDF2-HMAC-SHA256` + Encrypt-then-MAC `HMAC-SHA256` verification before decryption). Exports/restores `config.yaml`, `public_host`, `port_hopping`, `sni`, and `users_meta` without overwriting the admin password or session secret.
+- **Optional Telegram alerts:** added `GET/POST /api/alerts`, `POST /api/alerts/test`, and background health checks (Hysteria downtime, expiring TLS, `hy2-domain-tls.timer` failure, 12h cooldown). The bot token is never exposed via the API.
+- **Compatibility matrix & tests:** added `test_17_backup_export_import_alerts_and_client_compat` (`hysteria`, `xray`/`v2rayNG`, and `singbox` on trusted domain TLS + obfs + `mport`), and updated `tests/install-ubuntu.sh` to generate a matching test `SHA256SUMS` so post-release E2E runs pass on `main` too.
+- Updated `README.md` and `README.en.md`.
+
 ## 0.9.0
 - **Extended user management:** added search by username/note, active & disabled counters, and a **Settings** (*«Параметры»*) card (`GET/POST /api/users/meta`) with notes, traffic quota (GB), usage reset, and expiration date.
 - **Disable/re-enable preserving passwords:** `POST /api/users/toggle` safely moves users in/out of `auth.userpass` with rollback on failed restart, stores passwords privately in `users_meta` (never exposed via API), and kicks active sessions.

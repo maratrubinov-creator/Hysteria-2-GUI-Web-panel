@@ -346,6 +346,7 @@ PY
 sed -i 's/^# hy2-panel-tls: internal$/# hy2-panel-tls: acme/' "$caddyfile"
 sed -i '2i export SSL_CERT_FILE=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt' install.sh
 sed -i '/^def download_release(tag):/a\    return Path("/root/hy2-test.tar.gz").read_bytes()' server.py
+sed -i '/^def fetch_release_checksums(tag):/a\    return Path("/root/hy2-test.SHA256SUMS").read_text("utf-8")' server.py
 install -m 644 server.py /opt/hy2-panel/server.py
 systemctl restart hy2-panel
 sleep 2
@@ -354,6 +355,7 @@ cp install.sh working.sh
 sed -i 's|dir https://acme-v02.api.letsencrypt.org/directory|ca https://acme-v02.api.letsencrypt.org/directory|' install.sh
 test_archive() {
   tar -czf /root/hy2-test.tar.gz --transform='s,^,source/,' server.py index.html sync_tls.py install.sh
+  sha256sum server.py index.html sync_tls.py install.sh >/root/hy2-test.SHA256SUMS
 }
 test_archive
 cp "$cfg" before-migrate.yaml
@@ -465,6 +467,18 @@ except urllib.error.HTTPError as e:
 st, te = call('/users/toggle', 'POST', {'user': 'user2', 'disabled': False, 'restart': True})
 assert st == 200 and te['users']['user2']['disabled'] is False and 'user2' in te['config']['auth']['userpass']
 call('/users/meta', 'POST', {'user': 'user2', 'sub_action': 'disable', 'note': ''})
+# Verify v1.0.0 encrypted backup round-trip and Telegram alerts secret handling over Caddy HTTPS
+st, exp = call('/backup/export', 'POST', {'passphrase': 'ci-backup-pass-123'})
+assert st == 200 and exp['filename'].endswith('.hy2bak') and '"alg": "aes-256-cbc+hmac-sha256"' in exp['content']
+st, imp = call('/backup/import', 'POST', {'content': exp['content'], 'passphrase': 'ci-backup-pass-123', 'restart': True})
+assert st == 200 and imp.get('ok') is True and imp.get('restart', {}).get('active') == 'active'
+assert call('/config')[1]['managed_tls'] is True
+fake_tok = '12345678:ABCDEFGHIJKLMNOPQRSTUVWXYZabcd'
+st, al = call('/alerts', 'POST', {'enabled': True, 'bot_token': fake_tok, 'chat_id': '-1001234567', 'tls_warn_days': 14})
+assert st == 200 and al['alerts']['has_bot_token'] is True and fake_tok not in json.dumps(al)
+assert fake_tok not in json.dumps(call('/alerts')[1])
+st, al_clr = call('/alerts', 'POST', {'clear_token': True})
+assert st == 200 and al_clr['alerts']['has_bot_token'] is False and al_clr['alerts']['enabled'] is False
 call('/logout', 'POST', {})
 PY
 bash "$OLDPWD/tools/port-hopping.sh" --help >/dev/null

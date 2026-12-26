@@ -41,7 +41,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.9.0"
+VERSION = "1.0.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -59,6 +59,8 @@ PREFIX_RE = re.compile(r"^/[A-Za-z0-9_-]{1,128}$")
 TAG_RE = re.compile(r"^v[0-9]+(?:\.[0-9]+)+$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SUB_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+CHAT_ID_RE = re.compile(r"^(?:-?\d{1,20}|@[A-Za-z0-9_]{5,64})$")
+BOT_TOKEN_RE = re.compile(r"^\d{6,16}:[A-Za-z0-9_-]{20,64}$")
 
 DEFAULT_PANEL = {
     "config_path": "/etc/hysteria/config.yaml",
@@ -69,6 +71,7 @@ DEFAULT_PANEL = {
     "password_hash": "",
     "secret": "",
     "users_meta": {},
+    "alerts": {"enabled": False, "bot_token": "", "chat_id": "", "tls_warn_days": 14},
 }
 
 DEFAULT_HY_CONFIG = {
@@ -175,6 +178,7 @@ class Panel:
         self.secure_cookie = False
         self.trust_proxy = False
         self._update_cache = (0.0, None)
+        self._alert_sent = {}
         self.panel_service = "hy2-panel.service"
         self.data = dict(DEFAULT_PANEL)
         self.first_password = None
@@ -195,6 +199,9 @@ class Panel:
                 changed = True
             if not isinstance(self.data.get("users_meta"), dict):
                 self.data["users_meta"] = {}
+                changed = True
+            if not isinstance(self.data.get("alerts"), dict):
+                self.data["alerts"] = {"enabled": False, "bot_token": "", "chat_id": "", "tls_warn_days": 14}
                 changed = True
             if changed:
                 self.save()
@@ -2121,6 +2128,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"uri": uri})
         if u.path == "/api/users/meta":
             return self.send_json({"users": public_users_meta(p)})
+        if u.path == "/api/alerts":
+            return self.send_json(public_alerts(p))
         if u.path == "/api/qr":
             uri = build_uri(p, q.get("user", [""])[0])
             if not uri:
@@ -2325,6 +2334,66 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 422)
             restart = True if "restart" not in data else bool(data.get("restart"))
             return self._apply_config(raw, restart, extra={"config": new_cfg}, on_success=commit_cb)
+
+        if path == "/api/alerts" and method == "POST":
+            try:
+                return self.send_json({"ok": True, "alerts": update_alerts(p, data)})
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 422)
+
+        if path == "/api/alerts/test" and method == "POST":
+            try:
+                send_telegram_alert(p, f"Hy2 Panel: тестовое уведомление (v{VERSION})")
+                return self.send_json({"ok": True})
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 422)
+            except RuntimeError as e:
+                return self.send_json({"error": str(e)}, 502)
+
+        if path == "/api/backup/export" and method == "POST":
+            try:
+                return self.send_json(export_encrypted_backup(p, str(data.get("passphrase") or "")))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 422)
+            except RuntimeError as e:
+                return self.send_json({"error": str(e)}, 500)
+
+        if path == "/api/backup/import" and method == "POST":
+            try:
+                payload = decrypt_backup_envelope(
+                    str(data.get("content") or ""), str(data.get("passphrase") or "")
+                )
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 422)
+            except RuntimeError as e:
+                return self.send_json({"error": str(e)}, 500)
+            raw = payload["config_yaml"]
+            pm = payload.get("panel") if isinstance(payload.get("panel"), dict) else {}
+
+            def _restore_meta(res):
+                with p._lock:
+                    for k in ("public_host", "port_hopping", "sni"):
+                        if k in pm and isinstance(pm[k], str):
+                            v = pm[k].strip()
+                            if k == "public_host" and v and not _valid_public_host(v):
+                                continue
+                            if k == "port_hopping" and v and not _valid_port_hopping(v):
+                                continue
+                            if k == "sni" and v and not _valid_cn_or_ip(v):
+                                continue
+                            p.data[k] = v
+                    if isinstance(pm.get("users_meta"), dict):
+                        p.data["users_meta"] = pm["users_meta"]
+                    parsed = yaml.safe_load(raw) or {}
+                    if managed_cert(p, (parsed.get("tls") or {}).get("cert")):
+                        p.data["pin_sha256"] = ""
+                        p.data["insecure"] = False
+                    p.save()
+                res["panel"] = public_panel(p)
+                res["users"] = public_users_meta(p)
+
+            restart = True if "restart" not in data else bool(data.get("restart"))
+            return self._apply_config(raw, restart, on_success=_restore_meta)
 
         if path == "/api/stats/clear" and method == "POST":
             res = stats_call(p, "/traffic?clear=1")
@@ -2689,6 +2758,228 @@ def enforce_user_limits(panel: Panel, now_utc: datetime = None, restart: bool = 
     return {"disabled": disabled_list, "kicked": kicked_list}
 
 
+def _backup_kdf(passphrase: str, salt: bytes):
+    dk = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, 200_000, dklen=64)
+    return dk[:32].hex(), dk[32:]
+
+
+def export_encrypted_backup(panel: Panel, passphrase: str) -> dict:
+    """Создаёт зашифрованный снимок config.yaml и метаданных панели (AES-256-CBC + HMAC-SHA256)."""
+    if not isinstance(passphrase, str) or len(passphrase) < 8:
+        raise ValueError("Пароль шифрования должен быть не короче 8 символов")
+    _, raw, exists = read_hy_config(panel)
+    if not exists:
+        raise ValueError("Файл config.yaml ещё не создан")
+    with panel._lock:
+        payload = {
+            "version": VERSION,
+            "exported_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "config_yaml": raw,
+            "panel": {
+                "public_host": panel.data.get("public_host", ""),
+                "port_hopping": panel.data.get("port_hopping", ""),
+                "sni": panel.data.get("sni", ""),
+                "users_meta": json.loads(json.dumps(panel.data.get("users_meta") or {})),
+            },
+        }
+    payload_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    salt = secrets.token_bytes(16)
+    enc_pw, mac_key = _backup_kdf(passphrase, salt)
+    with tempfile.TemporaryDirectory(prefix="hy2-bak-") as td:
+        try:
+            os.chmod(td, 0o700)
+        except OSError:
+            pass
+        keyfile = Path(td) / "key"
+        _atomic_write(keyfile, enc_pw, 0o600)
+        try:
+            proc = subprocess.run(
+                ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "100000", "-salt", "-pass", f"file:{keyfile}"],
+                input=payload_bytes,
+                capture_output=True,
+                timeout=15,
+            )
+        except FileNotFoundError:
+            raise RuntimeError("openssl не найден на сервере")
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Таймаут шифрования снимка")
+        if proc.returncode != 0:
+            raise RuntimeError("Ошибка шифрования снимка")
+        ct = proc.stdout
+    mac = hmac.new(mac_key, b"hy2-backup-v1:" + salt + ct, hashlib.sha256).hexdigest()
+    envelope = {
+        "v": 1,
+        "alg": "aes-256-cbc+hmac-sha256",
+        "salt": base64.b64encode(salt).decode("ascii"),
+        "ct": base64.b64encode(ct).decode("ascii"),
+        "mac": mac,
+    }
+    return {
+        "filename": f"hy2-backup-{time.strftime('%Y%m%d-%H%M%S')}.hy2bak",
+        "content": json.dumps(envelope, indent=2) + "\n",
+    }
+
+
+def decrypt_backup_envelope(content: str, passphrase: str) -> dict:
+    """Проверяет HMAC и расшифровывает снимок .hy2bak."""
+    if not isinstance(passphrase, str) or len(passphrase) < 8:
+        raise ValueError("Пароль шифрования должен быть не короче 8 символов")
+    try:
+        env = json.loads(content)
+        if not isinstance(env, dict) or env.get("v") != 1 or env.get("alg") != "aes-256-cbc+hmac-sha256":
+            raise ValueError("Неподдерживаемый формат файла резервной копии")
+        salt = base64.b64decode(env["salt"], validate=True)
+        ct = base64.b64decode(env["ct"], validate=True)
+        mac = str(env["mac"]).lower()
+    except (ValueError, KeyError, TypeError):
+        raise ValueError("Повреждённый файл резервной копии")
+    enc_pw, mac_key = _backup_kdf(passphrase, salt)
+    expected_mac = hmac.new(mac_key, b"hy2-backup-v1:" + salt + ct, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected_mac, mac):
+        raise ValueError("Неверный пароль или повреждённый файл резервной копии")
+    with tempfile.TemporaryDirectory(prefix="hy2-bak-") as td:
+        try:
+            os.chmod(td, 0o700)
+        except OSError:
+            pass
+        keyfile = Path(td) / "key"
+        _atomic_write(keyfile, enc_pw, 0o600)
+        try:
+            proc = subprocess.run(
+                ["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "100000", "-salt", "-pass", f"file:{keyfile}"],
+                input=ct,
+                capture_output=True,
+                timeout=15,
+            )
+        except FileNotFoundError:
+            raise RuntimeError("openssl не найден на сервере")
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Таймаут расшифровки снимка")
+        if proc.returncode != 0:
+            raise ValueError("Неверный пароль или повреждённый файл резервной копии")
+        try:
+            payload = json.loads(proc.stdout.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise ValueError("Повреждённые данные внутри резервной копии")
+    if not isinstance(payload, dict) or not _is_nonempty_str(payload.get("config_yaml")):
+        raise ValueError("В резервной копии отсутствует config_yaml")
+    return payload
+
+
+def public_alerts(panel: Panel) -> dict:
+    with panel._lock:
+        a = panel.data.get("alerts") or {}
+        if not isinstance(a, dict):
+            a = {}
+        return {
+            "enabled": bool(a.get("enabled")),
+            "chat_id": str(a.get("chat_id") or ""),
+            "has_bot_token": bool(a.get("bot_token")),
+            "tls_warn_days": int(a.get("tls_warn_days") or 14),
+        }
+
+
+def update_alerts(panel: Panel, data: dict) -> dict:
+    with panel._lock:
+        a = panel.data.get("alerts")
+        if not isinstance(a, dict):
+            a = {"enabled": False, "bot_token": "", "chat_id": "", "tls_warn_days": 14}
+            panel.data["alerts"] = a
+        if data.get("clear_token") is True:
+            a["bot_token"] = ""
+            a["enabled"] = False
+        if "bot_token" in data:
+            tok = str(data["bot_token"] or "").strip()
+            if tok:
+                if not BOT_TOKEN_RE.match(tok):
+                    raise ValueError("Некорректный формат Telegram Bot Token")
+                a["bot_token"] = tok
+        if "chat_id" in data:
+            cid = str(data["chat_id"] or "").strip()
+            if cid and not CHAT_ID_RE.match(cid):
+                raise ValueError("Некорректный Chat ID (ожидается число или @channel)")
+            a["chat_id"] = cid
+        if "tls_warn_days" in data:
+            try:
+                days = int(data["tls_warn_days"])
+            except (TypeError, ValueError):
+                raise ValueError("Порог предупреждения TLS должен быть числом от 1 до 60")
+            if not (1 <= days <= 60):
+                raise ValueError("Порог предупреждения TLS должен быть от 1 до 60 дней")
+            a["tls_warn_days"] = days
+        if "enabled" in data:
+            want = bool(data["enabled"])
+            if want and (not a.get("bot_token") or not a.get("chat_id")):
+                raise ValueError("Для включения уведомлений укажите Bot Token и Chat ID")
+            a["enabled"] = want
+        panel.save()
+    return public_alerts(panel)
+
+
+def send_telegram_alert(panel: Panel, text: str) -> dict:
+    with panel._lock:
+        a = panel.data.get("alerts") or {}
+        tok = str(a.get("bot_token") or "").strip()
+        cid = str(a.get("chat_id") or "").strip()
+    if not tok or not cid:
+        raise ValueError("Укажите Bot Token и Chat ID")
+    url = f"https://api.telegram.org/bot{tok}/sendMessage"
+    body = json.dumps({
+        "chat_id": cid,
+        "text": str(text)[:3500],
+        "disable_web_page_preview": True,
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            res = json.loads(r.read().decode("utf-8") or "{}")
+            if not res.get("ok"):
+                raise RuntimeError("Telegram API отклонил сообщение")
+            return {"ok": True}
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Ошибка Telegram API: HTTP {e.code}")
+    except (urllib.error.URLError, OSError, ValueError):
+        raise RuntimeError("Не удалось отправить уведомление в Telegram")
+
+
+def check_health_alerts(panel: Panel, now_mono: float = None) -> list:
+    """Проверяет службу Hysteria, срок TLS и таймер синхронизации, отправляя уведомления с cooldown 12 ч."""
+    with panel._lock:
+        a = panel.data.get("alerts") or {}
+        if not (a.get("enabled") and a.get("bot_token") and a.get("chat_id")):
+            return []
+        warn_days = int(a.get("tls_warn_days") or 14)
+    now = time.monotonic() if now_mono is None else now_mono
+    cooldown = 43200.0
+    st = service_status(panel)
+    active_alerts = {}
+    if st.get("active") not in ("active", "unknown"):
+        active_alerts["svc_down"] = f"Hy2 Panel: служба Hysteria не активна ({st.get('active')})"
+    tls = st.get("tls") or {}
+    if tls.get("days_left") is not None and tls["days_left"] <= warn_days:
+        active_alerts["tls_expiring"] = f"Hy2 Panel: сертификат TLS истекает через {tls['days_left']} дн. ({tls.get('expires_at') or '?'})"
+    if tls.get("mode") == "domain" and tls.get("timer") and tls["timer"] != "active":
+        active_alerts["tls_timer_down"] = f"Hy2 Panel: таймер hy2-domain-tls.timer не активен ({tls['timer']})"
+    sent = []
+    with panel._lock:
+        for k in list(panel._alert_sent.keys()):
+            if k not in active_alerts:
+                panel._alert_sent.pop(k, None)
+    for k, msg in active_alerts.items():
+        with panel._lock:
+            last = panel._alert_sent.get(k)
+            if last is not None and (now - last) < cooldown:
+                continue
+        try:
+            send_telegram_alert(panel, msg)
+            with panel._lock:
+                panel._alert_sent[k] = now
+            sent.append(k)
+        except Exception:
+            pass
+    return sent
+
+
 def start_limit_watcher(panel: Panel):
     def _loop():
         while True:
@@ -2697,6 +2988,7 @@ def start_limit_watcher(panel: Panel):
                 if system_busy(panel):
                     continue
                 enforce_user_limits(panel)
+                check_health_alerts(panel)
             except Exception:
                 pass
 

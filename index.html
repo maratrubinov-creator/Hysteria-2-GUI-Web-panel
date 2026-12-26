@@ -465,8 +465,24 @@ function cleanupMode(cfg, path, v) {
 }
 const rnd = (n = 16) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); };
 
+/* ───────── локализация (RU / EN) ───────── */
+const TAB_EN = {
+  overview: 'Overview', main: 'Main', obfs: 'Obfuscation', quic: 'QUIC', bw: 'Bandwidth',
+  auth: 'Authentication', users: 'Users', resolver: 'DNS Resolver', sniff: 'Sniff',
+  acl: 'ACL', outbounds: 'Outbounds', masq: 'Masquerade', stats: 'Statistics',
+  yaml: 'YAML', logs: 'Logs', settings: 'Panel Settings',
+};
+const tr = (ru, en) => (S.lang === 'en' ? en : ru);
+const tabTitle = t => (S.lang === 'en' ? (TAB_EN[t.id] || t.t) : t.t);
+function setLang(lang) {
+  S.lang = lang === 'en' ? 'en' : 'ru';
+  document.documentElement.lang = S.lang;
+  try { localStorage.setItem('hy2_lang', S.lang); } catch (e) {}
+  render();
+}
+
 /* ───────── состояние ───────── */
-const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, needsRestart: false, svc: {}, busy: false, upd: null, testRes: null, managedTls: false, autoRefresh: false, usersMeta: {}, userSearch: '' };
+const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, needsRestart: false, svc: {}, busy: false, upd: null, testRes: null, managedTls: false, autoRefresh: false, usersMeta: {}, userSearch: '', lang: (() => { try { return localStorage.getItem('hy2_lang') === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; } })() };
 let overviewTimer = null;
 function stopOverviewTimer() { if (overviewTimer) { clearInterval(overviewTimer); overviewTimer = null; } }
 function isManagedTls() {
@@ -1413,6 +1429,87 @@ function buildUpdateCard() {
   return box;
 }
 
+function buildBackupCard() {
+  const expPw = h('input', { type: 'password', placeholder: tr('Пароль шифрования (≥ 8 символов)', 'Encryption passphrase (≥ 8 chars)') });
+  const impFile = h('input', { type: 'file', accept: '.hy2bak,.json' });
+  const impPw = h('input', { type: 'password', placeholder: tr('Пароль от файла снимка', 'Snapshot passphrase') });
+  return h('div', { class: 'card' },
+    h('h3', {}, tr('Зашифрованный снимок сервера', 'Encrypted Backup')),
+    h('p', { class: 'sub' }, tr(
+      'Экспорт и восстановление config.yaml, настроек ссылок и метаданных пользователей (AES-256-CBC + HMAC-SHA256). Пароль панели и секрет сессий не перезаписываются.',
+      'Export and restore config.yaml, link settings, and user metadata (AES-256-CBC + HMAC-SHA256). Admin password and session secret are never overwritten.'
+    )),
+    h('div', { class: 'f' },
+      h('label', {}, tr('Экспорт', 'Export')),
+      h('div', { class: 'row', style: 'flex-wrap:wrap' }, expPw,
+        h('button', { class: 'btn pri', type: 'button', onclick: async () => {
+          try {
+            const r = await api('/api/backup/export', 'POST', { passphrase: expPw.value });
+            const blob = new Blob([r.content], { type: 'application/json;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = h('a', { href: url, download: r.filename });
+            document.body.append(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            expPw.value = '';
+            toast(tr('Снимок сохранён: ', 'Backup downloaded: ') + r.filename);
+          } catch (e) { toast(e.message, 'err'); }
+        } }, tr('Экспортировать (.hy2bak)', 'Export (.hy2bak)')))),
+    h('div', { class: 'f' },
+      h('label', {}, tr('Импорт', 'Import')),
+      h('div', { class: 'row', style: 'flex-wrap:wrap' }, impFile, impPw,
+        h('button', { class: 'btn', type: 'button', onclick: async () => {
+          const f = impFile.files && impFile.files[0];
+          if (!f) return toast(tr('Выберите файл .hy2bak', 'Choose a .hy2bak file'), 'err');
+          if (!confirm(tr('Восстановить config.yaml и настройки из снимка? Текущий конфиг уйдёт в резервную копию, служба перезапустится.', 'Restore config.yaml and settings from snapshot? Current config will be backed up and the service restarted.'))) return;
+          try {
+            const content = await f.text();
+            await api('/api/backup/import', 'POST', { content, passphrase: impPw.value, restart: true });
+            impPw.value = '';
+            await reload();
+            renderBody();
+            toast(tr('Снимок восстановлен', 'Backup restored'));
+          } catch (e) { toast(e.message, 'err'); }
+        } }, tr('Восстановить', 'Restore')))));
+}
+
+function buildAlertsCard() {
+  const box = h('div', { class: 'card' }, h('h3', {}, tr('Уведомления Telegram', 'Telegram Alerts')), h('p', { class: 'sub' }, tr('Загрузка…', 'Loading…')));
+  const paint = a => {
+    const enChk = h('input', { type: 'checkbox', checked: !!a.enabled });
+    const tokIn = h('input', { type: 'password', placeholder: a.has_bot_token ? tr('Сохранён (введите новый для замены)', 'Saved (enter new to replace)') : '123456:ABC-DEF…' });
+    const cidIn = h('input', { type: 'text', value: a.chat_id || '', placeholder: '-1001234567890' });
+    const daysIn = h('input', { type: 'number', min: '1', max: '60', value: String(a.tls_warn_days || 14) });
+    box.replaceChildren(
+      h('h3', {}, tr('Уведомления Telegram', 'Telegram Alerts')),
+      h('p', { class: 'sub' }, tr('Опциональные оповещения о падении Hysteria, скором истечении TLS и сбое hy2-domain-tls.timer (повтор не чаще раза в 12 ч).', 'Optional alerts for Hysteria downtime, expiring TLS, and hy2-domain-tls.timer failures (12h cooldown).')),
+      h('div', { class: 'f' }, h('label', {}, tr('Статус', 'Status')),
+        h('div', {}, h('label', { class: 'sw' }, enChk, tr('Включить уведомления', 'Enable alerts')))),
+      h('div', { class: 'f' }, h('label', {}, 'Bot Token'), h('div', {}, tokIn)),
+      h('div', { class: 'f' }, h('label', {}, 'Chat ID'), h('div', {}, cidIn)),
+      h('div', { class: 'f' }, h('label', {}, tr('Предупреждать о TLS за (дней)', 'TLS warning threshold (days)')), h('div', {}, daysIn)),
+      h('div', { class: 'actions-end' },
+        h('button', { class: 'btn pri', type: 'button', onclick: async () => {
+          try {
+            const payload = { enabled: enChk.checked, chat_id: cidIn.value.trim(), tls_warn_days: Number(daysIn.value) || 14 };
+            if (tokIn.value.trim()) payload.bot_token = tokIn.value.trim();
+            const r = await api('/api/alerts', 'POST', payload);
+            paint(r.alerts);
+            toast(tr('Настройки уведомлений сохранены', 'Alert settings saved'));
+          } catch (e) { toast(e.message, 'err'); }
+        } }, tr('Сохранить уведомления', 'Save alerts')),
+        h('button', { class: 'btn', type: 'button', onclick: async () => {
+          try { await api('/api/alerts/test', 'POST', {}); toast(tr('Тестовое уведомление отправлено', 'Test alert sent')); }
+          catch (e) { toast(e.message, 'err'); }
+        } }, tr('Тест', 'Test')),
+        a.has_bot_token ? h('button', { class: 'btn bad', type: 'button', onclick: async () => {
+          try { const r = await api('/api/alerts', 'POST', { clear_token: true }); paint(r.alerts); toast(tr('Токен удалён', 'Token cleared')); }
+          catch (e) { toast(e.message, 'err'); }
+        } }, tr('Удалить токен', 'Clear token')) : null));
+  };
+  api('/api/alerts').then(paint).catch(e => { box.replaceChildren(h('h3', {}, tr('Уведомления Telegram', 'Telegram Alerts')), h('p', { class: 'sub', style: 'color:var(--bad)' }, e.message)); });
+  return box;
+}
+
 async function viewSettings(m) {
   const draft = { ...S.panel };
   const managed = isManagedTls();
@@ -1422,20 +1519,25 @@ async function viewSettings(m) {
     return h('div', { class: 'f' }, h('label', {}, l), h('div', {}, i, hint ? h('div', { class: 'hint' }, hint) : null));
   };
   const insec = managed
-    ? h('label', { class: 'sw disabled' }, h('input', { type: 'checkbox', checked: false, disabled: true }), 'Отключено для доверенного сертификата домена (совместимо с v2rayN / v2rayNG)')
-    : h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), 'Добавлять insecure=1 в ссылку (по умолчанию выключено — для v2rayNG / Xray-core с pinSHA256 должно быть выключено; включите только если клиент вроде hysteria CLI или sing-box требует insecure=1)');
-  const roHint = 'Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.';
-  m.append(h('div', { class: 'card' }, h('h3', {}, 'Панель'), h('p', { class: 'sub' }, 'Пути и параметры для генерации клиентских ссылок.'),
-    inpf('public_host', 'Адрес сервера', 'vpn.example.com или IP', 'Попадает в hysteria2://…@ХОСТ:порт'),
-    inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', 'Опционально. Диапазон UDP-портов для клиентов. На сервере настройте редирект: sudo ./tools/port-hopping.sh apply 20000-50000 443'),
-    inpf('sni', 'SNI для клиентов', 'panel.example.com'),
+    ? h('label', { class: 'sw disabled' }, h('input', { type: 'checkbox', checked: false, disabled: true }), tr('Отключено для доверенного сертификата домена (совместимо с v2rayN / v2rayNG)', 'Disabled for trusted domain certificate (v2rayN / v2rayNG compatible)'))
+    : h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), tr('Добавлять insecure=1 в ссылку (по умолчанию выключено — для v2rayNG / Xray-core с pinSHA256 должно быть выключено; включите только если клиент вроде hysteria CLI или sing-box требует insecure=1)', 'Include insecure=1 in link (off by default — keep off for v2rayNG / Xray-core with pinSHA256)'));
+  const roHint = tr('Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.', 'Read-only in web UI; configured via CLI flags (--config / --service / --binary) or panel.json.');
+  m.append(h('div', { class: 'card' }, h('h3', {}, tr('Язык интерфейса', 'Interface Language')),
+    h('div', { class: 'row', style: 'flex-wrap:wrap' },
+      h('button', { class: 'btn ' + (S.lang === 'ru' ? 'pri' : ''), type: 'button', onclick: () => setLang('ru') }, 'Русский'),
+      h('button', { class: 'btn ' + (S.lang === 'en' ? 'pri' : ''), type: 'button', onclick: () => setLang('en') }, 'English'),
+      h('span', { class: 'spacer' }))));
+  m.append(h('div', { class: 'card' }, h('h3', {}, tr('Панель', 'Panel')), h('p', { class: 'sub' }, tr('Пути и параметры для генерации клиентских ссылок.', 'Paths and parameters used for client links.')),
+    inpf('public_host', tr('Адрес сервера', 'Server Host'), 'vpn.example.com', tr('Попадает в hysteria2://…@ХОСТ:порт', 'Used in hysteria2://…@HOST:port')),
+    inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', tr('Опционально. Диапазон UDP-портов для клиентов. На сервере настройте редирект: sudo ./tools/port-hopping.sh apply 20000-50000 443', 'Optional UDP port range. On the server configure redirect: sudo ./tools/port-hopping.sh apply 20000-50000 443')),
+    inpf('sni', tr('SNI для клиентов', 'Client SNI'), 'panel.example.com'),
     managed
-      ? inpf('pin_sha256', 'pinSHA256', '', 'Отключено: используется доверенный сертификат домена (Let’s Encrypt).', true, '')
-      : inpf('pin_sha256', 'pinSHA256', 'AA:BB:…', 'Отпечаток сертификата (заполняется при генерации).'),
+      ? inpf('pin_sha256', 'pinSHA256', '', tr('Отключено: используется доверенный сертификат домена (Let’s Encrypt).', 'Disabled: using trusted domain certificate (Let’s Encrypt).'), true, '')
+      : inpf('pin_sha256', 'pinSHA256', 'AA:BB:…', tr('Отпечаток сертификата (заполняется при генерации).', 'Certificate fingerprint.')),
     h('div', { class: 'f' }, h('label', {}, 'insecure'), h('div', {}, insec)),
-    inpf('config_path', 'Путь к config.yaml', '/etc/hysteria/config.yaml', roHint, true),
-    inpf('service', 'systemd-сервис', 'hysteria-server.service', roHint, true),
-    inpf('binary', 'Бинарник hysteria', 'hysteria', roHint, true),
+    inpf('config_path', tr('Путь к config.yaml', 'config.yaml path'), '/etc/hysteria/config.yaml', roHint, true),
+    inpf('service', tr('systemd-сервис', 'systemd service'), 'hysteria-server.service', roHint, true),
+    inpf('binary', tr('Бинарник hysteria', 'hysteria binary'), 'hysteria', roHint, true),
     h('div', { class: 'actions-end' }, h('button', { class: 'btn pri', onclick: async () => {
       try {
         const payload = {
@@ -1447,15 +1549,17 @@ async function viewSettings(m) {
         };
         const r = await api('/api/panel', 'POST', payload);
         S.panel = r.panel;
-        toast('Сохранено');
+        toast(tr('Сохранено', 'Saved'));
         renderBody();
       } catch (e) { toast(e.message, 'err'); }
-    } }, 'Сохранить настройки'))));
+    } }, tr('Сохранить настройки', 'Save settings')))));
   m.append(buildUpdateCard());
-  const o = h('input', { type: 'password', placeholder: 'Текущий пароль' }), n = h('input', { type: 'password', placeholder: 'Новый пароль (≥ 8 символов)' });
-  m.append(h('div', { class: 'card' }, h('h3', {}, 'Пароль администратора'), h('p', { class: 'sub' }, 'После смены пароля все активные сеансы завершатся.'),
+  m.append(buildBackupCard());
+  m.append(buildAlertsCard());
+  const o = h('input', { type: 'password', placeholder: tr('Текущий пароль', 'Current password') }), n = h('input', { type: 'password', placeholder: tr('Новый пароль (≥ 8 символов)', 'New password (≥ 8 chars)') });
+  m.append(h('div', { class: 'card' }, h('h3', {}, tr('Пароль администратора', 'Admin Password')), h('p', { class: 'sub' }, tr('После смены пароля все активные сеансы завершатся.', 'Changing the password logs out all active sessions.')),
     h('div', { class: 'row', style: 'flex-wrap:wrap' }, o, n,
-      h('button', { class: 'btn', onclick: async () => { try { await api('/api/password', 'POST', { old: o.value, new: n.value }); toast('Пароль изменён, войдите заново'); S.authed = false; render(); } catch (e) { toast(e.message, 'err'); } } }, 'Сменить'))));
+      h('button', { class: 'btn', onclick: async () => { try { await api('/api/password', 'POST', { old: o.value, new: n.value }); toast(tr('Пароль изменён, войдите заново', 'Password changed, please sign in again')); S.authed = false; render(); } catch (e) { toast(e.message, 'err'); } } }, tr('Сменить', 'Change')))));
 }
 
 /* ───────── сохранение ───────── */
@@ -1482,20 +1586,21 @@ function render() {
   const root = $('#root'); root.replaceChildren();
   if (S.authed === null) return;
   if (!S.authed) {
-    const pw = h('input', { id: 'login-pw', type: 'password', placeholder: 'Введите пароль', autocomplete: 'current-password', autofocus: true, onkeydown: e => e.key === 'Enter' && go() });
+    const pw = h('input', { id: 'login-pw', type: 'password', placeholder: tr('Введите пароль', 'Enter password'), autocomplete: 'current-password', autofocus: true, onkeydown: e => e.key === 'Enter' && go() });
     const go = async () => { try { await api('/api/login', 'POST', { password: pw.value }); S.authed = true; await boot(); } catch (e) { toast(e.message, 'err'); } };
     root.append(h('div', { class: 'login-wrap' },
       h('div', { class: 'card login-card' },
         h('div', { class: 'login-head' },
           h('div', { class: 'login-mark' }, 'H2'),
-          h('div', {},
+          h('div', { style: 'flex:1' },
             h('h2', { class: 'login-title' }, 'Hy2 Panel'),
-            h('p', { class: 'login-sub' }, 'Вход в панель управления Hysteria 2'))),
+            h('p', { class: 'login-sub' }, tr('Вход в панель управления Hysteria 2', 'Sign in to Hysteria 2 control panel'))),
+          h('button', { class: 'btn sm', type: 'button', onclick: () => setLang(S.lang === 'ru' ? 'en' : 'ru') }, S.lang === 'ru' ? 'EN' : 'RU')),
         h('div', { class: 'login-field' },
-          h('label', { for: 'login-pw' }, 'Пароль администратора'),
+          h('label', { for: 'login-pw' }, tr('Пароль администратора', 'Admin password')),
           pw),
-        h('button', { class: 'btn pri login-btn', onclick: go }, 'Войти'),
-        S.version ? h('p', { class: 'login-foot' }, 'Версия ' + S.version) : null)));
+        h('button', { class: 'btn pri login-btn', onclick: go }, tr('Войти', 'Sign in')),
+        S.version ? h('p', { class: 'login-foot' }, tr('Версия ', 'Version ') + S.version) : null)));
     return;
   }
   const nav = h('nav', {},
@@ -1506,21 +1611,23 @@ function render() {
         S.version ? h('span', { class: 'ver' }, 'v' + S.version) : null)));
   TABS.forEach((t) => {
     if (t.id === 'yaml') nav.append(h('div', { class: 'sep' }));
-    nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { stopOverviewTimer(); S.tab = t.id; render(); } }, t.t));
+    nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { stopOverviewTimer(); S.tab = t.id; render(); } }, tabTitle(t)));
   });
   nav.append(h('div', { class: 'nav-foot' },
     h('div', { class: 'sep' }),
-    h('a', { class: 'nav-logout', onclick: async () => {
-      if (S.dirty && !confirm('Есть несохранённые изменения. Выйти?')) return;
-      stopOverviewTimer();
-      await api('/api/logout', 'POST'); S.authed = false; S.dirty = false; render();
-    } }, 'Выйти')));
-  const title = TABS.find(t => t.id === S.tab).t;
+    h('div', { class: 'row', style: 'padding:0 4px;gap:6px' },
+      h('a', { class: 'nav-logout', style: 'flex:1', onclick: async () => {
+        if (S.dirty && !confirm(tr('Есть несохранённые изменения. Выйти?', 'You have unsaved changes. Sign out?'))) return;
+        stopOverviewTimer();
+        await api('/api/logout', 'POST'); S.authed = false; S.dirty = false; render();
+      } }, tr('Выйти', 'Sign out')),
+      h('button', { class: 'btn sm', type: 'button', title: 'Language', onclick: () => setLang(S.lang === 'ru' ? 'en' : 'ru') }, S.lang === 'ru' ? 'EN' : 'RU'))));
+  const title = tabTitle(TABS.find(t => t.id === S.tab));
   const showSave = CFG_TABS.has(S.tab);
   root.append(h('div', { class: 'app' }, nav, h('main', {},
-    h('div', { class: 'top' }, h('h2', {}, title), h('span', { id: 'dirty', class: 'dirty', hidden: !S.dirty }, '● есть несохранённые изменения'),
-      showSave && S.tab !== 'yaml' ? [h('button', { class: 'btn', onclick: () => save(false) }, 'Сохранить'), h('button', { class: 'btn pri', onclick: () => save(true) }, 'Сохранить и применить')] : null),
-    !S.exists ? h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Файл конфига ещё не создан — показан рекомендованный шаблон. Настройте параметры и сохраните.')) : null,
+    h('div', { class: 'top' }, h('h2', {}, title), h('span', { id: 'dirty', class: 'dirty', hidden: !S.dirty }, tr('● есть несохранённые изменения', '● unsaved changes')),
+      showSave && S.tab !== 'yaml' ? [h('button', { class: 'btn', onclick: () => save(false) }, tr('Сохранить', 'Save')), h('button', { class: 'btn pri', onclick: () => save(true) }, tr('Сохранить и применить', 'Save & apply'))] : null),
+    !S.exists ? h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Файл конфига ещё не создан — показан рекомендованный шаблон. Настройте параметры и сохраните.', 'Config file does not exist yet — showing recommended template. Configure and save.'))) : null,
     h('div', { id: 'body' }))));
   renderBody();
 }

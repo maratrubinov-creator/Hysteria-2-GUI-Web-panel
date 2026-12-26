@@ -2,6 +2,16 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.1.0
+- **Fluent 2 Design System:** upgraded [index.html](index.html) with crisp layered neutral surfaces (no heavy Acrylic/blur), `shadow4` elevation, `#0f6cbd` / `#115ea3` / `#479ef5` brand ramp, bottom focus hairline, inline CSP-safe SVG sidebar icons, and a `domain · TLS` sidebar status strip.
+- **Theme switcher (Auto / Light / Dark):** quick `☀`/`☾` toggle on the login screen and sidebar footer plus a 3-way selector in *Panel Settings* (persisted in `localStorage`).
+- **Clearer Certificate Source UX:** split the *Certificate Source* dropdown into 3 explicit options — *Domain certificate (Caddy / Let's Encrypt) — recommended* (system paths tucked under a read-only toggle powered by `managed_cert_paths` from `GET /api/config`), *Custom certificate files (tls)*, and *Built-in Hysteria ACME (without Caddy only)* (with a TCP 80/443 port-conflict warning banner).
+- **Screen polish:**
+  - **Overview:** 4-card KPI dashboard (service status, TLS cert countdown, online now, total traffic), dedicated *Domain Certificate (Caddy)* card with *Sync TLS* button, and user note badges in the traffic table.
+  - **Users:** visual quota progress bars (warning at ≥ 85%, error at ≥ 100%).
+  - **Logs:** dark terminal viewer with safe DOM-based syntax tinting (timestamps, `INFO`, `WARN`, `ERROR`, `verified`/`active`) and a single-row toolbar at `1280×800`.
+- Refreshed screenshots under `docs/screenshots/` and updated `README.md` / `README.en.md`.
+
 ## 1.0.1
 - **Complete UI translation (RU / EN):** finished translating *Panel Updates* (`buildUpdateCard()`), *Overview*, *Users* (including QR, Config, and Settings cards), *Logs*, *YAML*, and traffic size units (`B/KB/MB/GB/TB`).
 - **Masked user passwords:** user password fields in *Users* are now masked by default (`type="password"`) with a `👁` reveal toggle button.

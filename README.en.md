@@ -2,7 +2,7 @@
 
 # Hy2 Panel
 
-**Lightweight, hardened Fluent Design web panel for [Hysteria 2](https://v2.hysteria.network/) servers**
+**Lightweight, hardened Fluent 2 Design web panel for [Hysteria 2](https://v2.hysteria.network/) servers**
 
 <p>
   <a href="README.md">Русский</a> · <strong>English</strong>
@@ -35,7 +35,7 @@
 
 ## Why Hy2 Panel
 
-A single `server.py` (PyYAML only) and a single `index.html` — no bundlers, no Node.js, no database. Manage every Hysteria 2 setting, users, QR codes, subscriptions, encrypted backups, and TLS certificates from a responsive **Fluent Design** UI with dark & light themes and built-in **RU / EN** localization.
+A single `server.py` (PyYAML only) and a single `index.html` — no bundlers, no Node.js, no database. Manage every Hysteria 2 setting, users, QR codes, subscriptions, encrypted backups, and TLS certificates from a responsive **Fluent 2 Design** UI with **Auto / Light / Dark** themes and built-in **RU / EN** localization.
 
 - **Single trusted TLS out of the box:** Caddy obtains a Let's Encrypt certificate over TCP `443` and shares it with Hysteria 2 (UDP `443`) via `sync_tls.py` and `hy2-domain-tls.timer`. Generated links and configs require no `insecure` or `pinSHA256` flags in **v2rayN**, **v2rayNG**, **sing-box**, or the official **Hysteria 2 CLI**.
 - **Stealth access:** reachable only under a random secret path `https://<your-domain>/<key>/`; the root domain and all unmatched URLs serve the masquerade page from `/var/www/masq/index.html`.
@@ -49,21 +49,21 @@ A single `server.py` (PyYAML only) and a single `index.html` — no bundlers, no
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/overview-dark.png" alt="Overview (Dark Theme)">
-      <br><sub><b>Overview (Dark)</b> — service status, domain TLS expiry, traffic metrics & session kick</sub>
+      <br><sub><b>Overview (Dark)</b> — 4 KPI cards, domain TLS status, traffic metrics & session kick</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/users-light.png" alt="Users and QR (Light Theme)">
-      <br><sub><b>Users (Light)</b> — search, masked passwords, quotas, subscriptions & offline QR</sub>
+      <img src="docs/screenshots/users-light.png" alt="Users (Light Theme)">
+      <br><sub><b>Users (Light)</b> — masked passwords, quota progress bars, subscriptions & QR</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/logs-dark.png" alt="Logs (Dark Theme)">
-      <br><sub><b>Logs (Dark)</b> — multi-service switcher (Hysteria, TLS, Caddy, panel) & live filter</sub>
+      <br><sub><b>Logs (Dark)</b> — syntax-colored terminal, multi-service switcher & live filter</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/settings-light.png" alt="Panel Settings (Light Theme)">
-      <br><sub><b>Panel Settings (Light)</b> — updates, <code>.hy2bak</code> backups & Telegram alerts</sub>
+      <br><sub><b>Panel Settings (Light)</b> — language, theme (Auto/Light/Dark), updates & <code>.hy2bak</code> backups</sub>
     </td>
   </tr>
 </table>

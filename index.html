@@ -6,74 +6,162 @@
 <title>Hy2 Panel</title>
 <style>
 :root{
-  --mica-base:#1b1b1d;
-  --mica-a:rgba(76,194,255,.10);
-  --mica-b:rgba(130,90,255,.07);
-  --acrylic:rgba(36,36,40,.78);
-  --card:rgba(42,42,46,.74);
-  --card-solid:#2b2b2f;
-  --card-subtle:rgba(255,255,255,.04);
-  --input-bg:rgba(255,255,255,.055);
-  --input-hover:rgba(255,255,255,.085);
-  --input-focus:rgba(24,24,28,.95);
-  --stroke:rgba(255,255,255,.08);
-  --stroke-strong:rgba(255,255,255,.16);
-  --stroke-top:rgba(255,255,255,.14);
-  --tx:#f5f5f7;
-  --tx2:#c8c8cf;
-  --mut:#9b9ba6;
-  --acc:#60cdff;
-  --acc-hover:#73d4ff;
-  --acc-press:#4cc2ff;
-  --acc-tx:#0a1922;
-  --acc-soft:rgba(96,205,255,.14);
-  --ok:#6ccb5f;
-  --ok-bg:rgba(108,203,95,.13);
-  --bad:#ff99a4;
-  --bad-solid:#c42b1c;
-  --bad-bg:rgba(255,153,164,.12);
-  --warn:#fce100;
-  --warn-bg:rgba(252,225,0,.12);
-  --shadow:0 8px 28px rgba(0,0,0,.32),0 2px 6px rgba(0,0,0,.20);
-  --shadow-lg:0 24px 64px rgba(0,0,0,.48),0 4px 16px rgba(0,0,0,.28);
+  --bg:#1f1f1f;
+  --nav-bg:#141414;
+  --nav-hover:#292929;
+  --nav-on-bg:#2e2e2e;
+  --card:#292929;
+  --card-solid:#292929;
+  --card-subtle:#242424;
+  --sticky-bg:#242424;
+  --input-bg:#141414;
+  --input-hover:#1a1a1a;
+  --input-focus:#141414;
+  --stroke:#3d3d3d;
+  --stroke-strong:#525252;
+  --stroke-input-b:#858585;
+  --tx:#ffffff;
+  --tx2:#d6d6d6;
+  --mut:#adadad;
+  --acc:#479ef5;
+  --acc-btn:#115ea3;
+  --acc-hover:#0f6cbd;
+  --acc-press:#0c3b5e;
+  --acc-tx:#ffffff;
+  --acc-soft:#0e2438;
+  --ok:#54b054;
+  --ok-bg:#0f300f;
+  --ok-tx:#9fd89f;
+  --ok-border:#216621;
+  --bad:#dc626d;
+  --bad-solid:#c50f1f;
+  --bad-bg:#3b191d;
+  --bad-border:#8a353e;
+  --warn:#f98845;
+  --warn-bg:#3b200f;
+  --warn-tx:#f7bf97;
+  --warn-border:#8a4b21;
+  --info-bg:#0e2438;
+  --info-tx:#96c6fa;
+  --info-border:#1e4d78;
+  --log-bg:#141414;
+  --log-tx:#f0f0f0;
+  --log-dim:#858585;
+  --log-ok:#54b054;
+  --log-info:#479ef5;
+  --log-warn:#f98845;
+  --log-bad:#dc626d;
+  --shadow:0 2px 4px rgba(0,0,0,.28),0 0 2px rgba(0,0,0,.24);
+  --shadow-lg:0 12px 32px rgba(0,0,0,.44),0 0 2px rgba(0,0,0,.32);
   --radius-card:8px;
-  --radius-ctrl:5px;
-  --font:'Segoe UI Variable Text','Segoe UI Variable','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
-  --mono:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+  --radius-ctrl:4px;
+  --font:'Segoe UI Variable','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
+  --mono:'Cascadia Code',ui-monospace,Menlo,Consolas,monospace;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
 }
 @media(prefers-color-scheme:light){
-  :root{
-    --mica-base:#f3f3f6;
-    --mica-a:rgba(0,103,192,.09);
-    --mica-b:rgba(98,100,220,.06);
-    --acrylic:rgba(249,249,252,.80);
-    --card:rgba(255,255,255,.82);
+  :root:not([data-theme="dark"]){
+    --bg:#f5f5f5;
+    --nav-bg:#fafafa;
+    --nav-hover:#f0f0f0;
+    --nav-on-bg:#ebebeb;
+    --card:#ffffff;
     --card-solid:#ffffff;
-    --card-subtle:rgba(0,0,0,.028);
-    --input-bg:rgba(255,255,255,.78);
-    --input-hover:rgba(255,255,255,.96);
+    --card-subtle:#fafafa;
+    --sticky-bg:#ffffff;
+    --input-bg:#ffffff;
+    --input-hover:#fafafa;
     --input-focus:#ffffff;
-    --stroke:rgba(0,0,0,.075);
-    --stroke-strong:rgba(0,0,0,.16);
-    --stroke-top:rgba(255,255,255,.9);
-    --tx:#1a1a1f;
-    --tx2:#3d3d45;
-    --mut:#60606b;
-    --acc:#0067c0;
-    --acc-hover:#1072c6;
-    --acc-press:#005aa8;
+    --stroke:#e6e6e6;
+    --stroke-strong:#d1d1d1;
+    --stroke-input-b:#616161;
+    --tx:#242424;
+    --tx2:#424242;
+    --mut:#616161;
+    --acc:#0f6cbd;
+    --acc-btn:#0f6cbd;
+    --acc-hover:#115ea3;
+    --acc-press:#0c3b5e;
     --acc-tx:#ffffff;
-    --acc-soft:rgba(0,103,192,.10);
-    --ok:#0f7b0f;
-    --ok-bg:rgba(15,123,15,.10);
-    --bad:#c42b1c;
-    --bad-solid:#c42b1c;
-    --bad-bg:rgba(196,43,28,.09);
-    --warn:#9d5d00;
-    --warn-bg:rgba(157,93,0,.10);
-    --shadow:0 6px 20px rgba(0,0,0,.07),0 1px 3px rgba(0,0,0,.05);
-    --shadow-lg:0 20px 56px rgba(0,0,0,.14),0 4px 12px rgba(0,0,0,.06);
+    --acc-soft:#ebf3fc;
+    --ok:#107c10;
+    --ok-bg:#f1faf1;
+    --ok-tx:#0e700e;
+    --ok-border:#9fd89f;
+    --bad:#c50f1f;
+    --bad-solid:#c50f1f;
+    --bad-bg:#fdf3f4;
+    --bad-border:#eeacb2;
+    --warn:#835b00;
+    --warn-bg:#fff9f5;
+    --warn-tx:#8a3707;
+    --warn-border:#f7bf97;
+    --info-bg:#ebf3fc;
+    --info-tx:#0f548c;
+    --info-border:#b4d6fa;
+    --log-bg:#1f1f1f;
+    --log-tx:#f0f0f0;
+    --log-dim:#999999;
+    --log-ok:#54b054;
+    --log-info:#479ef5;
+    --log-warn:#f98845;
+    --log-bad:#dc626d;
+    --shadow:0 2px 4px rgba(0,0,0,.06),0 0 2px rgba(0,0,0,.08);
+    --shadow-lg:0 8px 24px rgba(0,0,0,.14),0 0 2px rgba(0,0,0,.08);
+    color-scheme:light;
   }
+}
+:root[data-theme="light"]{
+  --bg:#f5f5f5;
+  --nav-bg:#fafafa;
+  --nav-hover:#f0f0f0;
+  --nav-on-bg:#ebebeb;
+  --card:#ffffff;
+  --card-solid:#ffffff;
+  --card-subtle:#fafafa;
+  --sticky-bg:#ffffff;
+  --input-bg:#ffffff;
+  --input-hover:#fafafa;
+  --input-focus:#ffffff;
+  --stroke:#e6e6e6;
+  --stroke-strong:#d1d1d1;
+  --stroke-input-b:#616161;
+  --tx:#242424;
+  --tx2:#424242;
+  --mut:#616161;
+  --acc:#0f6cbd;
+  --acc-btn:#0f6cbd;
+  --acc-hover:#115ea3;
+  --acc-press:#0c3b5e;
+  --acc-tx:#ffffff;
+  --acc-soft:#ebf3fc;
+  --ok:#107c10;
+  --ok-bg:#f1faf1;
+  --ok-tx:#0e700e;
+  --ok-border:#9fd89f;
+  --bad:#c50f1f;
+  --bad-solid:#c50f1f;
+  --bad-bg:#fdf3f4;
+  --bad-border:#eeacb2;
+  --warn:#835b00;
+  --warn-bg:#fff9f5;
+  --warn-tx:#8a3707;
+  --warn-border:#f7bf97;
+  --info-bg:#ebf3fc;
+  --info-tx:#0f548c;
+  --info-border:#b4d6fa;
+  --log-bg:#1f1f1f;
+  --log-tx:#f0f0f0;
+  --log-dim:#999999;
+  --log-ok:#54b054;
+  --log-info:#479ef5;
+  --log-warn:#f98845;
+  --log-bad:#dc626d;
+  --shadow:0 2px 4px rgba(0,0,0,.06),0 0 2px rgba(0,0,0,.08);
+  --shadow-lg:0 8px 24px rgba(0,0,0,.14),0 0 2px rgba(0,0,0,.08);
+  color-scheme:light;
 }
 
 *{box-sizing:border-box}
@@ -83,150 +171,154 @@ body{
   margin:0;
   color:var(--tx);
   font:14px/1.5 var(--font);
-  background-color:var(--mica-base);
-  background-image:
-    radial-gradient(ellipse 68% 55% at 12% 8%, var(--mica-a), transparent 70%),
-    radial-gradient(ellipse 60% 50% at 88% 92%, var(--mica-b), transparent 70%);
-  background-attachment:fixed;
+  background-color:var(--bg);
   -webkit-font-smoothing:antialiased;
 }
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--acc)}
 
-/* ───────── каркас Fluent NavigationView ───────── */
+/* ───────── каркас Fluent 2 NavigationView ───────── */
 .app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
 nav{
-  background:var(--acrylic);
-  backdrop-filter:blur(28px) saturate(150%);
-  -webkit-backdrop-filter:blur(28px) saturate(150%);
+  background:var(--nav-bg);
   border-right:1px solid var(--stroke);
-  padding:14px 12px 12px;
+  padding:12px 10px 10px;
   position:sticky;top:0;height:100vh;overflow:auto;
   display:flex;flex-direction:column;gap:1px;
 }
 nav .brand{
   display:flex;align-items:center;gap:10px;
-  padding:4px 12px 12px;margin-bottom:2px;
+  padding:4px 10px 10px;margin-bottom:2px;
 }
 nav .brand-mark{
-  width:28px;height:28px;border-radius:7px;flex:0 0 auto;
-  background:linear-gradient(135deg,var(--acc),#8a6cff);
-  box-shadow:0 3px 10px rgba(76,194,255,.32);
-  display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;
+  width:28px;height:28px;border-radius:6px;flex:0 0 auto;
+  background:var(--acc-btn);
+  display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;
 }
-nav h1{font-size:16px;font-weight:600;margin:0;letter-spacing:-.01em;line-height:1.15}
+nav h1{font-size:15.5px;font-weight:600;margin:0;letter-spacing:-.01em;line-height:1.15}
 nav h1 span{color:var(--acc)}
-nav .ver{display:block;font-size:11.5px;color:var(--mut);font-weight:400;margin-top:2px}
+nav .ver{display:block;font-size:11px;color:var(--mut);font-weight:400;margin-top:2px}
 nav a{
   position:relative;
-  display:flex;align-items:center;
-  padding:7px 14px;border-radius:var(--radius-ctrl);
+  display:flex;align-items:center;gap:9px;
+  padding:5.5px 12px;border-radius:var(--radius-ctrl);
   color:var(--tx2);cursor:pointer;text-decoration:none;
-  font-size:13.5px;transition:background .14s ease,color .14s ease;
+  font-size:13px;font-weight:500;line-height:1.35;
+  transition:background .12s ease,color .12s ease;
 }
-nav a:hover{background:var(--input-hover);color:var(--tx)}
-nav a.on{background:var(--acc-soft);color:var(--tx);font-weight:600}
+nav a .nav-ic{flex:0 0 16px;width:16px;height:16px;opacity:.82}
+nav a:hover{background:var(--nav-hover);color:var(--tx)}
+nav a.on{background:var(--nav-on-bg);color:var(--tx);font-weight:600}
+nav a.on .nav-ic{color:var(--acc);opacity:1}
 nav a.on::before{
   content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;
-  border-radius:3px;background:var(--acc);
+  border-radius:9999px;background:var(--acc);
 }
-nav .sep{height:1px;background:var(--stroke);margin:7px 8px}
-nav .nav-foot{margin-top:auto;padding-top:6px}
+nav .sep{height:1px;background:var(--stroke);margin:6px 8px}
+nav .nav-foot{margin-top:auto;padding-top:4px}
+nav .nav-status{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  padding:5px 10px;font-size:11.5px;color:var(--mut);
+}
+nav .nav-status-host{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;
+}
 nav .nav-logout:hover{background:var(--bad-bg);color:var(--bad)}
 
 /* ───────── основная область ───────── */
-main{padding:0 24px 44px;width:100%;min-width:0}
+main{padding:0 24px 40px;width:100%;min-width:0}
 .top{
   position:sticky;top:0;z-index:5;
-  background:var(--acrylic);
-  backdrop-filter:blur(24px) saturate(140%);
-  -webkit-backdrop-filter:blur(24px) saturate(140%);
+  background:var(--sticky-bg);
   margin:0 -24px 20px;
-  padding:16px 24px;
+  padding:14px 24px;
   display:flex;gap:10px;align-items:center;flex-wrap:wrap;
   border-bottom:1px solid var(--stroke);
 }
-.top h2{margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em;flex:1;min-width:160px}
+.top h2{margin:0;font-size:22px;font-weight:600;letter-spacing:-.015em;flex:1;min-width:160px}
 
-/* ───────── кнопки Fluent ───────── */
+/* ───────── кнопки Fluent 2 ───────── */
 .btn{
-  border:1px solid var(--stroke);
-  border-bottom-color:var(--stroke-strong);
-  background:var(--input-bg);
+  border:1px solid var(--stroke-strong);
+  background:var(--card);
   color:var(--tx);
-  padding:7px 15px;
+  padding:6px 14px;
   border-radius:var(--radius-ctrl);
   cursor:pointer;
-  font-size:13.5px;
+  font-size:13px;
   font-weight:500;
   line-height:1.35;
-  transition:background .12s ease,border-color .12s ease,transform .08s ease;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  transition:background .12s ease,border-color .12s ease,color .12s ease;
   white-space:nowrap;
 }
-.btn:hover{background:var(--input-hover);border-color:var(--stroke-strong)}
-.btn:active{transform:scale(.985)}
+.btn:hover{background:var(--nav-hover);border-color:var(--stroke-input-b)}
+.btn:active{background:var(--nav-on-bg)}
 .btn.pri{
-  background:var(--acc);
-  border-color:var(--acc);
+  background:var(--acc-btn);
+  border-color:var(--acc-btn);
   color:var(--acc-tx);
   font-weight:600;
 }
 .btn.pri:hover{background:var(--acc-hover);border-color:var(--acc-hover)}
 .btn.pri:active{background:var(--acc-press);border-color:var(--acc-press)}
-.btn.bad{color:var(--bad)}
+.btn.bad{color:var(--bad);border-color:var(--bad-border);background:transparent}
 .btn.bad:hover{background:var(--bad-bg);border-color:var(--bad)}
-.btn.sm{padding:4px 10px;font-size:12.5px}
-.btn:disabled{opacity:.48;cursor:not-allowed;transform:none}
+.btn.sm{padding:4px 10px;font-size:12px}
+.btn:disabled{opacity:.48;cursor:not-allowed}
 
-/* ───────── карточки Fluent Layer ───────── */
+/* ───────── карточки Fluent 2 Layer ───────── */
 .card{
   background:var(--card);
-  backdrop-filter:blur(20px) saturate(140%);
-  -webkit-backdrop-filter:blur(20px) saturate(140%);
   border:1px solid var(--stroke);
-  border-top-color:var(--stroke-top);
   border-radius:var(--radius-card);
-  padding:22px 24px;
+  padding:20px 22px;
   margin-bottom:16px;
   box-shadow:var(--shadow);
 }
-.card h3{margin:0 0 6px;font-size:16px;font-weight:600;letter-spacing:-.01em}
+.card h3{margin:0 0 4px;font-size:15.5px;font-weight:600;letter-spacing:-.01em}
 .card .sub{color:var(--mut);font-size:13px;margin:0 0 16px;line-height:1.5}
 .card .sub:last-child{margin-bottom:0}
 
-/* ───────── формы ───────── */
+/* ───────── формы Fluent 2 ───────── */
 .f{
-  display:grid;grid-template-columns:240px 1fr;gap:8px 22px;
+  display:grid;grid-template-columns:232px 1fr;gap:8px 22px;
   padding:13px 0;border-top:1px solid var(--stroke);align-items:start;
 }
 .f:first-of-type{border-top:0;padding-top:4px}
 .f:last-child{padding-bottom:2px}
-.f label{padding-top:8px;font-weight:500;font-size:13.5px;color:var(--tx)}
-.f code{color:var(--mut);font-family:var(--mono);font-size:11.5px;display:block;font-weight:400;margin-top:2px}
+.f label{padding-top:7px;font-weight:600;font-size:13px;color:var(--tx)}
+.f code{
+  color:var(--mut);font-family:var(--mono);font-size:11.5px;display:inline-block;
+  font-weight:400;margin-top:4px;background:var(--card-subtle);border:1px solid var(--stroke);
+  padding:1px 6px;border-radius:var(--radius-ctrl);
+}
+.f label code{display:table;margin-top:4px}
 .f .hint{color:var(--mut);font-size:12px;margin-top:6px;line-height:1.45}
 
-input[type=text],input[type=number],input[type=password],select,textarea{
+input[type=text],input[type=number],input[type=password],input[type=date],select,textarea{
   width:100%;
   background:var(--input-bg);
-  border:1px solid var(--stroke);
-  border-bottom:1.5px solid var(--stroke-strong);
+  border:1px solid var(--stroke-strong);
+  border-bottom-color:var(--stroke-input-b);
   border-radius:var(--radius-ctrl);
-  padding:8px 12px;
+  padding:7px 12px;
   font-size:13.5px;
   transition:background .12s ease,border-color .12s ease,box-shadow .12s ease;
 }
 input[type=text]:hover:not(:disabled),
 input[type=number]:hover:not(:disabled),
 input[type=password]:hover:not(:disabled),
+input[type=date]:hover:not(:disabled),
 select:hover:not(:disabled),
 textarea:hover:not(:disabled){background:var(--input-hover)}
 input:focus,select:focus,textarea:focus{
   outline:0;
   background:var(--input-focus);
-  border-color:var(--stroke-strong);
   border-bottom-color:var(--acc);
-  box-shadow:0 1px 0 0 var(--acc);
+  box-shadow:0 -2px 0 0 var(--acc) inset;
 }
+input[readonly]{opacity:.86;font-family:var(--mono);font-size:12.5px}
 input:disabled{opacity:.62;cursor:not-allowed}
 select option{background:var(--card-solid);color:var(--tx)}
 textarea{min-height:92px;resize:vertical;font-family:var(--mono);font-size:12.5px;line-height:1.5}
@@ -236,17 +328,17 @@ textarea{min-height:92px;resize:vertical;font-family:var(--mono);font-size:12.5p
 .row>.btn,.row>.pill{flex:0 0 auto}
 .row>.spacer{flex:1 1 auto}
 
-/* ───────── Fluent Toggle Switch ───────── */
+/* ───────── Fluent 2 Toggle Switch ───────── */
 .sw{
   display:inline-flex;align-items:center;gap:10px;
-  padding-top:6px;cursor:pointer;user-select:none;font-size:13.5px;color:var(--tx2);
+  padding-top:6px;cursor:pointer;user-select:none;font-size:13px;color:var(--tx2);
 }
 .sw input[type=checkbox]{
   appearance:none;-webkit-appearance:none;
   position:relative;width:40px;height:20px;flex:0 0 auto;margin:0;
-  border-radius:99px;
+  border-radius:9999px;
   background:transparent;
-  border:1px solid var(--stroke-strong);
+  border:1px solid var(--stroke-input-b);
   cursor:pointer;
   transition:background .16s ease,border-color .16s ease;
 }
@@ -254,60 +346,101 @@ textarea{min-height:92px;resize:vertical;font-family:var(--mono);font-size:12.5p
   content:"";position:absolute;left:3px;top:3px;
   width:12px;height:12px;border-radius:50%;
   background:var(--tx2);
-  transition:transform .16s cubic-bezier(.2,.8,.2,1),background .16s ease,width .12s ease;
+  transition:transform .16s cubic-bezier(.2,.8,.2,1),background .16s ease;
 }
 .sw input[type=checkbox]:hover::after{background:var(--tx)}
-.sw input[type=checkbox]:checked{background:var(--acc);border-color:var(--acc)}
-.sw input[type=checkbox]:checked::after{transform:translateX(20px);background:var(--acc-tx)}
+.sw input[type=checkbox]:checked{background:var(--acc-btn);border-color:var(--acc-btn)}
+.sw input[type=checkbox]:checked::after{transform:translateX(20px);background:#fff}
 .sw input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .sw input[type=checkbox]:disabled{opacity:.5;cursor:not-allowed}
 .sw.disabled{opacity:.7;cursor:not-allowed}
 
-/* ───────── статусные метки и таблицы ───────── */
+/* ───────── статусные метки, выноски и таблицы ───────── */
 .pill{
-  display:inline-flex;align-items:center;gap:6px;
-  padding:4px 11px;border-radius:99px;font-size:12.5px;font-weight:500;
+  display:inline-flex;align-items:center;gap:5px;
+  padding:2px 9px;border-radius:9999px;font-size:12px;font-weight:600;
   background:var(--card-subtle);border:1px solid var(--stroke);color:var(--tx2);
+  white-space:nowrap;line-height:1.4;
 }
-.pill.ok{color:var(--ok);background:var(--ok-bg);border-color:transparent}
-.pill.bad{color:var(--bad);background:var(--bad-bg);border-color:transparent}
-.pill.warn{color:var(--warn);background:var(--warn-bg);border-color:transparent}
+.pill.ok{color:var(--ok-tx);background:var(--ok-bg);border-color:var(--ok-border)}
+.pill.bad{color:var(--bad);background:var(--bad-bg);border-color:var(--bad-border)}
+.pill.warn{color:var(--warn-tx);background:var(--warn-bg);border-color:var(--warn-border)}
+.pill.info{color:var(--info-tx);background:var(--info-bg);border-color:var(--info-border)}
+
+.callout{
+  padding:12px 15px;
+  border-radius:var(--radius-ctrl);
+  border:1px solid var(--stroke);
+  background:var(--card-subtle);
+  font-size:13px;line-height:1.5;
+  color:var(--tx);
+}
+.callout.info{background:var(--info-bg);border-color:var(--info-border);color:var(--info-tx)}
+.callout.ok{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-tx)}
+.callout.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-tx)}
+.callout.bad{background:var(--bad-bg);border-color:var(--bad-border);color:var(--bad)}
+.callout code{
+  font-family:var(--mono);font-size:11.5px;
+  background:rgba(127,127,127,.14);border:0;padding:1px 5px;border-radius:3px;color:inherit;
+}
 
 .dirty{
   display:inline-flex;align-items:center;gap:6px;
-  padding:4px 10px;border-radius:99px;
-  background:var(--warn-bg);color:var(--warn);
-  font-size:12.5px;font-weight:500;
+  padding:3px 10px;border-radius:9999px;
+  background:var(--warn-bg);color:var(--warn-tx);border:1px solid var(--warn-border);
+  font-size:12px;font-weight:600;
 }
 table{width:100%;border-collapse:collapse}
-th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--stroke);font-size:13.5px}
-th{color:var(--mut);font-weight:500;font-size:12.5px}
+th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--stroke);font-size:13px}
+th{background:var(--card-subtle);color:var(--tx2);font-weight:600;font-size:12px}
+tbody tr:hover td{background:var(--nav-hover)}
 tr:last-child td{border-bottom:0}
 pre{
-  background:var(--input-bg);
+  background:var(--card-subtle);
   border:1px solid var(--stroke);
   border-radius:var(--radius-ctrl);
   padding:14px 16px;overflow:auto;max-height:520px;
-  font-family:var(--mono);font-size:12.5px;line-height:1.5;margin:0;
+  font-family:var(--mono);font-size:12.5px;line-height:1.55;margin:0;
   white-space:pre-wrap;word-break:break-word;
 }
+.log-pre{
+  background:var(--log-bg);
+  color:var(--log-tx);
+  border:1px solid var(--stroke);
+  border-radius:var(--radius-ctrl);
+  padding:14px 16px;overflow:auto;max-height:540px;
+  font-family:var(--mono);font-size:12px;line-height:1.65;margin:0;
+  white-space:pre-wrap;word-break:break-word;
+}
+.log-dim{color:var(--log-dim)}
+.log-ok{color:var(--log-ok)}
+.log-info{color:var(--log-info)}
+.log-warn{color:var(--log-warn)}
+.log-bad{color:var(--log-bad)}
 
-/* ───────── Fluent InfoBar / Toast ───────── */
+/* ───────── прогресс-бар квоты ───────── */
+.bar-track{
+  height:5px;width:110px;max-width:100%;
+  background:var(--stroke);border-radius:9999px;overflow:hidden;
+}
+.bar-fill{height:100%;background:var(--acc);border-radius:9999px}
+.bar-fill.warn{background:var(--warn)}
+.bar-fill.bad{background:var(--bad)}
+
+/* ───────── Fluent 2 InfoBar / Toast ───────── */
 .toast{
   position:fixed;right:24px;bottom:24px;z-index:20;
-  background:var(--acrylic);
-  backdrop-filter:blur(28px) saturate(160%);
-  -webkit-backdrop-filter:blur(28px) saturate(160%);
+  background:var(--card);
   border:1px solid var(--stroke-strong);
   border-left:4px solid var(--acc);
-  padding:12px 18px;border-radius:var(--radius-card);
-  max-width:440px;font-size:13.5px;color:var(--tx);
+  padding:11px 16px;border-radius:var(--radius-card);
+  max-width:440px;font-size:13px;color:var(--tx);
   box-shadow:var(--shadow-lg);
 }
 .toast.err{border-left-color:var(--bad)}
 .toast.ok{border-left-color:var(--ok)}
 
-/* ───────── экран входа (исправлены все отступы) ───────── */
+/* ───────── экран входа ───────── */
 .login-wrap{
   min-height:100vh;
   display:flex;align-items:center;justify-content:center;
@@ -315,32 +448,42 @@ pre{
 }
 .login-card{
   width:100%;max-width:400px;
-  padding:36px 32px 32px;
+  padding:34px 30px 28px;
   margin:0;
   box-shadow:var(--shadow-lg);
 }
 .login-head{display:flex;align-items:center;gap:12px;margin-bottom:24px}
 .login-mark{
-  width:38px;height:38px;border-radius:9px;flex:0 0 auto;
-  background:linear-gradient(135deg,var(--acc),#8a6cff);
-  box-shadow:0 4px 14px rgba(76,194,255,.35);
-  display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px;
+  width:36px;height:36px;border-radius:8px;flex:0 0 auto;
+  background:var(--acc-btn);
+  display:grid;place-items:center;color:#fff;font-weight:700;font-size:14px;
 }
-.login-title{margin:0;font-size:21px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
-.login-sub{margin:3px 0 0;font-size:13px;color:var(--mut)}
-.login-field{display:flex;flex-direction:column;gap:7px;margin-bottom:18px}
-.login-field label{font-size:13px;font-weight:500;color:var(--tx2)}
-.login-card input[type=password]{padding:10px 12px;font-size:14px}
-.login-btn{width:100%;padding:10px 16px;font-size:14px}
+.login-title{margin:0;font-size:20px;font-weight:600;letter-spacing:-.015em;line-height:1.2}
+.login-sub{margin:3px 0 0;font-size:12.5px;color:var(--mut)}
+.login-field{display:flex;flex-direction:column;gap:6px;margin-bottom:18px}
+.login-field label{font-size:13px;font-weight:600;color:var(--tx2)}
+.login-card input[type=password]{padding:9px 12px;font-size:14px}
+.login-btn{width:100%;padding:9px 16px;font-size:14px}
 .login-foot{margin:18px 0 0;font-size:12px;color:var(--mut);text-align:center}
 
-/* ───────── элементы карточек и метрики ───────── */
+/* ───────── KPI-сетка, карточки и диагностика ───────── */
 .item{
   border:1px solid var(--stroke);
   border-radius:var(--radius-ctrl);
   padding:14px 16px;margin-bottom:12px;
   background:var(--card-subtle);
 }
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin-bottom:16px}
+.kpi{
+  background:var(--card);
+  border:1px solid var(--stroke);
+  border-radius:var(--radius-card);
+  padding:15px 16px;
+  box-shadow:var(--shadow);
+}
+.kpi-lbl{font-size:12px;color:var(--mut);margin-bottom:6px}
+.kpi-val{font-size:21px;font-weight:600;letter-spacing:-.015em;color:var(--tx);font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:8px;min-height:28px}
+.kpi-sub{font-size:11.5px;color:var(--mut);margin-top:4px;font-variant-numeric:tabular-nums;line-height:1.35}
 .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
 .metric{
   background:var(--card-subtle);
@@ -348,8 +491,8 @@ pre{
   border-radius:var(--radius-ctrl);
   padding:14px 16px;
 }
-.metric .m-lbl{font-size:12.5px;color:var(--mut);margin-bottom:4px}
-.metric b{display:block;font-size:22px;font-weight:600;letter-spacing:-.02em;color:var(--tx)}
+.metric .m-lbl{font-size:12px;color:var(--mut);margin-bottom:4px}
+.metric b{display:block;font-size:21px;font-weight:600;letter-spacing:-.015em;color:var(--tx);font-variant-numeric:tabular-nums}
 
 .upd-box{
   margin-top:14px;padding:14px 16px;
@@ -361,29 +504,28 @@ pre{
 .upd-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .upd-notes{max-height:220px;font-size:12px}
 .test-box{margin-top:14px}
-.test-list{display:flex;flex-direction:column;gap:6px;margin-top:2px}
-.test-row{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.4;color:var(--tx2)}
-.test-row b{color:var(--tx);font-weight:600;white-space:nowrap}
+.test-list{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.test-row{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:1.45;color:inherit}
+.test-row b{font-weight:600;white-space:nowrap}
 .test-ic{flex:0 0 auto;font-weight:700;width:14px;text-align:center}
 .test-ic.ok{color:var(--ok)}
 .test-ic.bad{color:var(--bad)}
 .qr-wrap{
-  margin-top:12px;padding:12px;border-radius:10px;
+  margin-top:12px;padding:12px;border-radius:8px;
   background:#fff;border:1px solid var(--stroke);
   display:inline-flex;align-items:center;justify-content:center;
 }
 .qr-img{width:220px;height:220px;display:block;image-rendering:pixelated}
-
 .actions-end{display:flex;gap:8px;justify-content:flex-start;margin-top:14px;flex-wrap:wrap}
 
 @media(max-width:780px){
   .app{grid-template-columns:1fr}
   nav{
     position:static;height:auto;flex-direction:row;flex-wrap:wrap;
-    align-items:center;gap:4px;padding:12px 14px;border-right:0;border-bottom:1px solid var(--stroke);
+    align-items:center;gap:4px;padding:10px 12px;border-right:0;border-bottom:1px solid var(--stroke);
   }
   nav .brand{width:100%;padding:2px 6px 8px;margin:0}
-  nav .sep{display:none}
+  nav .sep,nav .nav-status{display:none}
   nav .nav-foot{margin:0 0 0 auto;padding:0}
   nav a{padding:6px 10px;font-size:13px}
   nav a.on::before{left:8px;right:8px;top:auto;bottom:0;width:auto;height:2.5px}
@@ -394,7 +536,7 @@ pre{
   .f{grid-template-columns:1fr;gap:6px}
   .f label{padding-top:0}
   .login-wrap{padding:20px 14px}
-  .login-card{padding:28px 22px 24px}
+  .login-card{padding:26px 20px 22px}
   .toast{left:14px;right:14px;bottom:14px;max-width:none}
 }
 </style>
@@ -480,14 +622,83 @@ function setLang(lang) {
   try { localStorage.setItem('hy2_lang', S.lang); } catch (e) {}
   render();
 }
+function applyTheme(t) {
+  const v = (t === 'light' || t === 'dark') ? t : 'auto';
+  if (v === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = v;
+}
+function effectiveTheme() {
+  if (S.theme === 'light' || S.theme === 'dark') return S.theme;
+  try { return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; } catch (e) { return 'dark'; }
+}
+function setTheme(t) {
+  S.theme = (t === 'light' || t === 'dark') ? t : 'auto';
+  applyTheme(S.theme);
+  try { localStorage.setItem('hy2_theme', S.theme); } catch (e) {}
+  render();
+}
+function toggleThemeQuick() {
+  setTheme(effectiveTheme() === 'dark' ? 'light' : 'dark');
+}
+const NAV_ICON_PATHS = {
+  overview: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
+  main: ['M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1', 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z'],
+  obfs: ['M12 2 3 7v6c0 5 3.8 8.5 9 9 5.2-.5 9-4 9-9V7l-9-5z', 'M9 12l2 2 4-4'],
+  quic: ['M13 2 3 14h7l-1 8 10-12h-7l1-8z'],
+  bw: ['M12 14l4-4', 'M3.34 19a10 10 0 1 1 17.32 0'],
+  auth: ['M7 11V7a5 5 0 0 1 10 0v4', 'M5 11h14v10H5z'],
+  users: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+  resolver: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M3.6 9h16.8M3.6 15h16.8', 'M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'],
+  sniff: ['M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z', 'M21 21l-4.35-4.35'],
+  acl: ['M4 6h16M4 12h10M4 18h6', 'M17 15l2 2 3-4'],
+  outbounds: ['M7 17L17 7', 'M8 7h9v9'],
+  masq: ['M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
+  stats: ['M18 20V10M12 20V4M6 20v-6'],
+  yaml: ['M8 9l-3 3 3 3M16 9l3 3-3 3M13 6l-2 12'],
+  logs: ['M4 6h16M4 12h16M4 18h10'],
+  settings: ['M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'],
+};
+function svgIcon(id) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('class', 'nav-ic');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('fill', 'none');
+  s.setAttribute('stroke', 'currentColor');
+  s.setAttribute('stroke-width', '1.8');
+  s.setAttribute('stroke-linecap', 'round');
+  s.setAttribute('stroke-linejoin', 'round');
+  (NAV_ICON_PATHS[id] || []).forEach(d => {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', d);
+    s.appendChild(p);
+  });
+  return s;
+}
 
 /* ───────── состояние ───────── */
-const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, needsRestart: false, svc: {}, busy: false, upd: null, testRes: null, managedTls: false, autoRefresh: false, usersMeta: {}, userSearch: '', lang: (() => { try { return localStorage.getItem('hy2_lang') === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; } })() };
+const S = {
+  version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true,
+  dirty: false, needsRestart: false, svc: {}, busy: false, upd: null, testRes: null,
+  managedTls: false,
+  managedCertPaths: { cert: '/etc/hysteria/caddy-tls/current/chain.crt', key: '/etc/hysteria/caddy-tls/current/server.key' },
+  showTlsPaths: false,
+  autoRefresh: false, usersMeta: {}, userSearch: '',
+  lang: (() => { try { return localStorage.getItem('hy2_lang') === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; } })(),
+  theme: (() => { try { const v = localStorage.getItem('hy2_theme'); return (v === 'light' || v === 'dark') ? v : 'auto'; } catch (e) { return 'auto'; } })(),
+};
+applyTheme(S.theme);
 let overviewTimer = null;
 function stopOverviewTimer() { if (overviewTimer) { clearInterval(overviewTimer); overviewTimer = null; } }
 function isManagedTls() {
   const cert = String(getP(S.cfg, 'tls.cert') || '').replace(/\\/g, '/');
   return !S.cfg.acme && (cert.endsWith('/caddy-tls/current/chain.crt') || (S.managedTls && !cert));
+}
+function certSourceMode(cfg = S.cfg) {
+  if (cfg.acme) return 'acme';
+  const cert = String(getP(cfg, 'tls.cert') || '').replace(/\\/g, '/');
+  if (cert.endsWith('/caddy-tls/current/chain.crt') || (S.managedTls && !cert)) return 'caddy';
+  return 'custom';
 }
 const markDirty = () => { if (!S.dirty) { S.dirty = true; const d = $('#dirty'); if (d) d.hidden = false; } };
 
@@ -497,8 +708,8 @@ const SECTIONS = [
   { id: 'main', title: 'Основное', desc: 'Адрес прослушивания и сертификат.', fields: [
     { p: 'listen', l: 'Адрес прослушивания', t: 'text', ph: ':443', hint: 'UDP-порт. По умолчанию :443. Формат host:port.' },
     { p: '_tlsmode', l: 'Источник сертификата', t: 'tlsmode' },
-    { p: 'tls.cert', l: 'Файл сертификата', t: 'text', ph: '/etc/hysteria/server.crt', show: c => !c.acme },
-    { p: 'tls.key', l: 'Файл ключа', t: 'text', ph: '/etc/hysteria/server.key', show: c => !c.acme },
+    { p: 'tls.cert', l: 'Файл сертификата', t: 'text', ph: '/etc/hysteria/server.crt', show: c => certSourceMode(c) === 'custom' },
+    { p: 'tls.key', l: 'Файл ключа', t: 'text', ph: '/etc/hysteria/server.key', show: c => certSourceMode(c) === 'custom' },
     { p: 'tls.sniGuard', l: 'SNI Guard', t: 'select', opts: ['', 'strict', 'disable', 'dns-san'], hint: 'Проверка SNI клиента (пусто — поведение Hysteria 2 по умолчанию).', show: c => !c.acme },
     { p: 'acme.domains', l: 'Домены', t: 'list', hint: 'По одному в строке.', show: c => !!c.acme },
     { p: 'acme.email', l: 'Email', t: 'text', show: c => !!c.acme },
@@ -608,13 +819,56 @@ function field(f) {
     case 'map': inp = h('textarea', { rows: 4, oninput: e => { const o = {}; e.target.value.split('\n').forEach(l => { const i = l.indexOf('='); if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }); set(Object.keys(o).length ? o : undefined); } },
       Object.entries(val || {}).map(([k, v]) => k + '=' + v).join('\n')); break;
     case 'area': inp = h('textarea', { rows: 5, oninput: e => set(e.target.value) }, val ?? ''); break;
-    case 'tlsmode': inp = h('select', { onchange: e => {
-        if (e.target.value === 'acme') { delete cfg.tls; cfg.acme = cfg.acme || { domains: [] }; }
-        else { delete cfg.acme; cfg.tls = cfg.tls || { cert: '/etc/hysteria/server.crt', key: '/etc/hysteria/server.key' }; }
-        markDirty(); renderBody(); } },
-      h('option', { value: 'tls', selected: !cfg.acme }, 'Свой сертификат (tls)'),
-      h('option', { value: 'acme', selected: !!cfg.acme }, 'Автовыпуск (ACME / Let’s Encrypt)'));
+    case 'tlsmode': {
+      const mode = certSourceMode(cfg);
+      const sel = h('select', { onchange: e => {
+        const next = e.target.value;
+        if (next === 'acme') {
+          delete cfg.tls;
+          cfg.acme = cfg.acme || { domains: [] };
+        } else if (next === 'caddy') {
+          delete cfg.acme;
+          cfg.tls = {
+            ...(cfg.tls || {}),
+            cert: S.managedCertPaths.cert || '/etc/hysteria/caddy-tls/current/chain.crt',
+            key: S.managedCertPaths.key || '/etc/hysteria/caddy-tls/current/server.key',
+          };
+        } else {
+          delete cfg.acme;
+          const curCert = String(getP(cfg, 'tls.cert') || '').replace(/\\/g, '/');
+          const keepCustom = curCert && !curCert.endsWith('/caddy-tls/current/chain.crt');
+          cfg.tls = keepCustom ? cfg.tls : { cert: '/etc/hysteria/server.crt', key: '/etc/hysteria/server.key' };
+        }
+        markDirty(); renderBody();
+      } },
+        h('option', { value: 'caddy', selected: mode === 'caddy' }, tr('Сертификат домена (Caddy / Let’s Encrypt) — рекомендуется', 'Domain certificate (Caddy / Let’s Encrypt) — recommended')),
+        h('option', { value: 'custom', selected: mode === 'custom' }, tr('Свои файлы сертификата (tls)', 'Custom certificate files (tls)')),
+        h('option', { value: 'acme', selected: mode === 'acme' }, tr('Встроенный ACME Hysteria (только без Caddy)', 'Built-in Hysteria ACME (without Caddy only)')));
+      const extraNote = mode === 'caddy'
+        ? h('div', { class: 'callout info', style: 'margin-top:10px' },
+            h('strong', {}, tr('Управляется Caddy (Let’s Encrypt)', 'Managed by Caddy (Let’s Encrypt)')),
+            h('div', { style: 'margin-top:4px' },
+              tr('Таймер ', 'Timer '), h('code', {}, 'hy2-domain-tls.timer'),
+              tr(' каждый час проверяет и обновляет сертификат для Hysteria 2. В config.yaml используется директива ', ' verifies and refreshes the certificate for Hysteria 2 every hour. config.yaml uses '),
+              h('code', {}, 'tls:'),
+              tr(', но самоподписанный сертификат не требуется.', '; no self-signed certificate is needed.')),
+            h('div', { style: 'margin-top:8px' },
+              h('button', { class: 'btn sm', type: 'button', onclick: () => { S.showTlsPaths = !S.showTlsPaths; renderBody(); } },
+                S.showTlsPaths ? tr('Скрыть системные пути', 'Hide system paths') : tr('Показать системные пути (только чтение)', 'Show system paths (read-only)'))),
+            S.showTlsPaths ? h('div', { style: 'margin-top:10px;display:grid;gap:6px' },
+              h('div', {}, h('div', { style: 'font-size:11.5px;margin-bottom:2px' }, 'tls.cert'),
+                h('input', { type: 'text', readonly: true, value: getP(cfg, 'tls.cert') || S.managedCertPaths.cert })),
+              h('div', {}, h('div', { style: 'font-size:11.5px;margin-bottom:2px' }, 'tls.key'),
+                h('input', { type: 'text', readonly: true, value: getP(cfg, 'tls.key') || S.managedCertPaths.key }))) : null)
+        : mode === 'acme'
+          ? h('div', { class: 'callout warn', style: 'margin-top:10px' },
+              h('strong', {}, tr('Осторожно: возможен конфликт портов с Caddy', 'Warning: possible port conflict with Caddy')),
+              h('div', { style: 'margin-top:4px' },
+                tr('Встроенный ACME Hysteria 2 занимает TCP 80/443, которые уже использует Caddy для веб-панели. Используйте этот режим только если Caddy отключён.', 'Hysteria 2 built-in ACME binds TCP 80/443, which Caddy already uses for the web panel. Use this mode only when Caddy is disabled.')))
+          : null;
+      inp = h('div', {}, sel, extraNote);
       break;
+    }
   }
   return h('div', { class: 'f' },
     h('label', {}, f.l, f.p[0] !== '_' ? h('code', {}, f.p) : null),
@@ -627,21 +881,16 @@ function renderSection(sec) {
   const fs = sec.fields.filter(f => !f.show || f.show(S.cfg));
   const extra = [];
   if (sec.id === 'main') {
-    if (!S.cfg.acme) {
-      if (isManagedTls()) {
-        extra.push(h('div', { class: 'f' }, h('label', {}, 'Сертификат домена'),
-          h('div', { class: 'hint', style: 'margin:0;padding-top:8px' }, 'Управляется Caddy (Let’s Encrypt) и таймером hy2-domain-tls.timer. Самоподписанный сертификат не требуется.')));
-      } else {
-        extra.push(h('div', { class: 'f' }, h('label', {}, 'Самоподписанный сертификат'),
-          h('div', { class: 'row' }, h('input', { type: 'text', id: 'cn', placeholder: 'CN / SAN, напр. bing.com', value: S.panel.sni || '' }),
-            h('button', { class: 'btn', onclick: genCert }, 'Сгенерировать'))));
-      }
+    if (certSourceMode(S.cfg) === 'custom') {
+      extra.push(h('div', { class: 'f' }, h('label', {}, tr('Самоподписанный сертификат', 'Self-signed certificate')),
+        h('div', { class: 'row' }, h('input', { type: 'text', id: 'cn', placeholder: tr('CN / SAN, напр. bing.com', 'CN / SAN, e.g. bing.com'), value: S.panel.sni || '' }),
+          h('button', { class: 'btn', onclick: genCert }, tr('Сгенерировать', 'Generate')))));
     }
     const testBox = h('div', { class: 'test-box' });
     renderTestResult(testBox);
     extra.push(h('div', { class: 'actions-end' },
-      h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, 'Проверить подключение'),
-      h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, 'Сбросить к изначальным')));
+      h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, tr('Проверить подключение', 'Test connection')),
+      h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, tr('Сбросить к изначальным', 'Reset to defaults'))));
     extra.push(testBox);
   }
   return h('div', { class: 'card' }, h('h3', {}, sec.title), h('p', { class: 'sub' }, sec.desc || ''), fs.map(field), extra);
@@ -656,22 +905,22 @@ function renderTestResult(box) {
     h('div', { class: 'test-row' },
       h('span', { class: 'test-ic ' + (c.ok ? 'ok' : 'bad') }, c.ok ? '✓' : '✕'),
       h('div', {}, h('b', {}, c.name + ': '), c.detail)));
-  box.append(h('div', { class: 'upd-box' },
+  box.append(h('div', { class: 'callout ' + (r.ok ? 'ok' : 'bad') },
     h('div', { class: 'upd-head' },
-      h('span', { class: 'pill ' + (r.ok ? 'ok' : 'bad') }, r.ok ? 'Подключение работает' : 'Есть проблема'),
-      h('span', { class: 'hint', style: 'margin:0' }, r.summary || '')),
+      h('span', { class: 'pill ' + (r.ok ? 'ok' : 'bad') }, r.ok ? tr('Подключение работает', 'Connection OK') : tr('Есть проблема', 'Issue detected')),
+      h('span', { style: 'font-size:13px' }, r.summary || '')),
     rows.length ? h('div', { class: 'test-list' }, rows) : null));
 }
 
 async function runHyTest(box, btn) {
-  if (btn) { btn.disabled = true; btn.textContent = 'Проверка…'; }
+  if (btn) { btn.disabled = true; btn.textContent = tr('Проверка…', 'Testing…'); }
   try {
     const r = await api('/api/test', 'POST', {});
     S.testRes = r;
     renderTestResult(box);
-    toast(r.summary || (r.ok ? 'Подключение работает' : 'Проверка не пройдена'), r.ok ? 'ok' : 'err');
+    toast(r.summary || (r.ok ? tr('Подключение работает', 'Connection OK') : tr('Проверка не пройдена', 'Check failed')), r.ok ? 'ok' : 'err');
   } catch (e) { toast(e.message, 'err'); }
-  if (btn) { btn.disabled = false; btn.textContent = 'Проверить подключение'; }
+  if (btn) { btn.disabled = false; btn.textContent = tr('Проверить подключение', 'Test connection'); }
 }
 
 async function genCert() {
@@ -711,12 +960,22 @@ function _userMetaBadges(meta, isDisabled) {
   if (isDisabled) tags.push(h('span', { class: 'pill warn', style: 'font-size:11px;padding:1px 7px' }, tr('Отключён', 'Disabled')));
   if (meta.expired) tags.push(h('span', { class: 'pill bad', style: 'font-size:11px;padding:1px 7px' }, tr('Истёк', 'Expired')));
   else if (meta.quota_exceeded) tags.push(h('span', { class: 'pill bad', style: 'font-size:11px;padding:1px 7px' }, tr('Лимит', 'Quota')));
-  if (meta.quota_gb > 0) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, `${fmtB(meta.used_bytes)} / ${meta.quota_gb} ${tr('ГБ', 'GB')}`));
-  else if (meta.used_bytes > 0) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, fmtB(meta.used_bytes)));
+  let barEl = null;
+  if (meta.quota_gb > 0) {
+    const pct = Math.min(100, Math.round(((meta.used_bytes || 0) / (meta.quota_gb * 1024 * 1024 * 1024)) * 100));
+    const fillCls = (meta.quota_exceeded || pct >= 100) ? 'bad' : (pct >= 85 ? 'warn' : '');
+    tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, `${fmtB(meta.used_bytes)} / ${meta.quota_gb} ${tr('ГБ', 'GB')}`));
+    barEl = h('div', { class: 'bar-track', title: `${pct}%` }, h('div', { class: 'bar-fill ' + fillCls, style: `width:${pct}%` }));
+  } else if (meta.used_bytes > 0) {
+    tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, fmtB(meta.used_bytes)));
+  }
   if (meta.expires_at) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, tr('до ', 'until ') + meta.expires_at));
   if (meta.sub_token) tags.push(h('span', { class: 'pill ok', style: 'font-size:11px;padding:1px 7px' }, tr('Подписка', 'Subscription')));
   if (meta.note) tags.push(h('span', { class: 'hint', style: 'margin:0' }, meta.note));
-  return tags.length ? h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;align-items:center' }, tags) : null;
+  if (!tags.length && !barEl) return null;
+  return h('div', { style: 'display:flex;flex-direction:column;gap:5px;margin-top:6px' },
+    tags.length ? h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;align-items:center' }, tags) : null,
+    barEl);
 }
 
 function renderUsers() {
@@ -1071,9 +1330,50 @@ async function renderBody() {
 const fmtB = n => { n = Number(n) || 0; const u = S.lang === 'en' ? ['B', 'KB', 'MB', 'GB', 'TB'] : ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(i ? 2 : 0) + ' ' + u[i]; };
 
 async function viewOverview(m) {
-  const svcBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка состояния службы…', 'Loading service status…'))); m.append(svcBox);
-  const stBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка статистики…', 'Loading statistics…'))); m.append(stBox);
+  const kpiBox = h('div', { class: 'kpi-grid' });
+  const tlsCard = h('div', { class: 'card', hidden: true });
+  const svcBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка состояния службы…', 'Loading service status…')));
+  const stBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка статистики…', 'Loading statistics…')));
+  m.append(kpiBox, tlsCard, svcBox, stBox);
   const testBox = h('div', { class: 'test-box' });
+  let lastSvc = null, lastStats = null;
+  const paintKpis = () => {
+    const s = lastSvc || {};
+    const t = s.tls || {};
+    const activeCount = getP(S.cfg, 'auth.type') === 'userpass'
+      ? Object.keys(getP(S.cfg, 'auth.userpass') || {}).length
+      : null;
+    const trk = (lastStats && lastStats.traffic && !lastStats.traffic.error) ? lastStats.traffic : null;
+    const on = (lastStats && lastStats.online && !lastStats.online.error) ? lastStats.online : null;
+    const tx = trk ? Object.keys(trk).reduce((a, k) => a + (trk[k]?.tx || 0), 0) : null;
+    const rx = trk ? Object.keys(trk).reduce((a, k) => a + (trk[k]?.rx || 0), 0) : null;
+    const certVal = t.mode === 'domain'
+      ? (t.days_left != null ? `${t.days_left} ${tr('дн.', 'd')}` : 'Let’s Encrypt')
+      : t.mode === 'acme' ? 'ACME'
+      : t.mode === 'selfsigned' ? (t.days_left != null ? `${t.days_left} ${tr('дн.', 'd')}` : tr('Локальный', 'Local'))
+      : '—';
+    const certSub = t.mode === 'domain'
+      ? ((S.panel.public_host || S.panel.sni || 'Let’s Encrypt') + (t.expires_at ? ` · ${tr('до', 'until')} ${t.expires_at}` : ''))
+      : t.expires_at ? `${tr('до', 'until')} ${t.expires_at}` : tr('Режим TLS', 'TLS mode');
+    const listenVal = String(S.cfg.listen || ':443');
+    kpiBox.replaceChildren(
+      h('div', { class: 'kpi' },
+        h('div', { class: 'kpi-lbl' }, tr('Служба Hysteria 2', 'Hysteria 2 Service')),
+        h('div', { class: 'kpi-val' }, h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : (s.active ? 'bad' : '')) }, s.active || '—')),
+        h('div', { class: 'kpi-sub' }, `UDP ${listenVal}` + (s.version ? ` · ${s.version}` : ''))),
+      h('div', { class: 'kpi' },
+        h('div', { class: 'kpi-lbl' }, tr('Сертификат TLS', 'TLS Certificate')),
+        h('div', { class: 'kpi-val' }, certVal),
+        h('div', { class: 'kpi-sub' }, certSub)),
+      h('div', { class: 'kpi' },
+        h('div', { class: 'kpi-lbl' }, tr('Онлайн сейчас', 'Online Now')),
+        h('div', { class: 'kpi-val' }, on ? String(Object.keys(on).length) : '—'),
+        h('div', { class: 'kpi-sub' }, activeCount != null ? tr(`из ${activeCount} активных`, `of ${activeCount} active`) : tr('Активные сессии', 'Active sessions'))),
+      h('div', { class: 'kpi' },
+        h('div', { class: 'kpi-lbl' }, tr('Трафик (всего)', 'Total Traffic')),
+        h('div', { class: 'kpi-val' }, tx != null ? fmtB(tx + rx) : '—'),
+        h('div', { class: 'kpi-sub' }, tx != null ? `↑ ${fmtB(tx)} · ↓ ${fmtB(rx)}` : tr('По API статистики', 'From stats API'))));
+  };
   const tlsPill = s => {
     const t = s.tls;
     if (!t || !t.mode) return null;
@@ -1089,19 +1389,45 @@ async function viewOverview(m) {
     }
     return h('span', { class: 'pill warn', title: t.expires_at ? (tr('Истекает: ', 'Expires: ') + t.expires_at) : '' }, tr('Самоподписанный TLS', 'Self-signed TLS') + (t.days_left != null ? ` · ${t.days_left} ${tr('дн.', 'd')}` : ''));
   };
-  const paintSvc = s => { S.svc = s; const isDom = s.tls && s.tls.mode === 'domain'; svcBox.replaceChildren(h('h3', {}, tr('Сервис Hysteria', 'Hysteria Service')),
-    h('p', { class: 'sub' }, s.service + (s.version ? ' · ' + s.version : '')),
-    h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
-      h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad') }, s.active || '?'),
-      h('span', { class: 'pill' }, tr('автозапуск: ', 'autostart: ') + (s.enabled || '?')),
-      tlsPill(s),
-      h('span', { class: 'spacer' }),
-      h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, tr('Проверить подключение', 'Test connection')),
-      isDom ? h('button', { class: 'btn', type: 'button', onclick: e => syncDomainTls(e.currentTarget, paintSvc) }, tr('Синхронизировать TLS', 'Sync TLS')) : null,
-      ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: tr('Старт', 'Start'), restart: tr('Рестарт', 'Restart'), stop: tr('Стоп', 'Stop') }[a])),
-      h('button', { class: 'btn', onclick: () => svcAct(s.enabled === 'enabled' ? 'disable' : 'enable', paintSvc) }, s.enabled === 'enabled' ? tr('Откл. автозапуск', 'Disable autostart') : tr('Вкл. автозапуск', 'Enable autostart')),
-      h('button', { class: 'btn', onclick: () => renderBody() }, tr('Обновить', 'Refresh'))),
-    testBox); renderTestResult(testBox); };
+  const paintSvc = s => {
+    S.svc = s; lastSvc = s; paintKpis();
+    const t = s.tls || {};
+    const isDom = t.mode === 'domain';
+    if (isDom) {
+      const d = t.days_left;
+      const ok = (d == null || d >= 14) && (!t.timer || t.timer === 'active');
+      tlsCard.hidden = false;
+      tlsCard.replaceChildren(
+        h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap;margin-bottom:10px' },
+          h('div', {},
+            h('h3', { style: 'margin:0' }, tr('Сертификат домена (Caddy)', 'Domain Certificate (Caddy)')),
+            h('p', { class: 'sub', style: 'margin:2px 0 0' }, tr('Единый доверенный сертификат для веб-панели (TCP 443) и Hysteria 2 (UDP 443).', 'Unified trusted certificate for the web panel (TCP 443) and Hysteria 2 (UDP 443).'))),
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'btn sm', type: 'button', onclick: e => syncDomainTls(e.currentTarget, paintSvc) }, tr('Синхронизировать TLS', 'Sync TLS'))),
+        h('div', { class: 'callout ' + (ok ? 'ok' : 'warn') },
+          tr('Цепочка доверия проверяется таймером ', 'Trust chain is checked by timer '),
+          h('code', {}, 'hy2-domain-tls.timer'),
+          t.timer ? ` (${t.timer})` : '',
+          S.panel.public_host ? ` · ${S.panel.public_host}` : '',
+          t.expires_at ? ` · ${tr('истекает', 'expires')} ${t.expires_at}` : ''));
+    } else {
+      tlsCard.hidden = true;
+    }
+    svcBox.replaceChildren(h('h3', {}, tr('Управление службой', 'Service Control')),
+      h('p', { class: 'sub' }, s.service + (s.version ? ' · ' + s.version : '')),
+      h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
+        h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad') }, s.active || '?'),
+        h('span', { class: 'pill' }, tr('автозапуск: ', 'autostart: ') + (s.enabled || '?')),
+        tlsPill(s),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, tr('Проверить подключение', 'Test connection')),
+        ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: tr('Старт', 'Start'), restart: tr('Рестарт', 'Restart'), stop: tr('Стоп', 'Stop') }[a])),
+        h('button', { class: 'btn', onclick: () => svcAct(s.enabled === 'enabled' ? 'disable' : 'enable', paintSvc) }, s.enabled === 'enabled' ? tr('Откл. автозапуск', 'Disable autostart') : tr('Вкл. автозапуск', 'Enable autostart')),
+        h('button', { class: 'btn', onclick: () => renderBody() }, tr('Обновить', 'Refresh'))),
+      testBox);
+    renderTestResult(testBox);
+  };
+  paintKpis();
   api('/api/service').then(paintSvc).catch(e => svcBox.textContent = e.message);
   const startTimer = () => {
     stopOverviewTimer();
@@ -1113,6 +1439,7 @@ async function viewOverview(m) {
   };
   const loadStats = () => api('/api/stats').then(r => {
     if (!stBox.isConnected) return;
+    lastStats = r; paintKpis();
     const trk = r.traffic || {}, on = r.online || {};
     const autoSw = h('label', { class: 'sw', style: 'padding-top:0' },
       h('input', { type: 'checkbox', checked: !!S.autoRefresh, onchange: e => { S.autoRefresh = e.target.checked; startTimer(); } }),
@@ -1130,24 +1457,26 @@ async function viewOverview(m) {
     if (trk.error) { stBox.replaceChildren(head, h('p', { class: 'sub' }, trk.error)); return; }
     const onOk = !on.error;
     const users = [...new Set([...Object.keys(trk), ...(onOk ? Object.keys(on) : [])])];
-    const tx = Object.keys(trk).reduce((a, k) => a + (trk[k]?.tx || 0), 0), rx = Object.keys(trk).reduce((a, k) => a + (trk[k]?.rx || 0), 0);
     const items = [head];
     if (!onOk) items.push(h('p', { class: 'sub', style: 'color:var(--bad)' }, on.error));
-    items.push(h('div', { class: 'grid3' },
-      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, tr('Онлайн', 'Online')), h('b', {}, onOk ? Object.keys(on).length : '—')),
-      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, tr('↑ Отдано клиентам', '↑ Sent')), h('b', {}, fmtB(tx))),
-      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, tr('↓ Получено', '↓ Received')), h('b', {}, fmtB(rx)))));
     if (users.length) {
-      items.push(h('table', { style: 'margin-top:16px' }, h('thead', {}, h('tr', {}, [tr('Пользователь', 'User'), tr('Онлайн (устройств)', 'Online (devices)'), '↑', '↓', ''].map(x => h('th', {}, x)))),
-        h('tbody', {}, users.map(k => h('tr', {},
-          h('td', {}, k),
-          h('td', {}, onOk ? (on[k] || 0) : '—'),
-          h('td', {}, fmtB(trk[k]?.tx)),
-          h('td', {}, fmtB(trk[k]?.rx)),
-          h('td', { style: 'text-align:right;white-space:nowrap' },
-            onOk && (on[k] || 0) > 0
-              ? h('button', { class: 'btn sm bad', type: 'button', onclick: () => kickUser(k) }, tr('Кик', 'Kick'))
-              : null))))));
+      items.push(h('table', {}, h('thead', {}, h('tr', {}, [tr('Пользователь', 'User'), tr('Онлайн (устройств)', 'Online (devices)'), '↑', '↓', ''].map(x => h('th', {}, x)))),
+        h('tbody', {}, users.map(k => {
+          const note = S.usersMeta[k]?.note;
+          return h('tr', {},
+            h('td', {}, h('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' },
+              h('strong', {}, k),
+              note ? h('span', { class: 'pill info', style: 'font-size:11px;padding:1px 7px' }, note) : null)),
+            h('td', {}, onOk ? ((on[k] || 0) > 0 ? h('span', { class: 'pill ok', style: 'font-size:11.5px;padding:1px 8px' }, String(on[k])) : '0') : '—'),
+            h('td', { style: 'font-variant-numeric:tabular-nums' }, fmtB(trk[k]?.tx)),
+            h('td', { style: 'font-variant-numeric:tabular-nums' }, fmtB(trk[k]?.rx)),
+            h('td', { style: 'text-align:right;white-space:nowrap' },
+              onOk && (on[k] || 0) > 0
+                ? h('button', { class: 'btn sm bad', type: 'button', onclick: () => kickUser(k) }, tr('Кик', 'Kick'))
+                : null));
+        }))));
+    } else {
+      items.push(h('p', { class: 'sub' }, tr('Нет данных о трафике.', 'No traffic data yet.')));
     }
     stBox.replaceChildren(...items);
   }).catch(e => { if (stBox.isConnected) stBox.textContent = e.message; });
@@ -1222,34 +1551,63 @@ function editRawWith(m, raw) {
     h('div', { class: 'actions-end' }, h('button', { class: 'btn pri', onclick: () => saveRaw(false) }, 'Восстановить'))));
 }
 
+function paintLogLines(pre, lines) {
+  pre.replaceChildren();
+  const frag = document.createDocumentFragment();
+  lines.forEach((line, idx) => {
+    if (idx > 0) frag.appendChild(document.createTextNode('\n'));
+    const tsMatch = line.match(/^(\d{4}-\d{2}-\d{2}T[\d:.+-Z]+\s+|\w{3}\s+\d+\s+\d{2}:\d{2}:\d{2}\s+)/);
+    let rest = line;
+    if (tsMatch) {
+      frag.appendChild(h('span', { class: 'log-dim' }, tsMatch[1]));
+      rest = line.slice(tsMatch[1].length);
+    }
+    const tokenRe = /\b(ERROR|ERR|FATAL|CRITICAL|failed|WARN|WARNING|INFO|verified|active|ok)\b/g;
+    let last = 0, match;
+    while ((match = tokenRe.exec(rest)) !== null) {
+      if (match.index > last) frag.appendChild(document.createTextNode(rest.slice(last, match.index)));
+      const w = match[1];
+      const cls = /^(ERROR|ERR|FATAL|CRITICAL|failed)$/.test(w) ? 'log-bad'
+        : /^(WARN|WARNING)$/.test(w) ? 'log-warn'
+        : /^(verified|active|ok)$/.test(w) ? 'log-ok'
+        : 'log-info';
+      frag.appendChild(h('span', { class: cls }, w));
+      last = match.index + w.length;
+    }
+    if (last < rest.length) frag.appendChild(document.createTextNode(rest.slice(last)));
+  });
+  pre.appendChild(frag);
+}
+
 async function viewLogs(m) {
-  const pre = h('pre', {}, tr('Загрузка…', 'Loading…'));
+  const pre = h('pre', { class: 'log-pre' }, h('span', { class: 'log-dim' }, tr('Загрузка…', 'Loading…')));
   let rawLogs = '';
-  const unitSel = h('select', { style: 'flex:0 1 280px;min-width:220px' }, [
+  const unitSel = h('select', { style: 'flex:0 1 220px;min-width:170px' }, [
     ['hysteria', 'Hysteria 2'],
     ['tls', tr('Синхронизация TLS (hy2-domain-tls)', 'TLS Sync (hy2-domain-tls)')],
     ['caddy', 'Caddy (HTTPS)'],
     ['panel', tr('Веб-панель (hy2-panel)', 'Web Panel (hy2-panel)')],
   ].map(([val, lbl]) => h('option', { value: val }, lbl)));
-  const n = h('select', { style: 'flex:0 0 155px' }, [100, 200, 500, 1000].map(x => h('option', { value: x, selected: x === 200 }, tr('последние ', 'last ') + x)));
-  const filt = h('input', { type: 'text', placeholder: tr('Фильтр строк…', 'Filter lines…'), style: 'min-width:160px;flex:1 1 180px' });
+  const n = h('select', { style: 'flex:0 0 138px' }, [100, 200, 500, 1000].map(x => h('option', { value: x, selected: x === 200 }, tr('последние ', 'last ') + x)));
+  const filt = h('input', { type: 'text', placeholder: tr('Фильтр строк…', 'Filter lines…'), style: 'min-width:130px;flex:1 1 140px' });
   const countEl = h('span', { class: 'hint', style: 'margin:0;white-space:nowrap' }, '');
   const applyFilter = () => {
     const q = filt.value.trim().toLowerCase();
-    if (!rawLogs) { pre.textContent = tr('(пусто)', '(empty)'); countEl.textContent = ''; return; }
-    if (!q) { pre.textContent = rawLogs; countEl.textContent = ''; pre.scrollTop = pre.scrollHeight; return; }
+    if (!rawLogs) { pre.replaceChildren(h('span', { class: 'log-dim' }, tr('(пусто)', '(empty)'))); countEl.textContent = ''; return; }
     const lines = rawLogs.split('\n');
+    if (!q) { paintLogLines(pre, lines); countEl.textContent = ''; pre.scrollTop = pre.scrollHeight; return; }
     const hit = lines.filter(l => l.toLowerCase().includes(q));
-    pre.textContent = hit.length ? hit.join('\n') : tr('(совпадений нет)', '(no matches)');
+    if (hit.length) paintLogLines(pre, hit);
+    else pre.replaceChildren(h('span', { class: 'log-dim' }, tr('(совпадений нет)', '(no matches)')));
     countEl.textContent = `${hit.length} ${tr('из', 'of')} ${lines.length}`;
   };
   const load = async () => {
-    pre.textContent = tr('Загрузка…', 'Loading…');
+    pre.replaceChildren(h('span', { class: 'log-dim' }, tr('Загрузка…', 'Loading…')));
     try {
       const r = await api('/api/logs?unit=' + encodeURIComponent(unitSel.value) + '&n=' + encodeURIComponent(n.value));
       rawLogs = r.logs || '';
       applyFilter();
-    } catch (e) { rawLogs = ''; countEl.textContent = ''; pre.textContent = e.message; }
+    } catch (e) { rawLogs = ''; countEl.textContent = ''; pre.replaceChildren(h('span', { class: 'log-bad' }, e.message)); }
   };
   unitSel.onchange = load;
   n.onchange = load;
@@ -1533,11 +1891,20 @@ async function viewSettings(m) {
     ? h('label', { class: 'sw disabled' }, h('input', { type: 'checkbox', checked: false, disabled: true }), tr('Отключено для доверенного сертификата домена (совместимо с v2rayN / v2rayNG)', 'Disabled for trusted domain certificate (v2rayN / v2rayNG compatible)'))
     : h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), tr('Добавлять insecure=1 в ссылку (по умолчанию выключено — для v2rayNG / Xray-core с pinSHA256 должно быть выключено; включите только если клиент вроде hysteria CLI или sing-box требует insecure=1)', 'Include insecure=1 in link (off by default — keep off for v2rayNG / Xray-core with pinSHA256)'));
   const roHint = tr('Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.', 'Read-only in web UI; configured via CLI flags (--config / --service / --binary) or panel.json.');
-  m.append(h('div', { class: 'card' }, h('h3', {}, tr('Язык интерфейса', 'Interface Language')),
-    h('div', { class: 'row', style: 'flex-wrap:wrap' },
-      h('button', { class: 'btn ' + (S.lang === 'ru' ? 'pri' : ''), type: 'button', onclick: () => setLang('ru') }, 'Русский'),
-      h('button', { class: 'btn ' + (S.lang === 'en' ? 'pri' : ''), type: 'button', onclick: () => setLang('en') }, 'English'),
-      h('span', { class: 'spacer' }))));
+  m.append(h('div', { class: 'card' }, h('h3', {}, tr('Язык и тема оформления', 'Language & Theme')),
+    h('div', { class: 'f' },
+      h('label', {}, tr('Язык интерфейса', 'Interface language')),
+      h('div', { class: 'row', style: 'flex-wrap:wrap' },
+        h('button', { class: 'btn ' + (S.lang === 'ru' ? 'pri' : ''), type: 'button', onclick: () => setLang('ru') }, 'Русский'),
+        h('button', { class: 'btn ' + (S.lang === 'en' ? 'pri' : ''), type: 'button', onclick: () => setLang('en') }, 'English'),
+        h('span', { class: 'spacer' }))),
+    h('div', { class: 'f' },
+      h('label', {}, tr('Тема оформления', 'Color theme')),
+      h('div', { class: 'row', style: 'flex-wrap:wrap' },
+        h('button', { class: 'btn ' + (S.theme === 'auto' ? 'pri' : ''), type: 'button', onclick: () => setTheme('auto') }, tr('Авто', 'Auto')),
+        h('button', { class: 'btn ' + (S.theme === 'light' ? 'pri' : ''), type: 'button', onclick: () => setTheme('light') }, tr('Светлая', 'Light')),
+        h('button', { class: 'btn ' + (S.theme === 'dark' ? 'pri' : ''), type: 'button', onclick: () => setTheme('dark') }, tr('Тёмная', 'Dark')),
+        h('span', { class: 'spacer' })))));
   m.append(h('div', { class: 'card' }, h('h3', {}, tr('Панель', 'Panel')), h('p', { class: 'sub' }, tr('Пути и параметры для генерации клиентских ссылок.', 'Paths and parameters used for client links.')),
     inpf('public_host', tr('Адрес сервера', 'Server Host'), 'vpn.example.com', tr('Попадает в hysteria2://…@ХОСТ:порт', 'Used in hysteria2://…@HOST:port')),
     inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', tr('Опционально. Диапазон UDP-портов для клиентов. На сервере настройте редирект: sudo ./tools/port-hopping.sh apply 20000-50000 443', 'Optional UDP port range. On the server configure redirect: sudo ./tools/port-hopping.sh apply 20000-50000 443')),
@@ -1588,6 +1955,7 @@ async function save(restart) {
 async function reload() {
   const [r, mr] = await Promise.all([api('/api/config'), api('/api/users/meta').catch(() => ({ users: {} }))]);
   S.cfg = r.config; S.raw = r.raw; S.panel = r.panel; S.exists = r.exists; S.managedTls = Boolean(r.managed_tls);
+  if (r.managed_cert_paths && r.managed_cert_paths.cert && r.managed_cert_paths.key) S.managedCertPaths = r.managed_cert_paths;
   S.usersMeta = mr.users || {}; S.dirty = false;
   const d = $('#dirty'); if (d) d.hidden = true;
 }
@@ -1606,6 +1974,7 @@ function render() {
           h('div', { style: 'flex:1' },
             h('h2', { class: 'login-title' }, 'Hy2 Panel'),
             h('p', { class: 'login-sub' }, tr('Вход в панель управления Hysteria 2', 'Sign in to Hysteria 2 control panel'))),
+          h('button', { class: 'btn sm', type: 'button', title: tr('Сменить тему', 'Toggle theme'), onclick: toggleThemeQuick }, effectiveTheme() === 'dark' ? '☀' : '☾'),
           h('button', { class: 'btn sm', type: 'button', onclick: () => setLang(S.lang === 'ru' ? 'en' : 'ru') }, S.lang === 'ru' ? 'EN' : 'RU')),
         h('div', { class: 'login-field' },
           h('label', { for: 'login-pw' }, tr('Пароль администратора', 'Admin password')),
@@ -1622,16 +1991,21 @@ function render() {
         S.version ? h('span', { class: 'ver' }, 'v' + S.version) : null)));
   TABS.forEach((t) => {
     if (t.id === 'yaml') nav.append(h('div', { class: 'sep' }));
-    nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { stopOverviewTimer(); S.tab = t.id; render(); } }, tabTitle(t)));
+    nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { stopOverviewTimer(); S.tab = t.id; render(); } }, svgIcon(t.id), h('span', {}, tabTitle(t))));
   });
+  const tlsTrusted = certSourceMode(S.cfg) !== 'custom';
   nav.append(h('div', { class: 'nav-foot' },
     h('div', { class: 'sep' }),
-    h('div', { class: 'row', style: 'padding:0 4px;gap:6px' },
+    S.panel.public_host ? h('div', { class: 'nav-status' },
+      h('span', { class: 'nav-status-host', title: S.panel.public_host }, S.panel.public_host),
+      h('span', { class: 'pill ' + (tlsTrusted ? 'ok' : 'warn'), style: 'font-size:10.5px;padding:1px 6px' }, 'TLS')) : null,
+    h('div', { class: 'row', style: 'padding:0 4px;gap:5px' },
       h('a', { class: 'nav-logout', style: 'flex:1', onclick: async () => {
         if (S.dirty && !confirm(tr('Есть несохранённые изменения. Выйти?', 'You have unsaved changes. Sign out?'))) return;
         stopOverviewTimer();
         await api('/api/logout', 'POST'); S.authed = false; S.dirty = false; render();
       } }, tr('Выйти', 'Sign out')),
+      h('button', { class: 'btn sm', type: 'button', title: tr('Сменить тему', 'Toggle theme'), onclick: toggleThemeQuick }, effectiveTheme() === 'dark' ? '☀' : '☾'),
       h('button', { class: 'btn sm', type: 'button', title: 'Language', onclick: () => setLang(S.lang === 'ru' ? 'en' : 'ru') }, S.lang === 'ru' ? 'EN' : 'RU'))));
   const title = tabTitle(TABS.find(t => t.id === S.tab));
   const showSave = CFG_TABS.has(S.tab);

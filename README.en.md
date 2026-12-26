@@ -42,17 +42,17 @@ During setup, the installer asks for your domain, installs Hysteria 2 and Caddy,
 
 ## Default Hysteria 2 Settings
 
-Fresh installations (and the panel's template) use safe defaults with zero external dependencies:
+Fresh installations (and the panel's template) use the original minimal config (as in v0.3.0) with no extra restrictions:
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
 | `listen` | `:443` (UDP) | Standard HTTP/3 / QUIC port |
-| `tls.sniGuard` | `dns-san` | Validates client SNI against certificate `subjectAltName=DNS:<SNI>` |
+| `tls` | `server.crt` / `server.key` (no `sniGuard`) | Self-signed EC cert with `subjectAltName=DNS:<SNI>` |
 | `auth.type` | `userpass` (`user1`) | Per-user credentials with a random password |
-| `sniff` | `enable: true`, `timeout: 2s` | Extracts TLS/HTTP/QUIC domains for ACL rules |
-| `acl.inline` | `reject(127.0.0.0/8)`, `reject(::1/128)`, `reject(169.254.0.0/16)`, `reject(fe80::/10)` | Blocks VPN clients from reaching the panel (`127.0.0.1:8787`), stats API (`127.0.0.1:9999`), and cloud metadata (`169.254.169.254`) |
 | `masquerade` | `proxy` (`https://www.<SNI>`, `rewriteHost: true`) | Masks HTTP/3 requests on UDP 443 as a regular website |
 | `trafficStats` | `127.0.0.1:9999` + random `secret` | Loopback-only traffic & online stats API |
+
+You can restore these defaults at any time using the **Reset to defaults** (*«Сбросить к изначальным»*) button in *Main* or *YAML* (`POST /api/config/reset`): existing users and `trafficStats` are preserved, the current `config.yaml` is backed up, and the service restarts (with automatic rollback on failure).
 
 Self-signed client links include both `insecure=1` and colon-free hex `pinSHA256`, which is required by Hysteria 2 clients (`hysteria`, `v2rayN`/`v2rayNG`, `Hiddify`, `sing-box`, etc.).
 
@@ -143,7 +143,6 @@ sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
 - PBKDF2-SHA256 (200,000 iterations), signed `HttpOnly; SameSite=Strict; Secure; Path=/<key>/` cookie with server-side revocation on logout.
 - Rate limiting using the rightmost `X-Forwarded-For` IP from a trusted loopback proxy, `Content-Type` CSRF check, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and CSP.
 - Atomic file writes without TOCTOU windows; loopback-only stats API without redirects or proxies; read-only `config_path`, `service`, and `binary` in the web UI.
-- Default ACL blocks VPN clients from accessing loopback and link-local addresses on the host.
 
 ---
 

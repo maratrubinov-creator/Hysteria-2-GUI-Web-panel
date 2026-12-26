@@ -395,10 +395,10 @@ class Api(unittest.TestCase):
 
         # DEFAULT_HY_CONFIG проходит validate (при заполненном пользователе)
         cfg = json.loads(json.dumps(hy_server.DEFAULT_HY_CONFIG))
-        self.assertEqual(cfg["tls"]["sniGuard"], "dns-san")
-        self.assertTrue(cfg["sniff"]["enable"])
-        self.assertIn("reject(127.0.0.0/8)", cfg["acl"]["inline"])
-        self.assertIn("reject(169.254.0.0/16)", cfg["acl"]["inline"])
+        self.assertEqual(cfg["listen"], ":443")
+        self.assertNotIn("sniGuard", cfg["tls"])
+        self.assertNotIn("sniff", cfg)
+        self.assertNotIn("acl", cfg)
         cfg["auth"]["userpass"]["user1"] = "secret-pass"
         ok, msg = hy_server.validate(hy_server.dump_yaml(cfg))
         self.assertTrue(ok, msg)
@@ -442,6 +442,65 @@ class Api(unittest.TestCase):
         # /api/update требует авторизации и JSON Content-Type
         self.assertEqual(self.call("/api/update", auth=False)[0], 401)
         self.assertEqual(self.call("/api/update", "POST", {}, auth=False, ctype="text/plain")[0], 415)
+
+    def test_10_reset_config_to_defaults(self):
+        self.assertEqual(self.call("/api/config/reset", "POST", {}, auth=False)[0], 401)
+        self.assertEqual(self.call("/api/config/reset", "POST", {}, auth=False, ctype="text/plain")[0], 415)
+
+        ck = self.cookie or self.login()
+        st, _, _ = self.call("/api/panel", "POST", {"sni": "bing.com"}, cookie=ck)
+        self.assertEqual(st, 200)
+
+        cert_path = str(self.cfg.parent / "server.crt")
+        key_path = str(self.cfg.parent / "server.key")
+        custom_cfg = {
+            "listen": ":8443",
+            "tls": {"cert": cert_path, "key": key_path, "sniGuard": "strict"},
+            "obfs": {"type": "salamander", "salamander": {"password": "obfs-pass"}},
+            "quic": {"maxIdleTimeout": "20s"},
+            "sniff": {"enable": True, "timeout": "2s"},
+            "acl": {"inline": ["reject(127.0.0.0/8)"]},
+            "outbounds": [{"name": "direct", "type": "direct"}],
+            "auth": {"type": "userpass", "userpass": {"alice": "p1", "bob": "p2"}},
+            "trafficStats": {"listen": "127.0.0.1:9876", "secret": "ts-sec"},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": custom_cfg}, cookie=ck)[0], 200)
+
+        st, d, _ = self.call("/api/config/reset", "POST", {"restart": False}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertTrue(d["ok"])
+        c = d["config"]
+        self.assertEqual(c["listen"], ":443")
+        self.assertNotIn("sniGuard", c["tls"])
+        self.assertEqual(c["tls"]["cert"], cert_path)
+        self.assertEqual(c["tls"]["key"], key_path)
+        for key in ("acme", "obfs", "quic", "sniff", "acl", "outbounds"):
+            self.assertNotIn(key, c)
+        self.assertEqual(c["auth"], {"type": "userpass", "userpass": {"alice": "p1", "bob": "p2"}})
+        self.assertEqual(c["trafficStats"], {"listen": "127.0.0.1:9876", "secret": "ts-sec"})
+        self.assertEqual(c["masquerade"]["proxy"]["url"], "https://www.bing.com")
+
+        backups = self.call("/api/backups", cookie=ck)[1]["backups"]
+        self.assertTrue(backups)
+        braw = self.call("/api/backup?name=" + backups[0], cookie=ck)[1]["raw"]
+        self.assertIn("sniGuard", braw)
+
+        # Сброс из режима acme + auth.type=password создаёт user1 и trafficStats
+        pw_cfg = {
+            "listen": ":9443",
+            "acme": {"domains": ["vpn.example.com"]},
+            "auth": {"type": "password", "password": "shared-pass"},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": pw_cfg}, cookie=ck)[0], 200)
+        st, d, _ = self.call("/api/config/reset", "POST", {"restart": False}, cookie=ck)
+        self.assertEqual(st, 200)
+        c = d["config"]
+        self.assertNotIn("acme", c)
+        self.assertIn("tls", c)
+        self.assertEqual(c["auth"]["type"], "userpass")
+        self.assertIn("user1", c["auth"]["userpass"])
+        self.assertEqual(c["trafficStats"]["listen"], "127.0.0.1:9999")
+        self.assertTrue(c["trafficStats"].get("secret"))
 
 
 if __name__ == "__main__":

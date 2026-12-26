@@ -462,7 +462,7 @@ const SECTIONS = [
     { p: '_tlsmode', l: 'Источник сертификата', t: 'tlsmode' },
     { p: 'tls.cert', l: 'Файл сертификата', t: 'text', ph: '/etc/hysteria/server.crt', show: c => !c.acme },
     { p: 'tls.key', l: 'Файл ключа', t: 'text', ph: '/etc/hysteria/server.key', show: c => !c.acme },
-    { p: 'tls.sniGuard', l: 'SNI Guard', t: 'select', opts: ['', 'strict', 'disable', 'dns-san'], hint: 'Проверка SNI клиента. Рекомендуется dns-san.', show: c => !c.acme },
+    { p: 'tls.sniGuard', l: 'SNI Guard', t: 'select', opts: ['', 'strict', 'disable', 'dns-san'], hint: 'Проверка SNI клиента (пусто — поведение Hysteria 2 по умолчанию).', show: c => !c.acme },
     { p: 'acme.domains', l: 'Домены', t: 'list', hint: 'По одному в строке.', show: c => !!c.acme },
     { p: 'acme.email', l: 'Email', t: 'text', show: c => !!c.acme },
     { p: 'acme.ca', l: 'Центр сертификации', t: 'select', opts: ['', 'letsencrypt', 'zerossl'], show: c => !!c.acme },
@@ -520,7 +520,7 @@ const SECTIONS = [
     { p: 'sniff.tcpPorts', l: 'TCP-порты', t: 'text', ph: '80,443,8000-9000', hint: 'Пусто — по умолчанию 80,443,8000-9000. «all» — все.', show: c => !!getP(c, 'sniff.enable') },
     { p: 'sniff.udpPorts', l: 'UDP-порты', t: 'text', ph: '443,80,53', show: c => !!getP(c, 'sniff.enable') },
   ]},
-  { id: 'acl', title: 'ACL', desc: 'Правила маршрутизации: действие(адрес[, протокол/порт]). Первое совпавшее правило срабатывает. По умолчанию заблокирован доступ к loopback и link-local (включая metadata облака).', fields: [
+  { id: 'acl', title: 'ACL', desc: 'Правила маршрутизации: действие(адрес[, протокол/порт]). Первое совпавшее правило срабатывает.', fields: [
     { p: 'acl.file', l: 'Файл ACL', t: 'text', ph: '/etc/hysteria/acl.txt', hint: 'Либо файл, либо inline-правила.' },
     { p: 'acl.inline', l: 'Inline-правила', t: 'list', ph: 'reject(127.0.0.0/8)\nreject(::1/128)\nreject(169.254.0.0/16)\nreject(fe80::/10)\ndirect(all)', hint: 'По одному правилу в строке. Действия — имена из outbounds (direct, reject, …).', rows: 8 },
     { p: 'acl.geoip', l: 'Файл GeoIP', t: 'text', ph: '/etc/hysteria/geoip.dat' },
@@ -573,7 +573,7 @@ function field(f) {
     case 'area': inp = h('textarea', { rows: 5, oninput: e => set(e.target.value) }, val ?? ''); break;
     case 'tlsmode': inp = h('select', { onchange: e => {
         if (e.target.value === 'acme') { delete cfg.tls; cfg.acme = cfg.acme || { domains: [] }; }
-        else { delete cfg.acme; cfg.tls = cfg.tls || { cert: '/etc/hysteria/server.crt', key: '/etc/hysteria/server.key', sniGuard: 'dns-san' }; }
+        else { delete cfg.acme; cfg.tls = cfg.tls || { cert: '/etc/hysteria/server.crt', key: '/etc/hysteria/server.key' }; }
         markDirty(); renderBody(); } },
       h('option', { value: 'tls', selected: !cfg.acme }, 'Свой сертификат (tls)'),
       h('option', { value: 'acme', selected: !!cfg.acme }, 'Автовыпуск (ACME / Let’s Encrypt)'));
@@ -589,9 +589,12 @@ function renderSection(sec) {
   if (sec.custom === 'outbounds') return renderOutbounds();
   const fs = sec.fields.filter(f => !f.show || f.show(S.cfg));
   const extra = [];
-  if (sec.id === 'main' && !S.cfg.acme) extra.push(h('div', { class: 'f' }, h('label', {}, 'Самоподписанный сертификат'),
-    h('div', { class: 'row' }, h('input', { type: 'text', id: 'cn', placeholder: 'CN / SAN, напр. bing.com', value: S.panel.sni || '' }),
-      h('button', { class: 'btn', onclick: genCert }, 'Сгенерировать'))));
+  if (sec.id === 'main') {
+    if (!S.cfg.acme) extra.push(h('div', { class: 'f' }, h('label', {}, 'Самоподписанный сертификат'),
+      h('div', { class: 'row' }, h('input', { type: 'text', id: 'cn', placeholder: 'CN / SAN, напр. bing.com', value: S.panel.sni || '' }),
+        h('button', { class: 'btn', onclick: genCert }, 'Сгенерировать'))));
+    extra.push(h('div', { class: 'actions-end' }, h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, 'Сбросить к изначальным')));
+  }
   return h('div', { class: 'card' }, h('h3', {}, sec.title), h('p', { class: 'sub' }, sec.desc || ''), fs.map(field), extra);
 }
 
@@ -605,6 +608,20 @@ async function genCert() {
     S.panel.sni = cn; S.panel.pin_sha256 = r.pin_sha256; S.panel.insecure = true;
     markDirty(); renderBody(); toast('Сертификат создан. Отпечаток SHA-256 сохранён для ссылок.');
   } catch (e) { toast(e.message, 'err'); }
+}
+
+async function resetHyConfig() {
+  if (S.busy) return;
+  if (!confirm('Вернуть изначальные настройки подключения Hysteria 2 (:443, TLS без sniGuard, masquerade proxy, без obfs/QUIC/ACL/Sniff/Outbounds) и перезапустить службу? Пользователи и статистика сохранятся, текущий конфиг уйдёт в резервную копию.')) return;
+  S.busy = true;
+  try {
+    const r = await api('/api/config/reset', 'POST', { restart: true });
+    await reload();
+    renderBody();
+    const a = r.restart;
+    toast(a ? ('Изначальные настройки возвращены, сервис: ' + a.active) : 'Изначальные настройки возвращены');
+  } catch (e) { toast(e.message, 'err'); }
+  S.busy = false;
 }
 
 /* ───────── Пользователи ───────── */
@@ -759,7 +776,8 @@ async function viewYaml(m) {
   const box = h('pre', {}, 'Загрузка…'); m.append(h('div', { class: 'card' }, h('h3', {}, 'Итоговый config.yaml'), h('p', { class: 'sub' }, 'Предпросмотр того, что будет записано. Можно править вручную — тогда сохранение пойдёт из текстового поля.'), box,
     h('div', { class: 'actions-end' },
       h('button', { class: 'btn', onclick: () => editRaw(m) }, 'Править вручную'),
-      h('button', { class: 'btn', onclick: () => showBackups(m) }, 'Резервные копии'))));
+      h('button', { class: 'btn', onclick: () => showBackups(m) }, 'Резервные копии'),
+      h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, 'Сбросить к изначальным'))));
   try { box.textContent = (await api('/api/preview', 'POST', { config: S.cfg })).raw; } catch (e) { box.textContent = e.message; }
 }
 function editRaw(m) {
@@ -923,7 +941,7 @@ async function save(restart) {
   } catch (e) { toast(e.message, 'err'); }
   S.busy = false;
 }
-async function reload() { const r = await api('/api/config'); S.cfg = r.config; S.raw = r.raw; S.panel = r.panel; S.exists = r.exists; S.dirty = false; }
+async function reload() { const r = await api('/api/config'); S.cfg = r.config; S.raw = r.raw; S.panel = r.panel; S.exists = r.exists; S.dirty = false; const d = $('#dirty'); if (d) d.hidden = true; }
 
 /* ───────── каркас ───────── */
 function render() {

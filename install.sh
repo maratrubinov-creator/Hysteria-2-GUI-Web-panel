@@ -608,7 +608,7 @@ HTML
     elif (( domain_tls )) || [[ -f "$UNIT_DIR/$timer" ]]; then
       echo "    tls {"
       echo "        issuer acme {"
-      echo "            ca https://acme-v02.api.letsencrypt.org/directory"
+      echo "            dir https://acme-v02.api.letsencrypt.org/directory"
       echo "        }"
       echo "    }"
     fi

@@ -281,6 +281,47 @@ class Api(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertIn("локальный адрес", d["traffic"]["error"])
 
+        # Валидация trafficStats.secret: запрещаем не-ASCII (кириллицу), пробелы и переводы строк
+        for bad_sec in ("секрет", "bad secret", "line1\nline2"):
+            bad_cfg = {
+                "config": {
+                    "listen": ":443",
+                    "tls": {"cert": "/c", "key": "/k"},
+                    "auth": {"type": "password", "password": "pw"},
+                    "trafficStats": {"listen": "127.0.0.1:9999", "secret": bad_sec},
+                }
+            }
+            st, d, _ = self.call("/api/config", "PUT", bad_cfg)
+            self.assertEqual(st, 422, bad_sec)
+            self.assertIn("ASCII", d["error"])
+
+        # Обычный ASCII-секрет принимается
+        good_cfg = {
+            "config": {
+                "listen": ":443",
+                "tls": {"cert": "/c", "key": "/k"},
+                "auth": {"type": "password", "password": "pw"},
+                "trafficStats": {"listen": "127.0.0.1:9999", "secret": "s3cr3t-ABC_123"},
+            }
+        }
+        self.assertEqual(self.call("/api/config", "PUT", good_cfg)[0], 200)
+
+        # Старый конфиг на диске с кириллицей в trafficStats.secret -> понятная ошибка, а не latin-1 codec
+        self.cfg.write_text(
+            "listen: ':443'\ntls:\n  cert: /c\n  key: /k\nauth:\n  type: password\n  password: pw\n"
+            "trafficStats:\n  listen: 127.0.0.1:9999\n  secret: секрет\n",
+            encoding="utf-8",
+        )
+        st, d, _ = self.call("/api/stats")
+        self.assertEqual(st, 200)
+        self.assertIn("не-ASCII", d["traffic"]["error"])
+        self.assertNotIn("latin-1", d["traffic"]["error"])
+        with tempfile.TemporaryDirectory() as td_kick:
+            p_kick = hy_server.Panel(Path(td_kick))
+            p_kick.data["config_path"] = str(self.cfg)
+            kick_res = hy_server.stats_kick(p_kick, "alice")
+            self.assertIn("не-ASCII", kick_res["error"])
+
     def test_06_selfsigned_validation(self):
         self.login()
         self.assertEqual(self.call("/api/selfsigned", "POST", {"cn": "bad/CN=evil"})[0], 422)

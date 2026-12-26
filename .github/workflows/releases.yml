@@ -14,11 +14,10 @@ jobs:
     if: github.repository == 'maratrubinov-creator/Hysteria-2-GUI-Web-panel' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Выпуски по CHANGELOG
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git clone -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" repo
-          cd repo
-          python3 tools/releases.py
+        run: python3 tools/releases.py

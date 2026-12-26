@@ -1,14 +1,27 @@
-"""Smoke-тест API панели: запускает сервер во временной папке и проверяет основное.
+"""Smoke- и security-тесты API панели: запускает сервер во временной папке и проверяет основное.
 Запуск: python3 -m unittest discover -s tests -v   (нужен PyYAML)
 """
-import json, os, socket, subprocess, sys, tempfile, time, unittest, urllib.request, urllib.error
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import server as hy_server  # noqa: E402
 
 
 def free_port():
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 class Api(unittest.TestCase):
@@ -17,70 +30,271 @@ class Api(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.port = free_port()
         cls.base = f"http://127.0.0.1:{cls.port}"
-        cfg = Path(cls.tmp.name) / "hy.yaml"
+        cls.data_dir = Path(cls.tmp.name) / "data"
+        cls.cfg = Path(cls.tmp.name) / "hy.yaml"
+        cls.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         cls.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "server.py"), "--listen", f"127.0.0.1:{cls.port}",
-             "--data", cls.tmp.name + "/data", "--config", str(cfg)],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            [
+                sys.executable, str(ROOT / "server.py"),
+                "--listen", f"127.0.0.1:{cls.port}",
+                "--data", str(cls.data_dir),
+                "--config", str(cls.cfg),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
         cls.password = None
+        cls._log = []
+        started = False
         for line in cls.proc.stdout:
+            cls._log.append(line)
             if "Пароль администратора" in line:
                 cls.password = line.split(":", 1)[1].strip()
             if line.startswith("Hy2 Panel:"):
+                started = True
                 break
+        if not started or not cls.password or cls.proc.poll() is not None:
+            cls.proc.kill()
+            cls.tmp.cleanup()
+            raise RuntimeError("Server failed to start:\n" + "".join(cls._log))
+
+        def _drain():
+            for _ in cls.proc.stdout:
+                pass
+
+        cls._drain_thread = threading.Thread(target=_drain, daemon=True)
+        cls._drain_thread.start()
         cls.cookie = None
-        cls.cfg = cfg
 
     @classmethod
     def tearDownClass(cls):
-        cls.proc.terminate(); cls.proc.wait(5); cls.tmp.cleanup()
+        cls.proc.terminate()
+        try:
+            cls.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            cls.proc.kill()
+            cls.proc.wait(5)
+        if cls.proc.stdout:
+            cls.proc.stdout.close()
+        cls.tmp.cleanup()
 
-    def call(self, path, method="GET", body=None, auth=True, ctype="application/json"):
+    def call(self, path, method="GET", body=None, auth=True, cookie=None, ctype="application/json", headers=None):
         req = urllib.request.Request(self.base + path, method=method)
         if body is not None or method != "GET":
             req.data = json.dumps(body or {}).encode()
             req.add_header("Content-Type", ctype)
-        if auth and self.cookie:
-            req.add_header("Cookie", self.cookie)
+        tok = cookie if cookie is not None else (self.cookie if auth else None)
+        if tok:
+            req.add_header("Cookie", tok)
+        for k, v in (headers or {}).items():
+            req.add_header(k, v)
         try:
-            r = urllib.request.urlopen(req)
+            r = self.opener.open(req, timeout=10)
         except urllib.error.HTTPError as e:
             r = e
-        data = json.loads(r.read() or b"{}")
-        return r.status, data, r.headers
+        raw = r.read() or b"{}"
+        return r.status, json.loads(raw), r.headers
 
-    def login(self):
-        st, _, h = self.call("/api/login", "POST", {"password": self.password}, auth=False)
+    def raw_request(self, method, path, headers, body=b""):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+            lines = [f"{method} {path} HTTP/1.1", f"Host: 127.0.0.1:{self.port}", "Connection: close"]
+            lines.extend(f"{k}: {v}" for k, v in headers.items())
+            payload = ("\r\n".join(lines) + "\r\n\r\n").encode() + body
+            s.sendall(payload)
+            resp = b""
+            while True:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                resp += chunk
+        status_line = resp.split(b"\r\n", 1)[0].decode("ascii", "replace")
+        return int(status_line.split(" ")[1])
+
+    def login(self, password=None):
+        st, _, h = self.call("/api/login", "POST", {"password": password or self.password}, auth=False)
         self.assertEqual(st, 200)
-        type(self).cookie = h["Set-Cookie"].split(";")[0]
+        ck = h["Set-Cookie"].split(";")[0]
+        type(self).cookie = ck
+        return ck
 
-    def test_flow(self):
+    def test_01_auth_csrf_and_body_limits(self):
         self.assertEqual(self.call("/api/config", auth=False)[0], 401)
         self.assertEqual(self.call("/api/login", "POST", {"password": "bad"}, auth=False)[0], 403)
-        self.login()
-        st, d, _ = self.call("/api/session")
-        self.assertTrue(d["authed"]); self.assertTrue(d["version"])
-        # CSRF: не JSON — отказ
-        self.assertEqual(self.call("/api/config", "PUT", {}, ctype="text/plain")[0], 415)
-        # невалидный конфиг
-        bad = {"config": {"listen": ":443", "tls": {"cert": "a", "key": "b"}, "auth": {"type": "userpass", "userpass": {}}}}
-        self.assertEqual(self.call("/api/config", "PUT", bad)[0], 422)
-        # валидный конфиг + ссылка пользователя
-        good = {"config": {"listen": ":443", "tls": {"cert": "/c", "key": "/k"},
-                           "obfs": {"type": "salamander", "salamander": {"password": "p w"}},
-                           "auth": {"type": "userpass", "userpass": {"alice": "s3cr:et"}}}}
-        st, d, _ = self.call("/api/config", "PUT", good)
+        ck = self.login()
+        st, d, hdrs = self.call("/api/session", cookie=ck)
         self.assertEqual(st, 200)
-        self.assertIn("alice: s3cr:et", self.cfg.read_text())
-        self.call("/api/panel", "POST", {"public_host": "vpn.example.com", "sni": "bing.com"})
+        self.assertTrue(d["authed"])
+        self.assertEqual(d["version"], hy_server.VERSION)
+        self.assertEqual(hdrs.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(hdrs.get("Referrer-Policy"), "no-referrer")
+
+        # CSRF: не JSON — отказ
+        self.assertEqual(self.call("/api/config", "PUT", {}, cookie=ck, ctype="text/plain")[0], 415)
+        # Отрицательный Content-Length -> 400
+        self.assertEqual(
+            self.raw_request("POST", "/api/preview", {"Content-Type": "application/json", "Content-Length": "-1"}),
+            400,
+        )
+        # Слишком большое тело -> 413
+        self.assertEqual(
+            self.raw_request(
+                "POST", "/api/preview",
+                {"Content-Type": "application/json", "Content-Length": str(hy_server.MAX_BODY + 1)},
+            ),
+            413,
+        )
+
+        # Logout отзывает токен на сервере
+        self.assertEqual(self.call("/api/logout", "POST", {}, cookie=ck)[0], 200)
+        self.assertEqual(self.call("/api/config", cookie=ck)[0], 401)
+
+    def test_02_config_validation_and_clean(self):
+        self.assertEqual(hy_server.clean({"a": 0, "b": False, "c": "", "d": None, "e": {}, "f": []}), {"a": 0, "b": False})
+        self.login()
+        invalid_configs = [
+            "auth: ['type']\n",
+            "listen: ''\ntls: {cert: /c, key: /k}\nauth: {type: password, password: x}\n",
+            "tls: {cert: /c, key: /k}\nauth: {type: userpass, userpass: {}}\n",
+            "tls: {cert: /c, key: /k}\nauth: {type: http}\n",
+            "tls: {cert: /c, key: /k}\nauth: {type: command}\n",
+            "tls: {cert: /c, key: /k}\nacme: {domains: [a.com]}\nauth: {type: password, password: x}\n",
+            "tls: {cert: /c, key: /k}\nignoreClientBandwidth: true\nbandwidth: {up: 10 mbps}\nauth: {type: password, password: x}\n",
+            "tls: {cert: /c, key: /k}\nobfs: {salamander: {password: x}}\nauth: {type: password, password: x}\n",
+            "tls: {cert: /c, key: /k}\noutbounds: [{name: bad, type: wireguard}]\nauth: {type: password, password: x}\n",
+        ]
+        for raw in invalid_configs:
+            st, _, _ = self.call("/api/config", "PUT", {"raw": raw})
+            self.assertEqual(st, 422, f"Expected 422 for:\n{raw}")
+
+    def test_03_panel_readonly_fields_and_uri(self):
+        self.login()
+        good = {
+            "config": {
+                "listen": ":443",
+                "tls": {"cert": str(self.cfg.parent / "server.crt"), "key": str(self.cfg.parent / "server.key")},
+                "obfs": {"type": "salamander", "salamander": {"password": "p w"}},
+                "auth": {"type": "userpass", "userpass": {"alice": "s3cr:et"}},
+            }
+        }
+        st, _, _ = self.call("/api/config", "PUT", good)
+        self.assertEqual(st, 200)
+        self.assertIn("alice: s3cr:et", self.cfg.read_text("utf-8"))
+
+        # config_path, service, binary не должны меняться через /api/panel
+        st, d, _ = self.call(
+            "/api/panel", "POST",
+            {
+                "public_host": "2001:db8::1",
+                "sni": "bing.com",
+                "pin_sha256": "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
+                "insecure": True,
+                "config_path": "/etc/passwd",
+                "service": "sshd.service",
+                "binary": "/bin/sh",
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(d["panel"]["config_path"], str(self.cfg))
+        self.assertEqual(d["panel"]["service"], "hysteria-server.service")
+        self.assertEqual(d["panel"]["binary"], "hysteria")
+
+        # IPv6 в скобках + pinSHA256 без insecure=1
         uri = self.call("/api/uri?user=alice")[1]["uri"]
-        self.assertTrue(uri.startswith("hysteria2://alice:s3cr%3Aet@vpn.example.com:443/"))
+        self.assertTrue(uri.startswith("hysteria2://alice:s3cr%3Aet@[2001:db8::1]:443/"))
         self.assertIn("obfs-password=p%20w", uri)
-        # резервная копия создаётся при повторном сохранении
-        self.call("/api/config", "PUT", good)
-        self.assertTrue(self.call("/api/backups")[1]["backups"])
-        # смена пароля
-        self.assertEqual(self.call("/api/password", "POST", {"old": self.password, "new": "short"})[0], 422)
+        self.assertIn("pinSHA256=", uri)
+        self.assertNotIn("insecure=1", uri)
+
+        # Невалидный public_host / sni / pin -> 422
+        self.assertEqual(self.call("/api/panel", "POST", {"public_host": "bad/host"})[0], 422)
+        self.assertEqual(self.call("/api/panel", "POST", {"sni": "a/CN=b"})[0], 422)
+        self.assertEqual(self.call("/api/panel", "POST", {"pin_sha256": "not-a-pin"})[0], 422)
+
+        # Режим password + ACME (без pinSHA256 и insecure)
+        self.call("/api/panel", "POST", {"public_host": "vpn.example.com"})
+        acme_cfg = {
+            "config": {
+                "listen": ":8443",
+                "acme": {"domains": ["vpn.example.com"]},
+                "auth": {"type": "password", "password": "pw:1"},
+            }
+        }
+        self.assertEqual(self.call("/api/config", "PUT", acme_cfg)[0], 200)
+        uri_pw = self.call("/api/uri?user=")[1]["uri"]
+        self.assertTrue(uri_pw.startswith("hysteria2://pw%3A1@vpn.example.com:8443/"))
+        self.assertNotIn("pinSHA256=", uri_pw)
+        self.assertNotIn("insecure=1", uri_pw)
+
+    def test_04_backups_and_query_validation(self):
+        self.login()
+        good = {
+            "config": {
+                "listen": ":443",
+                "tls": {"cert": str(self.cfg.parent / "server.crt"), "key": str(self.cfg.parent / "server.key")},
+                "auth": {"type": "userpass", "userpass": {"alice": "s1"}},
+            }
+        }
+        self.assertEqual(self.call("/api/config", "PUT", good)[0], 200)
+        self.assertEqual(self.call("/api/config", "PUT", good)[0], 200)
+        bdir = self.data_dir / "backups"
+        # Создаём старые копии, проверяем ротацию до 30 и уникальность имён за 1 секунду
+        for _ in range(32):
+            self.assertEqual(self.call("/api/config", "PUT", good)[0], 200)
+        backups = self.call("/api/backups")[1]["backups"]
+        self.assertEqual(len(backups), 30)
+        self.assertTrue(bdir.exists())
+        st, d, _ = self.call("/api/backup?name=" + backups[0])
+        self.assertEqual(st, 200)
+        self.assertIn("alice", d["raw"])
+
+        self.assertEqual(self.call("/api/backup?name=")[0], 400)
+        self.assertEqual(self.call("/api/backup?name=..")[0], 400)
+        self.assertEqual(self.call("/api/backup?name=../panel.json")[0], 400)
+        self.assertEqual(self.call("/api/backup?name=config-20990101-000000.yaml")[0], 404)
+        self.assertEqual(self.call("/api/logs?n=abc")[0], 400)
+
+    def test_05_stats_ssrf_blocked(self):
+        self.login()
+        cfg = {
+            "config": {
+                "listen": ":443",
+                "tls": {"cert": "/c", "key": "/k"},
+                "auth": {"type": "password", "password": "pw"},
+                "trafficStats": {"listen": "169.254.169.254:80", "secret": "s"},
+            }
+        }
+        self.assertEqual(self.call("/api/config", "PUT", cfg)[0], 200)
+        st, d, _ = self.call("/api/stats")
+        self.assertEqual(st, 200)
+        self.assertIn("локальный адрес", d["traffic"]["error"])
+
+    def test_06_selfsigned_validation(self):
+        self.login()
+        self.assertEqual(self.call("/api/selfsigned", "POST", {"cn": "bad/CN=evil"})[0], 422)
+        self.assertEqual(self.call("/api/selfsigned", "POST", {"cn": "bing.com", "cert": "/etc/evil.crt"})[0], 422)
+        self.assertEqual(self.call("/api/selfsigned", "POST", {"cn": "bing.com", "key": "/etc/evil.key"})[0], 422)
+
+    def test_07_password_change_and_rate_limit(self):
+        ck = self.login()
+        self.assertEqual(self.call("/api/password", "POST", {"old": self.password, "new": "short"}, cookie=ck)[0], 422)
+        new_pw = "new-secure-password-123"
+        self.assertEqual(self.call("/api/password", "POST", {"old": self.password, "new": new_pw}, cookie=ck)[0], 200)
+        # Старая cookie больше не действует
+        self.assertEqual(self.call("/api/config", cookie=ck)[0], 401)
+        # Новый пароль работает
+        new_ck = self.login(new_pw)
+        self.assertEqual(self.call("/api/session", cookie=new_ck)[0], 200)
+        type(self).password = new_pw
+
+        # 5 неверных попыток -> 429
+        for _ in range(5):
+            st, _, _ = self.call("/api/login", "POST", {"password": "wrong"}, auth=False)
+            self.assertEqual(st, 403)
+        st, _, _ = self.call("/api/login", "POST", {"password": new_pw}, auth=False)
+        self.assertEqual(st, 429)
 
 
 if __name__ == "__main__":

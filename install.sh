@@ -2,6 +2,13 @@
 # sudo ./install.sh [IPv4:port] [--reset-password]
 set -euo pipefail
 die() { echo "Ошибка: $*" >&2; exit 1; }
+usage() {
+  cat <<'EOF'
+Использование: sudo ./install.sh [IPv4:port] [--reset-password]
+Переменные окружения: HY2_PORT (443), HY2_STATS_PORT (9999), HY2_SNI (bing.com),
+  HY2_HOST, HY2_SKIP_SERVER (0|1), HY2_INSTALLER_SHA256.
+EOF
+}
 [[ $EUID == 0 ]] || die "Запустите sudo ./install.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONF_DIR="${HY2_CONF_DIR:-/etc/hysteria}"
@@ -11,12 +18,17 @@ UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
 UNIT="$UNIT_DIR/hy2-panel.service"
 CFG="$CONF_DIR/config.yaml"
 PORT="${HY2_PORT:-443}"
+STATS_PORT="${HY2_STATS_PORT:-9999}"
 SNI="${HY2_SNI:-bing.com}"
 SKIP="${HY2_SKIP_SERVER:-0}"
-LISTEN= RESET=0
+INSTALLER_SHA="${HY2_INSTALLER_SHA256:-}"
+LISTEN=""
+RESET=0
 for arg in "$@"; do
   case "$arg" in
+    -h|--help) usage; exit 0 ;;
     --reset-password) RESET=1 ;;
+    -*) die "Неизвестный параметр: $arg" ;;
     *) [[ -z "$LISTEN" ]] || die "Укажите только один адрес"; LISTEN="$arg" ;;
   esac
 done
@@ -30,7 +42,7 @@ exec 9>/run/hy2-panel-install.lock
 flock -n 9 || die "Установка уже выполняется"
 old_listen=
 if [[ -f "$UNIT" ]]; then
-  old_listen=$(awk '/^ExecStart=/ {for(i=1;i<NF;i++) if($i=="--listen") print $(i+1)}' "$UNIT")
+  old_listen=$(awk '/^ExecStart=/ {for(i=1;i<=NF;i++){if($i=="--listen" && i<NF) print $(i+1); else if($i~/^--listen=/) print substr($i,10)}}' "$UNIT")
   LISTEN=${LISTEN:-$old_listen}
   [[ -n "$LISTEN" ]] || die "Укажите адрес существующей панели явно"
 fi
@@ -38,6 +50,8 @@ LISTEN=${LISTEN:-127.0.0.1:8787}
 [[ "$LISTEN" =~ ^([0-9.]+|localhost):[0-9]+$ ]] || die "Ожидается IPv4:порт"
 [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$PORT >= 1 && 10#$PORT <= 65535 )) || die "Неверный UDP-порт"
 PORT=$((10#$PORT))
+[[ "$STATS_PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$STATS_PORT >= 1 && 10#$STATS_PORT <= 65535 )) || die "Неверный порт статистики"
+STATS_PORT=$((10#$STATS_PORT))
 [[ "$SNI" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || die "Проверьте HY2_SNI"
 [[ -d "$UNIT_DIR" ]] || die "Нет каталога systemd"
 if [[ $SKIP == 0 && -e "$CFG" && ! -s "$CFG" ]]; then die "Пустой config.yaml. Проверьте его вручную"; fi
@@ -77,29 +91,37 @@ if [[ $SKIP == 0 && ! -x /usr/local/bin/hysteria ]] && ! command -v hysteria >/d
 fi
 # Проверяем привязку TCP до создания пароля. Работающая панель проверяется после остановки.
 check_ports() {
-  /usr/bin/python3 - "$LISTEN" "$1" "$2" "$PORT" <<'PY'
-import ipaddress, socket, sys
+  /usr/bin/python3 - "$LISTEN" "$1" "$2" "$PORT" "$STATS_PORT" <<'PY'
+import errno, ipaddress, socket, sys
 host, port = sys.argv[1].split(':')
+stats_port = int(sys.argv[5])
 host = '127.0.0.1' if host == 'localhost' else str(ipaddress.IPv4Address(host))
 if not 1 <= int(port) <= 65535:
     sys.exit('Неверный порт панели')
-def check(kind, addr, port):
-    with socket.socket(socket.AF_INET, kind) as s:
+def check(family, kind, addr, p):
+    with socket.socket(family, kind) as s:
+        if family == socket.AF_INET6:
+            s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
         if kind == socket.SOCK_STREAM:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            s.bind((addr, port))
+            s.bind((addr, p))
             if kind == socket.SOCK_STREAM:
                 s.listen(1)
         except OSError as e:
-            sys.exit(f'Порт {port} недоступен ({e.strerror})')
+            sys.exit(f'Порт {p} недоступен ({e.strerror})')
 if sys.argv[2] == '0':
-    check(socket.SOCK_STREAM, host, int(port))
+    check(socket.AF_INET, socket.SOCK_STREAM, host, int(port))
 if sys.argv[3] == '1':
-    check(socket.SOCK_DGRAM, '', int(sys.argv[4]))
-    check(socket.SOCK_STREAM, '127.0.0.1', 9999)
-    if int(port) == 9999 and host in ('127.0.0.1', '0.0.0.0'):
-        sys.exit('Порт 9999 занят API статистики')
+    check(socket.AF_INET, socket.SOCK_DGRAM, '', int(sys.argv[4]))
+    try:
+        check(socket.AF_INET6, socket.SOCK_DGRAM, '::', int(sys.argv[4]))
+    except OSError as e:
+        if e.errno not in (errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL):
+            sys.exit(f'Порт {sys.argv[4]} IPv6 недоступен ({e.strerror})')
+    check(socket.AF_INET, socket.SOCK_STREAM, '127.0.0.1', stats_port)
+    if int(port) == stats_port and host in ('127.0.0.1', '0.0.0.0'):
+        sys.exit(f'Порт {stats_port} занят API статистики')
 PY
 }
 check_ports "$pa" "$fresh"
@@ -112,6 +134,12 @@ backup() {
   if [[ -e "$file" ]]; then cp -a -- "$file" "$tmp/$n"; fi
   printf '%s %s\n' "$n" "$file" >>"$tmp/files.txt"
   files+=("$file")
+}
+norm_url() {
+  local u="$1"
+  u="${u/#0.0.0.0:/127.0.0.1:}"
+  u="${u/#localhost:/127.0.0.1:}"
+  printf 'http://%s' "$u"
 }
 ready() {
   active "$panel" &&
@@ -147,7 +175,7 @@ rollback() {
       if (( pa )); then
         systemctl start "$panel" || failed=1
         if [[ "$old_listen" =~ ^([0-9.]+|localhost):[0-9]+$ ]]; then
-          wait_api "http://${old_listen/#0.0.0.0:/127.0.0.1:}" || failed=1
+          wait_api "$(norm_url "$old_listen")" || failed=1
         else
           active "$panel" || failed=1
         fi
@@ -161,6 +189,7 @@ rollback() {
 }
 trap rollback EXIT
 trap 'exit 1' INT TERM
+hy_bin=""
 if (( ! SKIP )); then
   if (( fresh )); then
     mkdir -p "$CONF_DIR"
@@ -169,21 +198,45 @@ if (( ! SKIP )); then
       echo "Установка Hysteria 2"
       curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 90 https://get.hy2.sh/ -o "$tmp/install-hy.sh"
       [[ -s "$tmp/install-hy.sh" ]] && bash -n "$tmp/install-hy.sh" || die "Не удалось получить установщик Hysteria"
+      if [[ -n "$INSTALLER_SHA" ]]; then
+        printf '%s  %s\n' "$INSTALLER_SHA" "$tmp/install-hy.sh" | sha256sum -c - >/dev/null ||
+          die "Несовпадение контрольной суммы установщика Hysteria"
+      fi
       bash "$tmp/install-hy.sh"
     fi
     openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
-      -keyout "$tmp/server.key" -out "$tmp/server.crt" -subj "/CN=$SNI" -days 3650
+      -keyout "$tmp/server.key" -out "$tmp/server.crt" -subj "/CN=$SNI" \
+      -addext "subjectAltName=DNS:$SNI" -days 3650
     PIN=$(openssl x509 -noout -fingerprint -sha256 -in "$tmp/server.crt" | cut -d= -f2)
-    HOST="${HY2_HOST:-$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)}"
-    /usr/bin/python3 - "$CONF_DIR" "$PORT" "$SNI" >"$tmp/config.yaml" <<'PY'
+    RAW_HOST="${HY2_HOST:-$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)}"
+    HOST=$(/usr/bin/python3 - "$RAW_HOST" "${HY2_HOST+1}" <<'PY'
+import ipaddress, re, sys
+val, explicit = sys.argv[1].strip(), bool(sys.argv[2])
+if not val:
+    sys.exit(0)
+host_re = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
+try:
+    ipaddress.ip_address(val.strip("[]"))
+    ok = True
+except ValueError:
+    ok = bool(host_re.match(val))
+if not ok:
+    if explicit:
+        sys.exit("Неверный HY2_HOST")
+    sys.exit(0)
+print(val)
+PY
+)
+    /usr/bin/python3 - "$CONF_DIR" "$PORT" "$SNI" "$STATS_PORT" >"$tmp/config.yaml" <<'PY'
 import secrets, sys, yaml
-base, port, sni = sys.argv[1:]
+base, port, sni, stats_port = sys.argv[1:]
+masq_host = sni if sni.startswith('www.') or sni.count('.') >= 2 else 'www.' + sni
 print(yaml.safe_dump({
     'listen': ':' + port,
     'tls': {'cert': base+'/server.crt', 'key': base+'/server.key'},
     'auth': {'type': 'userpass', 'userpass': {'user1': secrets.token_urlsafe(15)}},
-    'masquerade': {'type': 'proxy', 'proxy': {'url': 'https://www.'+sni, 'rewriteHost': True}},
-    'trafficStats': {'listen': '127.0.0.1:9999', 'secret': secrets.token_urlsafe(15)}
+    'masquerade': {'type': 'proxy', 'proxy': {'url': 'https://'+masq_host, 'rewriteHost': True}},
+    'trafficStats': {'listen': '127.0.0.1:'+stats_port, 'secret': secrets.token_urlsafe(15)}
 }, sort_keys=False))
 PY
     group=$(systemctl show "$hy" -p Group --value)
@@ -213,17 +266,19 @@ if (( pa )); then systemctl stop "$panel"; check_ports 0 0; fi
 backup "$PANEL_DATA/panel.json"
 install -m 644 "$HERE/server.py" "$HERE/index.html" "$DEST/"
 # Создание учётной записи вне systemd исключает печать пароля в журнал.
-PW=$(cd "$DEST" && /usr/bin/python3 -B - "$PANEL_DATA" "$RESET" "$fresh" "${HOST:-}" "$SNI" "${PIN:-}" "$CFG" "$SKIP" <<'PY'
+PW=$(cd "$DEST" && /usr/bin/python3 -B - "$PANEL_DATA" "$RESET" "$fresh" "${HOST:-}" "$SNI" "${PIN:-}" "$CFG" "$SKIP" "$hy_bin" <<'PY'
 import sys, secrets
 from pathlib import Path
 from server import Panel, hash_password
-data, reset, fresh, host, sni, pin, cfg, skip = sys.argv[1:]
+data, reset, fresh, host, sni, pin, cfg, skip, hy_bin = sys.argv[1:]
 existing = (Path(data)/'panel.json').exists()
 p = Panel(Path(data))
 if not existing and skip == '0':
     p.data['config_path'] = cfg
+    if hy_bin:
+        p.data['binary'] = hy_bin
 if fresh == '1':
-    p.data.update(sni=sni, pin_sha256=pin, insecure=True)
+    p.data.update(sni=sni, pin_sha256=pin, insecure=False)
     if host and not p.data.get('public_host'):
         p.data['public_host'] = host
 if reset == '1' and not p.first_password:
@@ -237,7 +292,8 @@ PY
 cat > "$UNIT" <<EOF
 [Unit]
 Description=Hy2 Panel
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 ExecStart=/usr/bin/python3 $DEST/server.py --listen $LISTEN --data $PANEL_DATA
@@ -251,13 +307,13 @@ EOF
 systemctl daemon-reload
 systemctl enable "$panel"
 systemctl restart "$panel"
-url="http://${LISTEN/#0.0.0.0:/127.0.0.1:}"
+url="$(norm_url "$LISTEN")"
 wait_api "$url" || die "Нет ответа от API панели, проверьте journalctl -u $panel"
 if (( ! SKIP )); then active "$hy" || die "Hysteria остановилась"; fi
-if (( fresh )) && command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; then
-  ufw allow "$PORT/udp"
-fi
 done_ok=1
+if (( fresh )) && command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; then
+  ufw allow "$PORT/udp" || echo "Предупреждение: не удалось добавить правило UFW для UDP $PORT" >&2
+fi
 echo "Hy2 Panel установлена: $url"
 if [[ -n "$PW" ]]; then echo "Пароль администратора: $PW"
 else echo "Пароль сохранён. Для сброса запустите sudo ./install.sh --reset-password"; fi

@@ -1,10 +1,12 @@
 #!/bin/bash
 # usage: release.sh VERSION "тема RU / subject EN" "тело RU\nbody EN"
 # Проверяет проект, коммитит изменения и пушит в main. Раздел «Releases» затем собирает workflow `releases`.
-# SESSION_LINK (необязательно): ссылка сессии для подписи коммита. Новые файлы сначала добавить через git add.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 V="$1"
+# Используем настройки текущего репозитория или стандартные переменные Git.
+git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT >/dev/null
+git -c user.useConfigOnly=true var GIT_COMMITTER_IDENT >/dev/null
 if [ -n "$(git ls-files --others --exclude-standard)" ]; then
   echo "есть файлы вне Git, добавьте их или удалите:"; git ls-files --others --exclude-standard; exit 1
 fi
@@ -21,12 +23,6 @@ if subprocess.call(['node', '--check', '/tmp/_hy2_app.js']) not in (0,):
 PY
 python3 -m unittest discover -s tests
 find . -name __pycache__ -prune -exec rm -rf {} +
-SIGN="Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
-[ -n "${SESSION_LINK:-}" ] && SIGN="$SIGN
-Claude-Session: $SESSION_LINK"
-git add -u && git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "$2
-
-$(printf '%b' "$3")
-
-$SIGN"
+git add -u
+git commit -qm "$2" -m "$(printf '%b' "$3")"
 git push -q origin HEAD:main && git log --oneline -2

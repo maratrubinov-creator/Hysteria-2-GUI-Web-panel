@@ -399,6 +399,9 @@ result = test_hy_connection(p)
 assert result["ok"] and result["latency_ms"] is not None, result["summary"]
 PY
 # Verify v0.7.5 live HTTPS endpoints (multi-service logs, managed_tls, stats clear, manual TLS sync)
+mkdir -p /run/systemd/system/hy2-domain-tls.service.d
+printf '[Service]\nEnvironment=SSL_CERT_FILE=%s\n' "$SSL_CERT_FILE" >/run/systemd/system/hy2-domain-tls.service.d/test-ca.conf
+systemctl daemon-reload
 /usr/bin/python3 - reset "$new_url" "$caddy_ca" <<'PY'
 import json, ssl, sys, urllib.error, urllib.request
 pw_file, base, ca_file = sys.argv[1], sys.argv[2].rstrip('/'), sys.argv[3]
@@ -432,4 +435,6 @@ st, syn = call('/tls/sync', 'POST', {})
 assert st == 200 and syn.get('ok') is True and syn.get('tls', {}).get('mode') == 'domain', (st, syn)
 call('/logout', 'POST', {})
 PY
+rm -rf /run/systemd/system/hy2-domain-tls.service.d
+systemctl daemon-reload
 echo "OK"

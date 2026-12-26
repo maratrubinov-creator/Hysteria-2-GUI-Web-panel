@@ -1160,8 +1160,7 @@ function buildUpdateCard() {
         h('div', { class: 'hint' }, 'Используется прежний сертификат. Пользователи и пароли сохранятся. После перехода замените ссылки на всех устройствах.'),
         h('button', { class: 'btn pri', onclick: () => startJob(true, 'v' + S.version) }, 'Перейти на сертификат домена')));
     } else if (j.managed) {
-      systemBox.append(h('div', { class: 'hint' }, 'Hysteria использует сертификат домена.'),
-        h('button', { class: 'btn', onclick: () => startJob(false, 'v' + S.version) }, 'Обновить системные компоненты'));
+      systemBox.append(h('div', { class: 'hint' }, 'Hysteria использует сертификат домена.'));
     }
   }
   async function poll() {

@@ -2,7 +2,7 @@
 
 # Hy2 Panel
 
-**Лёгкая и защищённая веб-панель в стиле Fluent Design для сервера [Hysteria 2](https://v2.hysteria.network/)**
+**Лёгкая и защищённая веб-панель в стиле Fluent 2 Design для сервера [Hysteria 2](https://v2.hysteria.network/)**
 
 <p>
   <strong>Русский</strong> · <a href="README.en.md">English</a>
@@ -35,7 +35,7 @@
 
 ## Зачем Hy2 Panel
 
-Один `server.py` (только `PyYAML`) и один `index.html` без сборщиков, Node.js и баз данных. Вся конфигурация Hysteria 2, пользователи, QR-коды, подписки, бэкапы и сертификаты управляются из браузера в тёмной и светлой темах Fluent Design с переключением языка **RU / EN**.
+Один `server.py` (только `PyYAML`) и один `index.html` без сборщиков, Node.js и баз данных. Вся конфигурация Hysteria 2, пользователи, QR-коды, подписки, бэкапы и сертификаты управляются из браузера в **Fluent 2 Design** с переключением темы (**Авто / Светлая / Тёмная**) и языка (**RU / EN**).
 
 - **Единый доверенный TLS из коробки:** Caddy автоматически получает сертификат Let's Encrypt по TCP `443` и передаёт его Hysteria 2 (UDP `443`) через `sync_tls.py` и `hy2-domain-tls.timer`. Ссылки и конфиги работают без `insecure` и `pinSHA256` в **v2rayN**, **v2rayNG**, **sing-box** и официальном **Hysteria 2 CLI**.
 - **Скрытый вход:** панель доступна только по случайному секретному пути `https://<ваш-домен>/<ключ>/`, а корень и любые другие URL отдают страницу маскировки из `/var/www/masq/index.html`.
@@ -49,21 +49,21 @@
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/overview-dark.png" alt="Обзор (тёмная тема)">
-      <br><sub><b>Обзор (Dark)</b> — статус службы, TLS домена, трафик и кик сессий</sub>
+      <br><sub><b>Обзор (Dark)</b> — 4 KPI-карточки, статус TLS домена, трафик и кик сессий</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/users-light.png" alt="Пользователи и QR (светлая тема)">
-      <br><sub><b>Пользователи (Light)</b> — поиск, скрытые пароли, квоты, подписки и офлайн QR</sub>
+      <img src="docs/screenshots/users-light.png" alt="Пользователи (светлая тема)">
+      <br><sub><b>Пользователи (Light)</b> — скрытые пароли, прогресс-бары квот, подписки и QR</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/logs-dark.png" alt="Логи (тёмная тема)">
-      <br><sub><b>Логи (Dark)</b> — выбор службы (Hysteria, TLS, Caddy, панель) и живой фильтр</sub>
+      <br><sub><b>Логи (Dark)</b> — тёмный терминал с подсветкой уровней, выбор службы и фильтр</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/settings-light.png" alt="Настройки панели (светлая тема)">
-      <br><sub><b>Настройки (Light)</b> — обновления, снимки <code>.hy2bak</code> и уведомления Telegram</sub>
+      <br><sub><b>Настройки (Light)</b> — язык, тема (Auto/Light/Dark), обновления и снимки <code>.hy2bak</code></sub>
     </td>
   </tr>
 </table>

@@ -807,7 +807,11 @@ class Api(unittest.TestCase):
             "auth": {"type": "userpass", "userpass": {"alice": "p1"}},
         }
         self.assertEqual(self.call("/api/config", "PUT", {"config": dom_cfg}, cookie=ck)[0], 200)
-        self.assertTrue(self.call("/api/config", cookie=ck)[1]["managed_tls"])
+        cfg_resp = self.call("/api/config", cookie=ck)[1]
+        self.assertTrue(cfg_resp["managed_tls"])
+        mcp = cfg_resp.get("managed_cert_paths") or {}
+        self.assertTrue(str(mcp.get("cert", "")).replace("\\", "/").endswith("caddy-tls/current/chain.crt"))
+        self.assertTrue(str(mcp.get("key", "")).replace("\\", "/").endswith("caddy-tls/current/server.key"))
 
         acme_cfg = {
             "listen": ":443",

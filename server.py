@@ -41,7 +41,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -2098,12 +2098,17 @@ class Handler(BaseHTTPRequestHandler):
         p = self.panel
         if u.path == "/api/config":
             cfg, raw, exists = read_hy_config(p)
+            cfg_dir = Path(p.data["config_path"]).parent
             return self.send_json({
                 "config": cfg,
                 "raw": raw,
                 "exists": exists,
                 "panel": public_panel(p),
                 "managed_tls": managed_cert(p, (cfg.get("tls") or {}).get("cert")),
+                "managed_cert_paths": {
+                    "cert": str(cfg_dir / "caddy-tls/current/chain.crt"),
+                    "key": str(cfg_dir / "caddy-tls/current/server.key"),
+                },
             })
         if u.path == "/api/service":
             return self.send_json(service_status(p))

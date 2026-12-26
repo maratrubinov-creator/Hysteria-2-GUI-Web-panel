@@ -4,11 +4,11 @@
 
 A lightweight web panel for a [Hysteria 2](https://v2.hysteria.network/) server: every server config parameter is edited through forms, no hand-written YAML. One Python file (`server.py`, the only dependency is PyYAML) and one HTML page.
 
-**Status:** early version 0.5.0.
+**Status:** early version 0.5.1.
 
 ## Features
 
-- **Stealth domain HTTPS access via Caddy:** `install.sh` installs Caddy (Let's Encrypt), generates a random URL path key, and serves the panel only at `https://<your-domain>/<key>/`. The root `/` and all other paths return an empty `404`. HTTP/3 is disabled in Caddy (`protocols h1 h2`) so UDP 443 remains free for Hysteria 2.
+- **Stealth domain HTTPS access with masquerade page via Caddy:** `install.sh` installs Caddy (Let's Encrypt), generates a random URL path key, and serves the panel only at `https://<your-domain>/<key>/`. The root `/` and all other paths serve the masquerade page from `/var/www/masq/index.html` (`Please wait` / `RETRYING CONNECTION`). HTTP/3 is disabled in Caddy (`protocols h1 h2`) so UDP 443 remains free for Hysteria 2.
 - **Every server parameter:** listen address, own certificate or ACME (http, tls, dns), Salamander obfuscation, QUIC, bandwidth limits, `speedTest`, `disableUDP`, auth (`password`, `userpass`, `http`, `command`), DNS resolver, sniff, ACL, outbounds (`direct`, `socks5`, `http`), masquerade (`proxy`, `file`, `string`), traffic stats.
 - **Users:** add, generate passwords, copy a `hysteria2://` link (including for `auth.type=password`).
 - **Overview:** service status, start, stop, restart, autostart, online users and traffic per user.
@@ -31,7 +31,7 @@ If you run `sudo ./install.sh` without `--domain` in an interactive terminal, th
 https://panel.example.com/<random-key>/
 ```
 
-The root path (`https://panel.example.com/`) and all other URLs return an empty `404`. Locally, `hy2-panel` binds only to `127.0.0.1:8787` with `--trust-proxy`.
+The root path (`https://panel.example.com/`) and all other URLs serve the masquerade page from `/var/www/masq/index.html` (can be customized; preserved on reinstall). Locally, `hy2-panel` binds only to `127.0.0.1:8787` with `--trust-proxy`.
 
 - Update from the repository with `git pull --ff-only && sudo ./install.sh`. The domain, path key, TLS mode, backend address, password and settings are retained.
 - To rotate the secret path key:
@@ -42,6 +42,7 @@ The root path (`https://panel.example.com/`) and all other URLs return an empty 
 - Environment variables via `sudo env`:
   - `HY2_PANEL_DOMAIN` — panel domain (alternative to `--domain`).
   - `HY2_PANEL_PATH` — custom URL path key (alternative to `--path`).
+  - `HY2_MASQ_DIR` — masquerade page directory (default `/var/www/masq`).
   - `HY2_PANEL_EMAIL` — email for Let's Encrypt notifications (optional).
   - `HY2_PANEL_TLS` — `acme` (default) or `internal` (Caddy local CA for testing).
   - `HY2_SKIP_CADDY=1` — skip installing/configuring Caddy (when using your own HTTPS reverse proxy).
@@ -54,7 +55,7 @@ Manual run: `python3 server.py --listen 127.0.0.1:8787 --data ./data --config ./
 
 ## Security
 
-Domain HTTPS via Caddy (automatic Let's Encrypt) + secret URL path key (empty `404` on all other URLs, `0640` permissions on `/etc/caddy/Caddyfile`), PBKDF2 password, signed `HttpOnly; SameSite=Strict; Secure` cookie scoped to `Path=/<key>/` with server-side revocation on logout, per-client login rate limit using the rightmost `X-Forwarded-For` entry from a trusted loopback proxy, Content-Type check against CSRF, atomic config/key writes without TOCTOU windows, and loopback-only stats API requests (no redirects or proxies).
+Domain HTTPS via Caddy (automatic Let's Encrypt) + secret URL path key (masquerade page from `/var/www/masq/index.html` on all other URLs, `0640` permissions on `/etc/caddy/Caddyfile`), PBKDF2 password, signed `HttpOnly; SameSite=Strict; Secure` cookie scoped to `Path=/<key>/` with server-side revocation on logout, per-client login rate limit using the rightmost `X-Forwarded-For` entry from a trusted loopback proxy, Content-Type check against CSRF, atomic config/key writes without TOCTOU windows, and loopback-only stats API requests (no redirects or proxies).
 
 `config_path`, `service` and `binary` are **read-only** in the web UI and configured via CLI flags (`--config`, `--service`, `--binary`) or `panel.json`.
 

@@ -2,6 +2,21 @@
 
 **Русский** · [English](CHANGELOG.en.md)
 
+## 0.5.1
+- Страница маскировки вместо пустого `404`: `install.sh` создаёт `/var/www/masq/index.html` (`Please wait` / `RETRYING CONNECTION`) и настраивает Caddy отдавать её на корне домена и всех остальных путях (кроме секретного `/<ключ>/`).
+- Добавлена переменная `HY2_MASQ_DIR`; существующий файл `index.html` сохраняется при повторной установке.
+- Обновлён E2E-тест `tests/install-ubuntu.sh` для проверки страницы маскировки на `/`, `/api/session` и старом ключе после `--rotate-path`.
+
+**Установка на чистом сервере**
+
+```bash
+git clone --branch v0.5.1 --depth 1 https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel.git hy2-panel-0.5.1 &&
+cd hy2-panel-0.5.1 &&
+sudo ./install.sh --domain panel.example.com
+```
+
+[Параметры установки](https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel/blob/v0.5.1/README.md)
+
 ## 0.5.0
 - Секретный ключ пути для домена (`https://<домен>/<ключ>/`): корень `/` и все остальные пути возвращают пустой `404`, усложняя обнаружение входа сканерами.
 - В `install.sh` добавлены `--path`, `--rotate-path` и `HY2_PANEL_PATH` (по умолчанию случайный 24-символьный ключ), сохранение ключа при повторной установке, редирект `308` без слэша, передача `X-Forwarded-Prefix` в Caddy и права `0640` на `/etc/caddy/Caddyfile`.

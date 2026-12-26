@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.5.1
+- Masquerade page instead of empty `404`: `install.sh` creates `/var/www/masq/index.html` (`Please wait` / `RETRYING CONNECTION`) and configures Caddy to serve it on the root and all unmatched paths (everything except the secret `/<key>/`).
+- Added `HY2_MASQ_DIR`; an existing `index.html` is preserved on reinstall.
+- Updated `tests/install-ubuntu.sh` to verify the masquerade page on `/`, `/api/session`, and the previous key after `--rotate-path`.
+
 ## 0.5.0
 - Secret URL path key for domain access (`https://<domain>/<key>/`): the root `/` and all other paths return an empty `404` to hinder scanner discovery.
 - Added `--path`, `--rotate-path` and `HY2_PANEL_PATH` to `install.sh` (random 24-char key by default), key preservation on reinstall, `308` redirect for missing trailing slash, `X-Forwarded-Prefix` header forwarding in Caddy, and `0640` permissions on `/etc/caddy/Caddyfile`.

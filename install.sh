@@ -8,6 +8,7 @@ usage() {
 Переменные окружения:
   HY2_PANEL_DOMAIN     Домен для веб-панели (если не указан — запрашивается интерактивно)
   HY2_PANEL_PATH       Секретный ключ пути URL (8–64 символа [A-Za-z0-9_-]; по умолчанию случайный)
+  HY2_MASQ_DIR         Каталог страницы маскировки (по умолчанию /var/www/masq)
   HY2_PANEL_EMAIL      Email для сертификатов Let's Encrypt (опционально)
   HY2_PANEL_TLS        acme (по умолчанию) или internal (локальный CA Caddy для тестов)
   HY2_SKIP_CADDY       0 (по умолчанию) или 1 (не ставить и не настраивать Caddy)
@@ -27,6 +28,7 @@ DEST="${PANEL_DEST:-/opt/hy2-panel}"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
 UNIT="$UNIT_DIR/hy2-panel.service"
 CADDYFILE="${CADDYFILE:-/etc/caddy/Caddyfile}"
+MASQ_DIR="${HY2_MASQ_DIR:-/var/www/masq}"
 CFG="$CONF_DIR/config.yaml"
 PORT="${HY2_PORT:-443}"
 STATS_PORT="${HY2_STATS_PORT:-9999}"
@@ -74,7 +76,7 @@ done
 [[ "$SKIP" == 0 || "$SKIP" == 1 ]] || die "HY2_SKIP_SERVER должен быть 0 или 1"
 [[ "$SKIP_CADDY" == 0 || "$SKIP_CADDY" == 1 ]] || die "HY2_SKIP_CADDY должен быть 0 или 1"
 [[ "$PANEL_TLS" == acme || "$PANEL_TLS" == internal ]] || die "HY2_PANEL_TLS должен быть acme или internal"
-for path in "$CONF_DIR" "$PANEL_DATA" "$DEST" "$UNIT_DIR" "$CADDYFILE"; do
+for path in "$CONF_DIR" "$PANEL_DATA" "$DEST" "$UNIT_DIR" "$CADDYFILE" "$MASQ_DIR"; do
   [[ "$path" =~ ^/[a-zA-Z0-9_./-]+$ && "$path/" != */../* ]] || die "Проверьте пути установки"
 done
 if [[ -n "$PANEL_EMAIL" && ! "$PANEL_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
@@ -468,7 +470,15 @@ if [[ "$SKIP_CADDY" == 0 ]]; then
      ! grep -q 'The Caddyfile is an easy way to configure your Caddy web server\.' "$CADDYFILE"; then
     die "Найден пользовательский $CADDYFILE. Настройте проксирование на $LISTEN вручную или задайте HY2_SKIP_CADDY=1"
   fi
-  mkdir -p "$(dirname "$CADDYFILE")"
+  mkdir -p "$(dirname "$CADDYFILE")" "$MASQ_DIR"
+  chmod 755 "$MASQ_DIR"
+  if [[ ! -e "$MASQ_DIR/index.html" ]]; then
+    backup "$MASQ_DIR/index.html"
+    cat >"$tmp/masq-index.html" <<'HTML'
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Please wait</title><style>body{background:#080808;height:100vh;margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:sans-serif}.dots{display:flex;gap:15px;margin-bottom:30px}.d{width:20px;height:20px;background:#fff;border-radius:50%;animation:b 1.4s infinite ease-in-out both}.d:nth-child(1){animation-delay:-0.32s}.d:nth-child(2){animation-delay:-0.16s}@keyframes b{0%,80%,100%{transform:scale(0);opacity:0.2}40%{transform:scale(1);opacity:1}}.t{color:#555;font-size:14px;letter-spacing:2px;font-weight:600}</style></head><body><div class="dots"><div class="d"></div><div class="d"></div><div class="d"></div></div><div class="t">RETRYING CONNECTION</div></body></html>
+HTML
+    install -m 644 "$tmp/masq-index.html" "$MASQ_DIR/index.html"
+  fi
   backup "$CADDYFILE"
   backend_addr="${LISTEN/#localhost:/127.0.0.1:}"
   {
@@ -496,7 +506,9 @@ if [[ "$SKIP_CADDY" == 0 ]]; then
     echo "        }"
     echo "    }"
     echo "    handle {"
-    echo "        respond \"\" 404"
+    echo "        root * $MASQ_DIR"
+    echo "        try_files {path} /index.html"
+    echo "        file_server"
     echo "    }"
     echo "}"
   } >"$tmp/Caddyfile"
@@ -535,7 +547,7 @@ if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; 
 fi
 if [[ "$SKIP_CADDY" == 0 ]]; then
   echo "Hy2 Panel установлена: https://$DOMAIN/$PANEL_PATH/"
-  echo "Корень домена и остальные пути возвращают 404. Сменить ключ: sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path"
+  echo "Корень домена и остальные пути отдают страницу маскировки ($MASQ_DIR/index.html). Сменить ключ: sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path"
   if [[ "$PANEL_TLS" == acme ]]; then
     echo "Убедитесь, что A-запись $DOMAIN указывает на IP сервера и открыты TCP 80/443 — Caddy выпустит сертификат Let's Encrypt автоматически."
   fi

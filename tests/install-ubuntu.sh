@@ -27,11 +27,16 @@ fail_install() {
 extract_url() {
   awk '/^Hy2 Panel установлена: https:\/\// {print $4; exit}' "$1"
 }
-check_404() {
+check_masq() {
   local target="$1" code
-  code=$(curl --noproxy '*' --cacert "$caddy_ca" --resolve "$HY2_PANEL_DOMAIN:443:127.0.0.1" -s -o "$work/body404" -w '%{http_code}' "$target")
-  [[ "$code" == 404 ]] || { echo "Ожидался 404 для $target, получено $code"; exit 1; }
-  if grep -q 'Hy2 Panel' "$work/body404"; then echo "Утечка тела панели на 404"; exit 1; fi
+  code=$(curl --noproxy '*' --cacert "$caddy_ca" --resolve "$HY2_PANEL_DOMAIN:443:127.0.0.1" -s -o "$work/bodymasq" -w '%{http_code}' "$target")
+  [[ "$code" == 200 ]] || { echo "Ожидался 200 (маскировка) для $target, получено $code"; exit 1; }
+  grep -q '<title>Please wait</title>' "$work/bodymasq" || { echo "Нет заголовка маскировки для $target"; exit 1; }
+  grep -q 'RETRYING CONNECTION' "$work/bodymasq" || { echo "Нет текста маскировки для $target"; exit 1; }
+  if grep -q 'Hy2 Panel' "$work/bodymasq" || grep -q '"authed"' "$work/bodymasq"; then
+    echo "Утечка данных панели на странице маскировки ($target)"
+    exit 1
+  fi
 }
 echo "Missing domain in non-interactive mode"
 HY2_PANEL_DOMAIN='' fail_install </dev/null
@@ -82,9 +87,9 @@ openssl x509 -in /etc/hysteria/server.crt -noout -text | grep -q 'DNS:bing.com'
 redir_code=$(curl --noproxy '*' --resolve "$HY2_PANEL_DOMAIN:80:127.0.0.1" -s -o /dev/null -w '%{http_code}' "http://$HY2_PANEL_DOMAIN/")
 [[ "$redir_code" == 308 || "$redir_code" == 301 ]]
 test -s "$caddy_ca"
-echo "Stealth 404 checks"
-check_404 "$https_host/"
-check_404 "$https_host/api/session"
+echo "Masquerade page checks"
+check_masq "$https_host/"
+check_masq "$https_host/api/session"
 noslash_code=$(curl --noproxy '*' --cacert "$caddy_ca" --resolve "$HY2_PANEL_DOMAIN:443:127.0.0.1" -s -o /dev/null -w '%{http_code}' "$https_host/$panel_key")
 [[ "$noslash_code" == 308 || "$noslash_code" == 301 ]]
 login() {
@@ -168,12 +173,14 @@ cp "$cfg" old.yaml
 cp /etc/hysteria/server.key old.key
 cp "$panel" old.json
 cp "$caddyfile" old.caddy
-echo "Repeat installation preserves domain, TLS mode and secret path"
+cp /var/www/masq/index.html old.masq
+echo "Repeat installation preserves domain, TLS mode, secret path and masquerade page"
 HY2_PANEL_DOMAIN='' HY2_PANEL_TLS='' bash install.sh >second
 cmp "$panel" old.json
 cmp "$cfg" old.yaml
 cmp /etc/hysteria/server.key old.key
 cmp "$caddyfile" old.caddy
+cmp /var/www/masq/index.html old.masq
 login first "$panel_url"
 echo "Failed update and rollback"
 cp server.py good.py
@@ -197,7 +204,7 @@ echo "Rotate secret path key"
 HY2_SKIP_SERVER=1 bash install.sh --rotate-path >rotated
 new_url=$(extract_url rotated)
 [[ "$new_url" =~ ^https://panel\.example\.com/[A-Za-z0-9_-]{8,64}/$ && "$new_url" != "$panel_url" ]]
-check_404 "$panel_url"
+check_masq "$panel_url"
 login reset "$new_url"
 systemctl is-active --quiet hysteria-server
 echo "OK"

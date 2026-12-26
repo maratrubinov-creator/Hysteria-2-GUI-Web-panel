@@ -378,12 +378,14 @@ systemctl is-active --quiet hysteria-server
 import json, yaml
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from server import Panel, build_client_config, build_uri, service_status, test_hy_connection
+from server import Panel, _qr_svg, build_client_config, build_uri, service_status, test_hy_connection
 p = Panel(Path("/etc/hy2-panel"))
 for name in ("user1", "user2"):
     link = urlsplit(build_uri(p, name))
     assert link.hostname == "panel.example.com"
     assert parse_qs(link.query) == {"sni": ["panel.example.com"]}
+svg, qsize = _qr_svg(build_uri(p, "user1"))
+assert svg.startswith("<svg") and svg.endswith("</svg>") and len(svg) > 200 and qsize >= 21
 for fmt in ("hysteria", "xray", "singbox"):
     cc = build_client_config(p, "user1", fmt)
     assert cc["trusted_tls"] is True

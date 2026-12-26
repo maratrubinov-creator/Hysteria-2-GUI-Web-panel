@@ -2,6 +2,11 @@
 
 **Русский** · [English](CHANGELOG.en.md)
 
+## 0.7.4
+- **Офлайн QR-коды в «Пользователях»:** добавлен встроенный генератор QR (ISO/IEC 18004, EC-L, без внешних библиотек), эндпоинт `GET /api/qr?user=...` и кнопка **«QR»** рядом с «Ссылка» и «Конфиг» (совместимо со строгим CSP через `data:image/svg+xml`).
+- **Опциональный Port Hopping (`mport`):** добавлено поле `port_hopping` в «Настройках панели» (`POST /api/panel` с валидацией диапазона портов) с автоматической подстановкой в `hysteria2://` и клиентские конфиги (`hysteria`, `xray` `udphop`, `singbox` `server_ports`). При пустом поле поведение не меняется.
+- Обновлены `README.md`, `README.en.md`, `tests/test_api.py` (`test_13_qr_and_port_hopping`) и `tests/install-ubuntu.sh`.
+
 ## 0.7.3
 - **Файлы конфигурации для пользователей:** добавлен эндпоинт `GET /api/client-config` (`?user=...&format=hysteria|xray|singbox[&download=1]`) и кнопка **«Конфиг»** в разделе «Пользователи» (для `userpass` и `auth.type=password`). Можно просмотреть, скопировать или скачать готовый файл `Hysteria 2 (.yaml)`, `v2rayN / v2rayNG (.json)` или `sing-box (.json)`. Для доверенного сертификата домена и ACME не добавляются `insecure`, `pinSHA256` или `allowInsecure`.
 - **Статус сертификата и кик пользователей в «Обзоре»:** `GET /api/service` возвращает `tls` (режим, дата истечения, остаток дней и статус `hy2-domain-tls.timer`); добавлен эндпоинт `POST /api/kick` (только loopback API) и кнопка **«Кик»** в таблице онлайна.

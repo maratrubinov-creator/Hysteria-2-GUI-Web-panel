@@ -41,7 +41,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.7.3"
+VERSION = "0.7.4"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -63,6 +63,7 @@ DEFAULT_PANEL = {
     "service": "hysteria-server.service",
     "binary": "hysteria",
     "public_host": "",
+    "port_hopping": "",
     "password_hash": "",
     "secret": "",
 }
@@ -107,6 +108,34 @@ def _valid_public_host(value: str) -> bool:
         return True
     except ValueError:
         return bool(CN_RE.match(value))
+
+
+def _valid_port_hopping(value: str) -> bool:
+    if not isinstance(value, str):
+        return False
+    s = value.strip()
+    if not s:
+        return True
+    parts = s.split(",")
+    if len(parts) > 16:
+        return False
+    for part in parts:
+        p = part.strip()
+        if not p:
+            return False
+        if "-" in p:
+            m = re.match(r"^(\d{1,5})-(\d{1,5})$", p)
+            if not m:
+                return False
+            a, b = int(m.group(1)), int(m.group(2))
+            if not (1 <= a < b <= 65535):
+                return False
+        else:
+            if not re.match(r"^\d{1,5}$", p):
+                return False
+            if not (1 <= int(p) <= 65535):
+                return False
+    return True
 
 
 def _atomic_write(path: Path, content: str, mode: int, group: str = None):
@@ -664,6 +693,9 @@ def build_uri(panel: Panel, user: str):
         q["obfs-password"] = (obfs.get("salamander") or {}).get("password", "")
     if panel.data.get("sni"):
         q["sni"] = panel.data["sni"]
+    mport = (panel.data.get("port_hopping") or "").strip()
+    if mport:
+        q["mport"] = mport
     if not cfg.get("acme") and not managed_cert(panel, (cfg.get("tls") or {}).get("cert")):
         pin = (panel.data.get("pin_sha256") or "").strip().replace(":", "").lower()
         if pin:
@@ -723,15 +755,18 @@ def build_client_config(panel: Panel, user: str, fmt: str = "hysteria"):
 
     obfs = cfg.get("obfs") or {}
     obfs_pw = (obfs.get("salamander") or {}).get("password", "") if obfs.get("type") == "salamander" else ""
+    mport = (panel.data.get("port_hopping") or "").strip()
     safe_u = re.sub(r"[^A-Za-z0-9._-]+", "_", label).strip("._-") or "user"
 
     if fmt == "hysteria":
         doc = {
-            "server": f"{host_bracketed}:{port}",
+            "server": f"{host_bracketed}:{mport or port}",
             "auth": auth_str,
         }
         if obfs_pw:
             doc["obfs"] = {"type": "salamander", "salamander": {"password": obfs_pw}}
+        if mport:
+            doc["transport"] = {"type": "udp", "udp": {"hopInterval": "30s"}}
         tls_doc = {}
         if sni:
             tls_doc["sni"] = sni
@@ -764,10 +799,16 @@ def build_client_config(panel: Panel, user: str, fmt: str = "hysteria"):
             "security": "tls",
             "tlsSettings": tls_settings,
         }
+        udp_masks = []
         if obfs_pw:
-            stream["finalmask"] = {
-                "udp": [{"type": "salamander", "settings": {"password": obfs_pw}}]
-            }
+            udp_masks.append({"type": "salamander", "settings": {"password": obfs_pw}})
+        if mport:
+            udp_masks.append({
+                "type": "udphop",
+                "settings": {"mode": "intervallocal,intervalremote", "interval": "30", "remotePorts": mport},
+            })
+        if udp_masks:
+            stream["finalmask"] = {"udp": udp_masks}
         doc = {
             "log": {"loglevel": "warning"},
             "inbounds": [
@@ -802,10 +843,17 @@ def build_client_config(panel: Panel, user: str, fmt: str = "hysteria"):
         "type": "hysteria2",
         "tag": "proxy",
         "server": host_clean,
-        "server_port": port,
         "password": auth_str,
         "tls": tls_doc,
     }
+    if mport:
+        outbound["server_ports"] = [
+            part.strip().replace("-", ":") if "-" in part else f"{part.strip()}:{part.strip()}"
+            for part in mport.split(",")
+        ]
+        outbound["hop_interval"] = "30s"
+    else:
+        outbound["server_port"] = port
     if obfs_pw:
         outbound["obfs"] = {"type": "salamander", "password": obfs_pw}
     doc = {
@@ -825,6 +873,314 @@ def build_client_config(panel: Panel, user: str, fmt: str = "hysteria"):
         "content": json.dumps(doc, indent=2, ensure_ascii=False) + "\n",
         "trusted_tls": trusted_tls,
     }
+
+
+# ───────────────────────── генератор QR (ISO/IEC 18004, EC-L, V1–V12) ─────────────────────────
+_GF_EXP = [0] * 512
+_GF_LOG = [0] * 256
+_gv = 1
+for _gi in range(255):
+    _GF_EXP[_gi] = _gv
+    _GF_LOG[_gv] = _gi
+    _gv <<= 1
+    if _gv & 0x100:
+        _gv ^= 0x11D
+for _gi in range(255, 512):
+    _GF_EXP[_gi] = _GF_EXP[_gi - 255]
+
+_QR_SPEC_L = (
+    # (ver, total_data_bytes, ec_per_block, g1_blocks, g1_data, g2_blocks, g2_data, align_coords)
+    (1, 19, 7, 1, 19, 0, 0, ()),
+    (2, 34, 10, 1, 34, 0, 0, (6, 18)),
+    (3, 55, 15, 1, 55, 0, 0, (6, 22)),
+    (4, 80, 20, 1, 80, 0, 0, (6, 26)),
+    (5, 108, 26, 1, 108, 0, 0, (6, 30)),
+    (6, 136, 18, 2, 68, 0, 0, (6, 34)),
+    (7, 156, 20, 2, 78, 0, 0, (6, 22, 38)),
+    (8, 194, 24, 2, 97, 0, 0, (6, 24, 42)),
+    (9, 232, 30, 2, 116, 0, 0, (6, 26, 46)),
+    (10, 274, 18, 2, 68, 2, 69, (6, 28, 50)),
+    (11, 324, 20, 4, 81, 0, 0, (6, 30, 54)),
+    (12, 370, 24, 2, 92, 2, 93, (6, 32, 58)),
+)
+
+_QR_MASKS = (
+    lambda r, c: (r + c) % 2 == 0,
+    lambda r, c: r % 2 == 0,
+    lambda r, c: c % 3 == 0,
+    lambda r, c: (r + c) % 3 == 0,
+    lambda r, c: (r // 2 + c // 3) % 2 == 0,
+    lambda r, c: ((r * c) % 2 + (r * c) % 3) == 0,
+    lambda r, c: ((r * c) % 2 + (r * c) % 3) % 2 == 0,
+    lambda r, c: ((r + c) % 2 + (r * c) % 3) % 2 == 0,
+)
+
+
+def _gf_mul(a: int, b: int) -> int:
+    return 0 if a == 0 or b == 0 else _GF_EXP[_GF_LOG[a] + _GF_LOG[b]]
+
+
+def _rs_encode(data: bytes, ec_len: int) -> list:
+    gen = [1]
+    for i in range(ec_len):
+        nxt = [0] * (len(gen) + 1)
+        root = _GF_EXP[i]
+        for j, coef in enumerate(gen):
+            nxt[j] ^= coef
+            nxt[j + 1] ^= _gf_mul(coef, root)
+        gen = nxt
+    buf = list(data) + [0] * ec_len
+    for i in range(len(data)):
+        factor = buf[i]
+        if factor:
+            for j in range(1, len(gen)):
+                buf[i + j] ^= _gf_mul(gen[j], factor)
+    return buf[len(data):]
+
+
+def _qr_bch(val: int, bits: int, poly: int) -> int:
+    d = val << bits
+    top = poly.bit_length() - 1
+    while d.bit_length() - 1 >= top:
+        d ^= poly << (d.bit_length() - 1 - top)
+    return (val << bits) | d
+
+
+def _qr_penalty(mat: list) -> int:
+    size = len(mat)
+    score = 0
+    for r in range(size):
+        run_len = 1
+        row = mat[r]
+        for c in range(1, size):
+            if row[c] == row[c - 1]:
+                run_len += 1
+            else:
+                if run_len >= 5:
+                    score += run_len - 2
+                run_len = 1
+        if run_len >= 5:
+            score += run_len - 2
+    for c in range(size):
+        run_len = 1
+        for r in range(1, size):
+            if mat[r][c] == mat[r - 1][c]:
+                run_len += 1
+            else:
+                if run_len >= 5:
+                    score += run_len - 2
+                run_len = 1
+        if run_len >= 5:
+            score += run_len - 2
+    for r in range(size - 1):
+        for c in range(size - 1):
+            v = mat[r][c]
+            if v == mat[r][c + 1] == mat[r + 1][c] == mat[r + 1][c + 1]:
+                score += 3
+    pat1 = (1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0)
+    pat2 = (0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1)
+    for r in range(size):
+        row = mat[r]
+        for c in range(size - 10):
+            seg = tuple(row[c:c + 11])
+            if seg == pat1 or seg == pat2:
+                score += 40
+    for c in range(size):
+        for r in range(size - 10):
+            seg = tuple(mat[r + k][c] for k in range(11))
+            if seg == pat1 or seg == pat2:
+                score += 40
+    dark = sum(sum(row) for row in mat)
+    pct = dark * 100 // (size * size)
+    score += min(abs(pct - 50) // 5, abs(pct + 1 - 50) // 5) * 10
+    return score
+
+
+def _qr_matrix(text: str) -> list:
+    payload = text.encode("utf-8")
+    spec = None
+    for s in _QR_SPEC_L:
+        cc_bits = 8 if s[0] <= 9 else 16
+        cap_bytes = (s[1] * 8 - 4 - cc_bits) // 8
+        if len(payload) <= cap_bytes:
+            spec = s
+            break
+    if spec is None:
+        raise ValueError("Ссылка слишком длинная для QR-кода (максимум 367 байт)")
+
+    ver, total_data, ec_len, g1_b, g1_d, g2_b, g2_d, align_coords = spec
+    cc_bits = 8 if ver <= 9 else 16
+    bits = [0, 1, 0, 0]  # byte mode
+    bits.extend((len(payload) >> i) & 1 for i in range(cc_bits - 1, -1, -1))
+    for b in payload:
+        bits.extend((b >> i) & 1 for i in range(7, -1, -1))
+    max_bits = total_data * 8
+    bits.extend([0] * min(4, max_bits - len(bits)))
+    while len(bits) % 8:
+        bits.append(0)
+    data_bytes = bytearray()
+    for i in range(0, len(bits), 8):
+        val = 0
+        for bit in bits[i:i + 8]:
+            val = (val << 1) | bit
+        data_bytes.append(val)
+    pad = (0xEC, 0x11)
+    pi = 0
+    while len(data_bytes) < total_data:
+        data_bytes.append(pad[pi & 1])
+        pi += 1
+
+    blocks = []
+    pos = 0
+    for _ in range(g1_b):
+        b = bytes(data_bytes[pos:pos + g1_d])
+        blocks.append((b, _rs_encode(b, ec_len)))
+        pos += g1_d
+    for _ in range(g2_b):
+        b = bytes(data_bytes[pos:pos + g2_d])
+        blocks.append((b, _rs_encode(b, ec_len)))
+        pos += g2_d
+
+    interleaved = []
+    max_d = max(len(b[0]) for b in blocks)
+    for i in range(max_d):
+        for d_blk, _ in blocks:
+            if i < len(d_blk):
+                interleaved.append(d_blk[i])
+    for i in range(ec_len):
+        for _, e_blk in blocks:
+            interleaved.append(e_blk[i])
+
+    size = 17 + 4 * ver
+    base = [[0] * size for _ in range(size)]
+    reserved = [[False] * size for _ in range(size)]
+
+    def put_fn(r: int, c: int, v: int):
+        base[r][c] = v
+        reserved[r][c] = True
+
+    def put_finder(top: int, left: int):
+        for dr in range(-1, 8):
+            for dc in range(-1, 8):
+                r, c = top + dr, left + dc
+                if 0 <= r < size and 0 <= c < size:
+                    in_outer = 0 <= dr <= 6 and 0 <= dc <= 6
+                    dark = in_outer and (
+                        dr in (0, 6) or dc in (0, 6) or (2 <= dr <= 4 and 2 <= dc <= 4)
+                    )
+                    put_fn(r, c, 1 if dark else 0)
+
+    put_finder(0, 0)
+    put_finder(0, size - 7)
+    put_finder(size - 7, 0)
+
+    for i in range(8, size - 8):
+        put_fn(6, i, 1 - (i % 2))
+        put_fn(i, 6, 1 - (i % 2))
+
+    put_fn(4 * ver + 9, 8, 1)
+
+    for ar in align_coords:
+        for ac in align_coords:
+            if (ar < 9 and ac < 9) or (ar < 9 and ac >= size - 8) or (ar >= size - 8 and ac < 9):
+                continue
+            for dr in range(-2, 3):
+                for dc in range(-2, 3):
+                    dark = max(abs(dr), abs(dc)) in (0, 2)
+                    put_fn(ar + dr, ac + dc, 1 if dark else 0)
+
+    # Reserve format info cells
+    for i in range(9):
+        if i != 6:
+            reserved[8][i] = True
+            reserved[i][8] = True
+    for i in range(8):
+        reserved[8][size - 1 - i] = True
+    for i in range(7):
+        reserved[size - 1 - i][8] = True
+
+    # Version info for V7+
+    if ver >= 7:
+        vinfo = _qr_bch(ver, 12, 0x1F25)
+        for i in range(18):
+            bit = (vinfo >> i) & 1
+            a = size - 11 + (i % 3)
+            b = i // 3
+            put_fn(a, b, bit)
+            put_fn(b, a, bit)
+
+    # Place data bits
+    data_bits = []
+    for byte in interleaved:
+        for i in range(7, -1, -1):
+            data_bits.append((byte >> i) & 1)
+    bi = 0
+    col = size - 1
+    upward = True
+    while col > 0:
+        if col == 6:
+            col -= 1
+        rows = range(size - 1, -1, -1) if upward else range(size)
+        for r in rows:
+            for dc in (0, -1):
+                c = col + dc
+                if not reserved[r][c]:
+                    base[r][c] = data_bits[bi] if bi < len(data_bits) else 0
+                    bi += 1
+        col -= 2
+        upward = not upward
+
+    best_mat = None
+    best_score = None
+    for mask_id, mfn in enumerate(_QR_MASKS):
+        cand = [row[:] for row in base]
+        for r in range(size):
+            for c in range(size):
+                if not reserved[r][c] and mfn(r, c):
+                    cand[r][c] ^= 1
+        finfo = _qr_bch((0b01 << 3) | mask_id, 10, 0x537) ^ 0x5412
+        # Copy 1 (top-left)
+        tl_coords = (
+            (0, 8), (1, 8), (2, 8), (3, 8), (4, 8), (5, 8), (7, 8), (8, 8),
+            (8, 7), (8, 5), (8, 4), (8, 3), (8, 2), (8, 1), (8, 0),
+        )
+        for i, (r, c) in enumerate(tl_coords):
+            cand[r][c] = (finfo >> i) & 1
+        # Copy 2 (top-right & bottom-left)
+        for i in range(8):
+            cand[8][size - 1 - i] = (finfo >> i) & 1
+        for i in range(7):
+            cand[size - 7 + i][8] = (finfo >> (8 + i)) & 1
+        sc = _qr_penalty(cand)
+        if best_score is None or sc < best_score:
+            best_score = sc
+            best_mat = cand
+    return best_mat
+
+
+def _qr_svg(text: str, border: int = 4) -> tuple:
+    mat = _qr_matrix(text)
+    size = len(mat)
+    total = size + border * 2
+    parts = []
+    for r, row in enumerate(mat):
+        y = r + border
+        c = 0
+        while c < size:
+            if row[c]:
+                start = c
+                while c < size and row[c]:
+                    c += 1
+                parts.append(f"M{start + border},{y}h{c - start}v1h-{c - start}z")
+            else:
+                c += 1
+    d = "".join(parts)
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {total} {total}" shape-rendering="crispEdges">'
+        f'<rect width="{total}" height="{total}" fill="#fff"/>'
+        f'<path fill="#000" d="{d}"/></svg>'
+    )
+    return svg, size
 
 
 def gen_selfsigned(panel: Panel, cn: str, cert_path: str = None, key_path: str = None):
@@ -1591,6 +1947,15 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/uri":
             uri = build_uri(p, q.get("user", [""])[0])
             return self.send_json({"uri": uri})
+        if u.path == "/api/qr":
+            uri = build_uri(p, q.get("user", [""])[0])
+            if not uri:
+                return self.send_json({"error": "Пользователь не найден в сохранённом конфиге"}, 404)
+            try:
+                svg, size = _qr_svg(uri)
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 422)
+            return self.send_json({"svg": svg, "size": size})
         if u.path == "/api/client-config":
             user = q.get("user", [""])[0]
             fmt = q.get("format", ["hysteria"])[0]
@@ -1791,6 +2156,11 @@ class Handler(BaseHTTPRequestHandler):
                 if v and not _valid_public_host(v):
                     return self.send_json({"error": "Некорректный адрес сервера (public_host)"}, 422)
                 updates["public_host"] = v
+            if "port_hopping" in data:
+                v = str(data["port_hopping"]).strip()
+                if v and not _valid_port_hopping(v):
+                    return self.send_json({"error": "Некорректный диапазон портов (например 20000-50000)"}, 422)
+                updates["port_hopping"] = v
             if "sni" in data:
                 v = str(data["sni"]).strip()
                 if v and not _valid_cn_or_ip(v):
@@ -1857,7 +2227,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def public_panel(p: Panel):
-    return {k: p.data.get(k, "") for k in ("config_path", "service", "binary", "public_host", "sni", "pin_sha256", "insecure")}
+    return {k: p.data.get(k, "") for k in ("config_path", "service", "binary", "public_host", "port_hopping", "sni", "pin_sha256", "insecure")}
 
 
 def main():

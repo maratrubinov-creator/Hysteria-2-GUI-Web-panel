@@ -346,7 +346,8 @@ PY
 sed -i 's/^# hy2-panel-tls: internal$/# hy2-panel-tls: acme/' "$caddyfile"
 sed -i '2i export SSL_CERT_FILE=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt' install.sh
 sed -i '/^def download_release(tag):/a\    return Path("/root/hy2-test.tar.gz").read_bytes()' server.py
-sed -i '/^def fetch_release_checksums(tag):/a\    return Path("/root/hy2-test.SHA256SUMS").read_text("utf-8")' server.py
+sed -i '/^def fetch_release_checksums(tag: str):/a\    return Path("/root/hy2-test.SHA256SUMS").read_text("utf-8")' server.py
+grep -q 'hy2-test.SHA256SUMS' server.py
 install -m 644 server.py /opt/hy2-panel/server.py
 systemctl restart hy2-panel
 sleep 2

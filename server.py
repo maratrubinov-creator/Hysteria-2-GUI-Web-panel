@@ -36,7 +36,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -576,7 +576,7 @@ class Handler(BaseHTTPRequestHandler):
     def _client_ip(self):
         peer = self.client_address[0]
         if self.panel.trust_proxy and peer in ("127.0.0.1", "::1"):
-            xff = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            xff = (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
             if xff:
                 return xff
         return peer

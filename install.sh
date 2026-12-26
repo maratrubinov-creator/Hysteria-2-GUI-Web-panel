@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
-# sudo ./install.sh [IPv4:port] [--reset-password]
+# sudo ./install.sh --domain panel.example.com [127.0.0.1:8787] [--reset-password]
 set -euo pipefail
 die() { echo "Ошибка: $*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
-Использование: sudo ./install.sh [IPv4:port] [--reset-password]
-Переменные окружения: HY2_PORT (443), HY2_STATS_PORT (9999), HY2_SNI (bing.com),
-  HY2_HOST, HY2_SKIP_SERVER (0|1), HY2_INSTALLER_SHA256.
+Использование: sudo ./install.sh --domain panel.example.com [127.0.0.1:8787] [--reset-password]
+Переменные окружения:
+  HY2_PANEL_DOMAIN     Домен для веб-панели (если не указан — запрашивается интерактивно)
+  HY2_PANEL_EMAIL      Email для сертификатов Let's Encrypt (опционально)
+  HY2_PANEL_TLS        acme (по умолчанию) или internal (локальный CA Caddy для тестов)
+  HY2_SKIP_CADDY       0 (по умолчанию) или 1 (не ставить и не настраивать Caddy)
+  HY2_PORT             UDP-порт Hysteria 2 (по умолчанию 443)
+  HY2_STATS_PORT       TCP-порт API статистики на 127.0.0.1 (по умолчанию 9999)
+  HY2_SNI              SNI самоподписанного сертификата Hysteria (по умолчанию bing.com)
+  HY2_HOST             Внешний адрес сервера для клиентских ссылок (автоопределение)
+  HY2_SKIP_SERVER      0 (по умолчанию) или 1 (установка/обновление только панели)
+  HY2_INSTALLER_SHA256 Опциональная проверка SHA-256 скрипта get.hy2.sh
 EOF
 }
 [[ $EUID == 0 ]] || die "Запустите sudo ./install.sh"
@@ -16,31 +25,52 @@ PANEL_DATA="${PANEL_DATA:-/etc/hy2-panel}"
 DEST="${PANEL_DEST:-/opt/hy2-panel}"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
 UNIT="$UNIT_DIR/hy2-panel.service"
+CADDYFILE="${CADDYFILE:-/etc/caddy/Caddyfile}"
 CFG="$CONF_DIR/config.yaml"
 PORT="${HY2_PORT:-443}"
 STATS_PORT="${HY2_STATS_PORT:-9999}"
 SNI="${HY2_SNI:-bing.com}"
 SKIP="${HY2_SKIP_SERVER:-0}"
+SKIP_CADDY="${HY2_SKIP_CADDY:-0}"
+DOMAIN="${HY2_PANEL_DOMAIN:-}"
+PANEL_EMAIL="${HY2_PANEL_EMAIL:-}"
+PANEL_TLS_EXPLICIT="${HY2_PANEL_TLS:-}"
+PANEL_TLS="${HY2_PANEL_TLS:-acme}"
 INSTALLER_SHA="${HY2_INSTALLER_SHA256:-}"
 LISTEN=""
 RESET=0
+expect_domain=0
 for arg in "$@"; do
+  if (( expect_domain )); then
+    DOMAIN="$arg"
+    expect_domain=0
+    continue
+  fi
   case "$arg" in
     -h|--help) usage; exit 0 ;;
     --reset-password) RESET=1 ;;
+    --domain) expect_domain=1 ;;
+    --domain=*) DOMAIN="${arg#--domain=}" ;;
     -*) die "Неизвестный параметр: $arg" ;;
     *) [[ -z "$LISTEN" ]] || die "Укажите только один адрес"; LISTEN="$arg" ;;
   esac
 done
+(( ! expect_domain )) || die "Укажите значение после --domain"
 [[ "$SKIP" == 0 || "$SKIP" == 1 ]] || die "HY2_SKIP_SERVER должен быть 0 или 1"
-for path in "$CONF_DIR" "$PANEL_DATA" "$DEST" "$UNIT_DIR"; do
+[[ "$SKIP_CADDY" == 0 || "$SKIP_CADDY" == 1 ]] || die "HY2_SKIP_CADDY должен быть 0 или 1"
+[[ "$PANEL_TLS" == acme || "$PANEL_TLS" == internal ]] || die "HY2_PANEL_TLS должен быть acme или internal"
+for path in "$CONF_DIR" "$PANEL_DATA" "$DEST" "$UNIT_DIR" "$CADDYFILE"; do
   [[ "$path" =~ ^/[a-zA-Z0-9_./-]+$ && "$path/" != */../* ]] || die "Проверьте пути установки"
 done
+if [[ -n "$PANEL_EMAIL" && ! "$PANEL_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
+  die "Проверьте HY2_PANEL_EMAIL"
+fi
 [[ -s "$HERE/server.py" && -s "$HERE/index.html" ]] || die "Нет файлов панели"
 command -v systemctl >/dev/null && [[ -d /run/systemd/system ]] || die "Требуется запущенный systemd"
 exec 9>/run/hy2-panel-install.lock
 flock -n 9 || die "Установка уже выполняется"
-old_listen=
+
+old_listen=""
 if [[ -f "$UNIT" ]]; then
   old_listen=$(awk '/^ExecStart=/ {for(i=1;i<=NF;i++){if($i=="--listen" && i<NF) print $(i+1); else if($i~/^--listen=/) print substr($i,10)}}' "$UNIT")
   LISTEN=${LISTEN:-$old_listen}
@@ -48,6 +78,34 @@ if [[ -f "$UNIT" ]]; then
 fi
 LISTEN=${LISTEN:-127.0.0.1:8787}
 [[ "$LISTEN" =~ ^([0-9.]+|localhost):[0-9]+$ ]] || die "Ожидается IPv4:порт"
+if [[ "$SKIP_CADDY" == 0 && ! "$LISTEN" =~ ^(127\.0\.0\.1|localhost):[0-9]+$ ]]; then
+  die "При работе через Caddy адрес панели должен быть локальным (127.0.0.1:порт)"
+fi
+
+old_domain=""
+old_tls=""
+if [[ -f "$CADDYFILE" ]] && grep -qx '# Managed by hy2-panel' "$CADDYFILE"; then
+  old_domain=$(awk '/^# hy2-panel-domain:/ {print $3; exit}' "$CADDYFILE")
+  old_tls=$(awk '/^# hy2-panel-tls:/ {print $3; exit}' "$CADDYFILE")
+fi
+if [[ -z "$PANEL_TLS_EXPLICIT" && ( "$old_tls" == acme || "$old_tls" == internal ) ]]; then
+  PANEL_TLS="$old_tls"
+fi
+if [[ "$SKIP_CADDY" == 0 ]]; then
+  DOMAIN="${DOMAIN:-$old_domain}"
+  if [[ -z "$DOMAIN" ]]; then
+    if [[ -t 0 ]]; then
+      read -r -p "Домен для веб-панели (например panel.example.com): " DOMAIN
+    else
+      die "Укажите домен панели: sudo ./install.sh --domain panel.example.com (или HY2_PANEL_DOMAIN=...)"
+    fi
+  fi
+  DOMAIN="${DOMAIN,,}"
+  DOMAIN="${DOMAIN%.}"
+  [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ && ! "$DOMAIN" =~ ^[0-9.]+$ ]] ||
+    die "Неверный домен панели: $DOMAIN"
+fi
+
 [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$PORT >= 1 && 10#$PORT <= 65535 )) || die "Неверный UDP-порт"
 PORT=$((10#$PORT))
 [[ "$STATS_PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$STATS_PORT >= 1 && 10#$STATS_PORT <= 65535 )) || die "Неверный порт статистики"
@@ -78,23 +136,28 @@ for c in curl openssl ss; do command -v "$c" >/dev/null || die "Нет $c"; done
 
 panel=hy2-panel.service
 hy=hysteria-server.service
+caddy_svc=caddy.service
 active() { systemctl is-active --quiet "$1"; }
 enabled() { systemctl is-enabled --quiet "$1"; }
-pa=0 pe=0 ha=0 he=0
+pa=0 pe=0 ha=0 he=0 ca=0 ce=0
 active "$panel" && pa=1
 enabled "$panel" && pe=1
 active "$hy" && ha=1
 enabled "$hy" && he=1
+active "$caddy_svc" && ca=1
+enabled "$caddy_svc" && ce=1
 if (( fresh && ha )); then die "Активная Hysteria использует другую конфигурацию"; fi
 if [[ $SKIP == 0 && ! -x /usr/local/bin/hysteria ]] && ! command -v hysteria >/dev/null; then
   (( fresh )) || die "Конфигурация существует, но Hysteria не найдена. Восстановите бинарный файл или задайте HY2_SKIP_SERVER=1"
 fi
-# Проверяем привязку TCP до создания пароля. Работающая панель проверяется после остановки.
+# Проверяем привязку портов до создания пароля. Работающая панель проверяется после остановки.
 check_ports() {
-  /usr/bin/python3 - "$LISTEN" "$1" "$2" "$PORT" "$STATS_PORT" <<'PY'
+  /usr/bin/python3 - "$LISTEN" "$1" "$2" "$PORT" "$STATS_PORT" "$SKIP_CADDY" "$ca" <<'PY'
 import errno, ipaddress, socket, sys
 host, port = sys.argv[1].split(':')
-stats_port = int(sys.argv[5])
+panel_active, is_fresh = sys.argv[2], sys.argv[3]
+hy_port, stats_port = int(sys.argv[4]), int(sys.argv[5])
+skip_caddy, caddy_active = sys.argv[6], sys.argv[7]
 host = '127.0.0.1' if host == 'localhost' else str(ipaddress.IPv4Address(host))
 if not 1 <= int(port) <= 65535:
     sys.exit('Неверный порт панели')
@@ -110,24 +173,27 @@ def check(family, kind, addr, p):
                 s.listen(1)
         except OSError as e:
             sys.exit(f'Порт {p} недоступен ({e.strerror})')
-if sys.argv[2] == '0':
+if panel_active == '0':
     check(socket.AF_INET, socket.SOCK_STREAM, host, int(port))
-if sys.argv[3] == '1':
-    check(socket.AF_INET, socket.SOCK_DGRAM, '', int(sys.argv[4]))
+if is_fresh == '1':
+    check(socket.AF_INET, socket.SOCK_DGRAM, '', hy_port)
     try:
-        check(socket.AF_INET6, socket.SOCK_DGRAM, '::', int(sys.argv[4]))
+        check(socket.AF_INET6, socket.SOCK_DGRAM, '::', hy_port)
     except OSError as e:
         if e.errno not in (errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL):
-            sys.exit(f'Порт {sys.argv[4]} IPv6 недоступен ({e.strerror})')
+            sys.exit(f'Порт {hy_port} IPv6 недоступен ({e.strerror})')
     check(socket.AF_INET, socket.SOCK_STREAM, '127.0.0.1', stats_port)
     if int(port) == stats_port and host in ('127.0.0.1', '0.0.0.0'):
         sys.exit(f'Порт {stats_port} занят API статистики')
+if skip_caddy == '0' and caddy_active == '0':
+    check(socket.AF_INET, socket.SOCK_STREAM, '0.0.0.0', 80)
+    check(socket.AF_INET, socket.SOCK_STREAM, '0.0.0.0', 443)
 PY
 }
 check_ports "$pa" "$fresh"
 tmp=$(mktemp -d)
 files=()
-panel_changed=0 hy_changed=0 done_ok=0
+panel_changed=0 hy_changed=0 caddy_changed=0 done_ok=0
 backup() {
   local file=$1 n=${#files[@]}
   [[ ! -L "$file" && ( ! -e "$file" || -f "$file" ) ]] || die "Нестандартный файл: $file"
@@ -150,12 +216,56 @@ wait_api() {
   for _ in {1..10}; do ready "$1" && return 0; sleep 1; done
   return 1
 }
+wait_caddy_internal() {
+  local dom="$1"
+  for _ in {1..10}; do
+    active "$caddy_svc" &&
+      curl --noproxy '*' --resolve "$dom:443:127.0.0.1" -k -fsS --max-time 3 "https://$dom/api/session" 2>/dev/null |
+      /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(not (d.get("authed") is False and d.get("version")))' 2>/dev/null &&
+      return 0
+    sleep 1
+  done
+  return 1
+}
+install_caddy() {
+  echo "Установка Caddy"
+  if command -v apt-get >/dev/null; then
+    apt-get update -qq
+    if apt-cache show caddy >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy
+    else
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https curl gnupg
+      curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 30 \
+        https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o "$tmp/caddy.gpg"
+      gpg --batch --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg "$tmp/caddy.gpg"
+      curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 30 \
+        https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o /etc/apt/sources.list.d/caddy-stable.list
+      chmod 644 /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
+      apt-get update -qq
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy
+    fi
+  elif command -v dnf >/dev/null; then
+    dnf install -y 'dnf-command(copr)' || true
+    dnf copr enable -y @caddy/caddy || true
+    dnf install -y caddy
+  elif command -v yum >/dev/null; then
+    yum install -y yum-plugin-copr || true
+    yum copr enable -y @caddy/caddy || true
+    yum install -y caddy
+  else
+    die "Не удалось автоматически установить Caddy. Установите его вручную или задайте HY2_SKIP_CADDY=1"
+  fi
+}
 rollback() {
   local rc=$? n failed=0
   trap - EXIT INT TERM
   set +e
   if (( ! done_ok )); then
     echo "Установка прервана. Восстанавливаю файлы и службы." >&2
+    if (( caddy_changed )); then
+      (( ca )) || systemctl stop "$caddy_svc" 2>/dev/null || failed=1
+      (( ce )) || systemctl disable "$caddy_svc" 2>/dev/null || failed=1
+    fi
     if (( panel_changed )); then
       systemctl stop "$panel" 2>/dev/null || true
       (( pe )) || systemctl disable "$panel" 2>/dev/null
@@ -180,6 +290,10 @@ rollback() {
           active "$panel" || failed=1
         fi
       fi
+    fi
+    if (( caddy_changed && ca )); then
+      systemctl reset-failed "$caddy_svc" 2>/dev/null || true
+      systemctl restart "$caddy_svc" || failed=1
     fi
     rc=1
   fi
@@ -296,7 +410,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/bin/python3 $DEST/server.py --listen $LISTEN --data $PANEL_DATA
+ExecStart=/usr/bin/python3 $DEST/server.py --listen $LISTEN --data $PANEL_DATA --trust-proxy
 Restart=on-failure
 UMask=0077
 User=root
@@ -310,14 +424,71 @@ systemctl restart "$panel"
 url="$(norm_url "$LISTEN")"
 wait_api "$url" || die "Нет ответа от API панели, проверьте journalctl -u $panel"
 if (( ! SKIP )); then active "$hy" || die "Hysteria остановилась"; fi
-done_ok=1
-if (( fresh )) && command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; then
-  ufw allow "$PORT/udp" || echo "Предупреждение: не удалось добавить правило UFW для UDP $PORT" >&2
+
+if [[ "$SKIP_CADDY" == 0 ]]; then
+  caddy_installed_now=0
+  if ! command -v caddy >/dev/null; then
+    install_caddy
+    caddy_installed_now=1
+  fi
+  if (( ! caddy_installed_now )) && [[ -s "$CADDYFILE" ]] &&
+     ! grep -qx '# Managed by hy2-panel' "$CADDYFILE" &&
+     ! grep -q 'The Caddyfile is an easy way to configure your Caddy web server\.' "$CADDYFILE"; then
+    die "Найден пользовательский $CADDYFILE. Настройте проксирование на $LISTEN вручную или задайте HY2_SKIP_CADDY=1"
+  fi
+  mkdir -p "$(dirname "$CADDYFILE")"
+  backup "$CADDYFILE"
+  backend_addr="${LISTEN/#localhost:/127.0.0.1:}"
+  {
+    echo "# Managed by hy2-panel"
+    echo "# hy2-panel-domain: $DOMAIN"
+    echo "# hy2-panel-tls: $PANEL_TLS"
+    echo "{"
+    echo "    servers {"
+    echo "        protocols h1 h2"
+    echo "    }"
+    if [[ -n "$PANEL_EMAIL" ]]; then
+      echo "    email $PANEL_EMAIL"
+    fi
+    echo "}"
+    echo ""
+    echo "$DOMAIN {"
+    if [[ "$PANEL_TLS" == internal ]]; then
+      echo "    tls internal"
+    fi
+    echo "    reverse_proxy $backend_addr"
+    echo "}"
+  } >"$tmp/Caddyfile"
+  caddy validate --config "$tmp/Caddyfile" --adapter caddyfile >/dev/null || die "Ошибка конфигурации Caddy"
+  caddy_changed=1
+  install -m 644 "$tmp/Caddyfile" "$CADDYFILE"
+  systemctl enable "$caddy_svc"
+  systemctl restart "$caddy_svc"
+  active "$caddy_svc" || die "Caddy не запустился, проверьте journalctl -u $caddy_svc"
+  ss -H -ltn 'sport = :443' | grep -q . || die "Caddy не слушает TCP 443"
+  if [[ "$PANEL_TLS" == internal ]]; then
+    wait_caddy_internal "$DOMAIN" || die "Нет HTTPS-ответа через Caddy на https://$DOMAIN/api/session"
+  fi
 fi
-echo "Hy2 Panel установлена: $url"
+
+done_ok=1
+if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; then
+  if (( fresh )); then
+    ufw allow "$PORT/udp" || echo "Предупреждение: не удалось добавить правило UFW для UDP $PORT" >&2
+  fi
+  if [[ "$SKIP_CADDY" == 0 ]]; then
+    ufw allow 80/tcp || echo "Предупреждение: не удалось добавить правило UFW для TCP 80" >&2
+    ufw allow 443/tcp || echo "Предупреждение: не удалось добавить правило UFW для TCP 443" >&2
+  fi
+fi
+if [[ "$SKIP_CADDY" == 0 ]]; then
+  echo "Hy2 Panel установлена: https://$DOMAIN"
+  if [[ "$PANEL_TLS" == acme ]]; then
+    echo "Убедитесь, что A-запись $DOMAIN указывает на IP сервера и открыты TCP 80/443 — Caddy выпустит сертификат Let's Encrypt автоматически."
+  fi
+else
+  echo "Hy2 Panel установлена (локальный backend): $url"
+fi
 if [[ -n "$PW" ]]; then echo "Пароль администратора: $PW"
 else echo "Пароль сохранён. Для сброса запустите sudo ./install.sh --reset-password"; fi
-if [[ "$LISTEN" == 127.0.0.1:* || "$LISTEN" == localhost:* ]]; then
-  echo "SSH-туннель: ssh -L ${LISTEN##*:}:127.0.0.1:${LISTEN##*:} root@<адрес сервера>"
-fi
 if (( fresh )); then echo "Hysteria 2: UDP $PORT, user1. Ссылка доступна в панели."; fi

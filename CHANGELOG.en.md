@@ -2,6 +2,13 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.4.0
+- Domain HTTPS access (`https://<domain>/`) without an SSH tunnel: `install.sh` automatically installs and configures Caddy with Let's Encrypt.
+- Caddy disables HTTP/3 (`protocols h1 h2`) so UDP 443 remains free for Hysteria 2. The panel binds only to `127.0.0.1:8787` with `--trust-proxy` (enabling `Secure` session cookies).
+- Added `--domain` / `--domain=`, `HY2_PANEL_DOMAIN`, `HY2_PANEL_EMAIL`, `HY2_PANEL_TLS` (`acme`/`internal`), `HY2_SKIP_CADDY`, interactive domain prompt, domain/TLS preservation on reinstall, TCP 80/443 port checks, UFW rules, and Caddy rollback on failure.
+- Hardened `_client_ip()` in `server.py` to use the rightmost `X-Forwarded-For` entry from a trusted loopback proxy (prevents rate-limit IP spoofing).
+- Expanded tests: `tests/test_api.py` covers `--trust-proxy` (`Secure` cookie and `X-Forwarded-For`), and `tests/install-ubuntu.sh` verifies real domain HTTPS access through Caddy on Ubuntu 24.04.
+
 ## 0.3.1
 - Security hardening: `config_path`, `service` and `binary` are now read-only in the web API (configured via `--config`/`--service`/`--binary` flags or `panel.json`), added validation for `public_host`/`sni`/`pin_sha256`/`cn`, systemd unit validation with `--`, server-side session revocation on logout, `--secure-cookie` and `--trust-proxy` options, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, tighter CSP, `15s` socket timeout, `Content-Length` limits, atomic writes without TOCTOU windows, and loopback-only stats API (SSRF/redirect protection).
 - Self-signed certificates now include `subjectAltName` and use `pinSHA256` without `insecure=1`; ACME links omit `pinSHA256`/`insecure`.

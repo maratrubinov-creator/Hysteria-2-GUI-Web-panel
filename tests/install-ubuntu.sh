@@ -3,17 +3,30 @@
 set -euo pipefail
 [[ "${HY2_TEST_VM:-}" == 1 && $EUID == 0 && ! -e /etc/hy2-panel && ! -e /etc/hysteria ]] || exit 1
 export HY2_HOST=example.com
+export HY2_PANEL_DOMAIN=panel.example.com
+export HY2_PANEL_TLS=internal
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cp /etc/hosts "$work/hosts.bak"
+cleanup() {
+  cp "$work/hosts.bak" /etc/hosts 2>/dev/null || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+echo "127.0.0.1 $HY2_PANEL_DOMAIN" >>/etc/hosts
 cp install.sh server.py index.html "$work/"
 cd "$work"
 panel=/etc/hy2-panel/panel.json
 cfg=/etc/hysteria/config.yaml
-api=http://127.0.0.1:18787/api
+caddyfile=/etc/caddy/Caddyfile
+https_url="https://$HY2_PANEL_DOMAIN"
+api="$https_url/api"
 fail_install() {
   if bash install.sh "$@" >"$work/out" 2>&1; then echo "Ожидался отказ"; exit 1; fi
   if grep -q 'Hy2 Panel установлена' "$work/out"; then exit 1; fi
 }
+echo "Missing domain in non-interactive mode"
+HY2_PANEL_DOMAIN= fail_install </dev/null
+grep -q 'Укажите домен панели' "$work/out"
 echo "Existing config without binary"
 mkdir /etc/hysteria
 echo 'listen: :15555' > "$cfg"
@@ -41,21 +54,32 @@ chmod +x mock/curl
 PATH="$work/mock:$PATH" fail_install
 test ! -e "$cfg"
 test ! -e "$panel"
-echo "Fresh installation"
+echo "Fresh installation with Caddy HTTPS"
 bash install.sh 127.0.0.1:18787 >first
+grep -q "https://$HY2_PANEL_DOMAIN" first
+if grep -q 'ssh -L' first; then echo "SSH-туннель не должен упоминаться"; exit 1; fi
 systemctl is-active --quiet hy2-panel
 systemctl is-active --quiet hysteria-server
+systemctl is-active --quiet caddy
 ss -H -lun 'sport = :443' | grep -q .
+ss -H -ltn 'sport = :80' | grep -q .
+ss -H -ltn 'sport = :443' | grep -q .
+if ss -H -lunp 'sport = :443' | grep -q caddy; then echo "Caddy не должен слушать UDP 443"; exit 1; fi
 openssl x509 -in /etc/hysteria/server.crt -noout -checkend 3600
 openssl x509 -in /etc/hysteria/server.crt -noout -text | grep -q 'DNS:bing.com'
+redir_code=$(curl --noproxy '*' --resolve "$HY2_PANEL_DOMAIN:80:127.0.0.1" -s -o /dev/null -w '%{http_code}' "http://$HY2_PANEL_DOMAIN/")
+[[ "$redir_code" == 308 || "$redir_code" == 301 ]]
+caddy_ca=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
+test -s "$caddy_ca"
 login() {
-  /usr/bin/python3 - "$1" "$api" "${2:-0}" <<'PY'
-import json,sys,urllib.error,urllib.request
-pw_file, api, full = sys.argv[1], sys.argv[2], sys.argv[3] == '1'
+  /usr/bin/python3 - "$1" "$api" "$caddy_ca" "${2:-0}" <<'PY'
+import json,ssl,sys,urllib.error,urllib.request
+pw_file, api, ca_file, full = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == '1'
 base = api.rsplit('/api', 1)[0]
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+ctx = ssl.create_default_context(cafile=ca_file)
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
 password=next(l.split(': ',1)[1].strip() for l in open(pw_file, encoding='utf-8') if l.startswith('Пароль администратора:'))
-with opener.open(base + '/', timeout=5) as res:
+with opener.open(base + '/', timeout=10) as res:
     html = res.read().decode('utf-8')
     assert res.status == 200
     assert 'text/html' in (res.getheader('Content-Type') or '')
@@ -64,9 +88,11 @@ with opener.open(base + '/', timeout=5) as res:
     assert res.getheader('Content-Security-Policy')
     assert '<title>Hy2 Panel</title>' in html
 req=urllib.request.Request(api+'/login',json.dumps({'password':password}).encode(),{'Content-Type':'application/json'})
-with opener.open(req,timeout=5) as res:
-    assert res.status==200 and res.getheader('Set-Cookie')
-    cookie=res.getheader('Set-Cookie').split(';')[0]
+with opener.open(req,timeout=10) as res:
+    sc = res.getheader('Set-Cookie') or ''
+    assert res.status==200 and sc
+    assert 'HttpOnly' in sc and 'SameSite=Strict' in sc and 'Secure' in sc, sc
+    cookie=sc.split(';')[0]
 def get(path):
     r=urllib.request.Request(api+path,headers={'Cookie':cookie})
     with opener.open(r,timeout=10) as res:
@@ -122,11 +148,13 @@ login first
 cp "$cfg" old.yaml
 cp /etc/hysteria/server.key old.key
 cp "$panel" old.json
-echo "Repeat installation"
-bash install.sh >second
+cp "$caddyfile" old.caddy
+echo "Repeat installation preserves domain and TLS mode"
+HY2_PANEL_DOMAIN= HY2_PANEL_TLS= bash install.sh >second
 cmp "$panel" old.json
 cmp "$cfg" old.yaml
 cmp /etc/hysteria/server.key old.key
+cmp "$caddyfile" old.caddy
 login first
 echo "Failed update and rollback"
 cp server.py good.py
@@ -135,15 +163,16 @@ fail_install --reset-password
 grep -q 'Нет ответа от API панели' "$work/out"
 cmp /opt/hy2-panel/server.py good.py
 cmp "$panel" old.json
+cmp "$caddyfile" old.caddy
 cp good.py server.py
-curl --retry 5 --retry-connrefused -fsS "$api/session" >/dev/null
+curl --retry 5 --retry-connrefused -fsS "http://127.0.0.1:18787/api/session" >/dev/null
 login first
 echo "Panel-only recovery"
 HY2_SKIP_SERVER=1 bash install.sh --reset-password >reset
 if cmp -s "$panel" old.json; then exit 1; fi
 cmp "$cfg" old.yaml
 if journalctl -u hy2-panel --no-pager | grep -q 'Пароль администратора:'; then exit 1; fi
-echo "Live panel mutations, backup and logout"
+echo "Live panel mutations, backup and logout over HTTPS"
 login reset 1
 systemctl is-active --quiet hysteria-server
 echo "OK"

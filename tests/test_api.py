@@ -296,6 +296,73 @@ class Api(unittest.TestCase):
         st, _, _ = self.call("/api/login", "POST", {"password": new_pw}, auth=False)
         self.assertEqual(st, 429)
 
+    def test_08_trust_proxy_secure_cookie_and_xff(self):
+        port = free_port()
+        tmp = tempfile.TemporaryDirectory()
+        proc = subprocess.Popen(
+            [
+                sys.executable, str(ROOT / "server.py"),
+                "--listen", f"127.0.0.1:{port}",
+                "--data", tmp.name + "/data",
+                "--config", tmp.name + "/hy.yaml",
+                "--trust-proxy",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        try:
+            pw = None
+            for line in proc.stdout:
+                if "Пароль администратора" in line:
+                    pw = line.split(":", 1)[1].strip()
+                if line.startswith("Hy2 Panel:"):
+                    break
+            self.assertTrue(pw)
+            threading.Thread(target=lambda: [None for _ in proc.stdout], daemon=True).start()
+            base = f"http://127.0.0.1:{port}"
+
+            def req(body, hdrs):
+                r = urllib.request.Request(
+                    base + "/api/login",
+                    data=json.dumps(body).encode(),
+                    headers={"Content-Type": "application/json", **hdrs},
+                    method="POST",
+                )
+                try:
+                    resp = self.opener.open(r, timeout=5)
+                except urllib.error.HTTPError as e:
+                    resp = e
+                resp.read()
+                return resp.status, resp.headers
+
+            # X-Forwarded-Proto: https -> Secure cookie
+            st, h = req({"password": pw}, {"X-Forwarded-Proto": "https", "X-Forwarded-For": "198.51.100.1"})
+            self.assertEqual(st, 200)
+            self.assertIn("Secure", h.get("Set-Cookie", ""))
+
+            # Подмена левого IP в X-Forwarded-For не обходит rate limit (берётся правый IP от прокси)
+            for i in range(5):
+                st, _ = req({"password": "wrong"}, {"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.10"})
+                self.assertEqual(st, 403)
+            st, _ = req({"password": pw}, {"X-Forwarded-For": "10.0.0.99, 203.0.113.10"})
+            self.assertEqual(st, 429)
+            # Другой реальный клиент (правый IP) не заблокирован
+            st, _ = req({"password": pw}, {"X-Forwarded-For": "203.0.113.20"})
+            self.assertEqual(st, 200)
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(5)
+            if proc.stdout:
+                proc.stdout.close()
+            tmp.cleanup()
+
 
 if __name__ == "__main__":
     unittest.main()

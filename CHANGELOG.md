@@ -2,6 +2,23 @@
 
 **Русский** · [English](CHANGELOG.en.md)
 
+## 0.4.0
+- Доступ к веб-панели по домену (`https://<домен>/`) без SSH-туннеля: `install.sh` автоматически ставит и настраивает Caddy с сертификатом Let's Encrypt.
+- В Caddy отключён HTTP/3 (`protocols h1 h2`), чтобы не конфликтовать с Hysteria 2 за порт UDP 443. Панель слушает только `127.0.0.1:8787` с `--trust-proxy` (выставляется флаг `Secure` на cookie).
+- Добавлены флаги `--domain` / `--domain=`, переменные `HY2_PANEL_DOMAIN`, `HY2_PANEL_EMAIL`, `HY2_PANEL_TLS` (`acme`/`internal`), `HY2_SKIP_CADDY`, интерактивный запрос домена, сохранение домена и режима TLS при повторной установке, проверка портов TCP 80/443, правила UFW и откат конфигурации Caddy при сбое.
+- Усилен `_client_ip()` в `server.py`: используется правый адрес из `X-Forwarded-For` от доверенного loopback-прокси (защита от подмены IP при ограничении попыток входа).
+- Расширены тесты: `tests/test_api.py` проверяет `--trust-proxy` (`Secure` cookie и `X-Forwarded-For`), а `tests/install-ubuntu.sh` проверяет реальный HTTPS-доступ к панели по домену через Caddy на Ubuntu 24.04.
+
+**Установка на чистом сервере**
+
+```bash
+git clone --branch v0.4.0 --depth 1 https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel.git hy2-panel-0.4.0 &&
+cd hy2-panel-0.4.0 &&
+sudo ./install.sh --domain panel.example.com
+```
+
+[Параметры установки](https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel/blob/v0.4.0/README.md)
+
 ## 0.3.1
 - Усилена безопасность панели: `config_path`, `service` и `binary` стали только для чтения в веб-API (задаются флагами `--config`/`--service`/`--binary` или в `panel.json`), добавлена валидация `public_host`/`sni`/`pin_sha256`/`cn`, проверка имени systemd-службы и `--` перед ним, отзыв сессий при выходе, опции `--secure-cookie` и `--trust-proxy`, заголовки `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` и усиленный CSP, таймаут сокета `15s`, лимиты `Content-Length`, атомарная запись без окна TOCTOU и защита API статистики от SSRF.
 - Самоподписанные сертификаты выпускаются с `subjectAltName` и отпечатком `pinSHA256` без `insecure=1`; для ACME `pinSHA256`/`insecure` не добавляются в ссылки.

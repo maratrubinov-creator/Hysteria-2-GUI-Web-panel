@@ -670,9 +670,10 @@ function renderUsers() {
   const a = S.cfg.auth || {};
   if (a.type === 'password')
     return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
-      h('p', { class: 'sub' }, 'Сейчас используется общий пароль (auth.type=password). Можно скопировать единую ссылку или переключиться на userpass.'),
+      h('p', { class: 'sub' }, 'Сейчас используется общий пароль (auth.type=password). Можно скопировать единую ссылку, скачать файл конфигурации или переключиться на userpass.'),
       h('div', { class: 'row', style: 'flex-wrap:wrap' },
         h('button', { class: 'btn pri', onclick: () => copyUri('') }, 'Скопировать ссылку'),
+        h('button', { class: 'btn', onclick: () => openClientCfg('') }, 'Конфиг'),
         h('button', { class: 'btn', onclick: () => { S.cfg.auth = { type: 'userpass', userpass: {} }; markDirty(); renderBody(); } }, 'Переключить на userpass'),
         h('span', { class: 'spacer' })));
   if (a.type !== 'userpass')
@@ -692,6 +693,7 @@ function renderUsers() {
       h('td', { style: 'white-space:nowrap;text-align:right' },
         h('button', { class: 'btn sm', title: 'Новый пароль', onclick: () => { pw.value = rnd(20); users[cur] = pw.value; markDirty(); } }, '🎲'), ' ',
         h('button', { class: 'btn sm', onclick: () => copyUri(cur) }, 'Ссылка'), ' ',
+        h('button', { class: 'btn sm', onclick: () => openClientCfg(cur) }, 'Конфиг'), ' ',
         h('button', { class: 'btn sm bad', title: 'Удалить', onclick: () => { if (confirm('Удалить пользователя ' + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
   });
   const addUser = () => {
@@ -702,7 +704,7 @@ function renderUsers() {
   };
   const nn = h('input', { type: 'text', placeholder: 'новый пользователь', onkeydown: e => e.key === 'Enter' && addUser() });
   return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
-    h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка» копирует hysteria2:// URI (используются адрес сервера и SNI из «Настроек»; сначала сохраните изменения).'),
+    h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка» копирует hysteria2:// URI, «Конфиг» скачивает файл конфигурации (.yaml / .json). Используются сохранённые настройки.'),
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Имя'), h('th', {}, 'Пароль'), h('th', {}, ''))), tbody),
     h('div', { class: 'row', style: 'margin-top:14px' }, nn,
       h('button', { class: 'btn pri', onclick: addUser }, 'Добавить')));
@@ -720,6 +722,58 @@ async function copyUri(u) {
     const msg = (copied ? 'Скопировано' : 'Ссылка сформирована') + (warns.length ? '. Внимание: ' + warns.join('; ') : '');
     toast(msg, warns.length ? 'err' : 'ok');
   } catch (e) { toast(e.message, 'err'); }
+}
+
+async function openClientCfg(u, fmt = 'hysteria') {
+  const body = $('#body');
+  if (!body) return;
+  const old = $('#client-cfg-card', body);
+  if (old) old.remove();
+  const fmts = [
+    ['hysteria', 'Hysteria 2 (.yaml)'],
+    ['xray', 'v2rayN / v2rayNG (.json)'],
+    ['singbox', 'sing-box (.json)'],
+  ];
+  const warns = [];
+  if (S.dirty) warns.push('есть несохранённые изменения (файл по сохранённому конфигу)');
+  if (S.needsRestart) warns.push('конфиг сохранён без перезапуска службы — нажмите «Сохранить и применить»');
+  if (!S.panel.public_host) warns.push('укажите адрес сервера в «Настройках» (сейчас YOUR_HOST)');
+  const pre = h('pre', { style: 'margin-top:12px' }, 'Загрузка…');
+  const actions = h('div', { class: 'actions-end' });
+  const card = h('div', { id: 'client-cfg-card', class: 'card' },
+    h('div', { class: 'row', style: 'align-items:center;margin-bottom:8px;flex-wrap:wrap' },
+      h('h3', { style: 'margin:0' }, 'Файл конфигурации: ' + (u || 'общий пароль')),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => card.remove() }, '✕')),
+    h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-bottom:6px' },
+      fmts.map(([k, label]) =>
+        h('button', { class: 'btn sm' + (fmt === k ? ' pri' : ''), type: 'button', onclick: () => openClientCfg(u, k) }, label))),
+    warns.length ? h('div', { class: 'hint', style: 'color:var(--warn)' }, 'Внимание: ' + warns.join('; ')) : null,
+    pre,
+    actions);
+  body.append(card);
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  try {
+    const r = await api('/api/client-config?user=' + encodeURIComponent(u) + '&format=' + encodeURIComponent(fmt));
+    pre.textContent = r.content;
+    actions.replaceChildren(
+      h('button', { class: 'btn pri', type: 'button', onclick: () => {
+        const blob = new Blob([r.content], { type: r.content_type || 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = h('a', { href: url, download: r.filename });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('Скачан файл ' + r.filename);
+      } }, 'Скачать ' + r.filename),
+      h('button', { class: 'btn', type: 'button', onclick: async () => {
+        try { await navigator.clipboard.writeText(r.content); toast('Конфигурация скопирована'); }
+        catch (e) { toast('Не удалось скопировать в буфер', 'err'); }
+      } }, 'Скопировать'),
+      h('button', { class: 'btn', type: 'button', onclick: () => copyUri(u) }, 'Ссылка hysteria2://'));
+  } catch (e) {
+    pre.textContent = e.message;
+    toast(e.message, 'err');
+  }
 }
 
 /* ───────── Outbounds ───────── */
@@ -785,11 +839,27 @@ async function viewOverview(m) {
   const svcBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Загрузка состояния службы…')); m.append(svcBox);
   const stBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Загрузка статистики…')); m.append(stBox);
   const testBox = h('div', { class: 'test-box' });
+  const tlsPill = s => {
+    const t = s.tls;
+    if (!t || !t.mode) return null;
+    if (t.mode === 'acme') return h('span', { class: 'pill ok' }, 'ACME TLS');
+    if (t.mode === 'domain') {
+      const d = t.days_left;
+      const cls = d == null ? 'ok' : (d < 0 ? 'bad' : (d < 14 ? 'warn' : 'ok'));
+      const txt = 'TLS домена' + (d != null ? ` · ${d} дн.` : '');
+      return [
+        h('span', { class: 'pill ' + cls, title: t.expires_at ? ('Истекает: ' + t.expires_at) : '' }, txt),
+        t.timer ? h('span', { class: 'pill ' + (t.timer === 'active' ? 'ok' : 'warn') }, 'автообновление: ' + t.timer) : null,
+      ];
+    }
+    return h('span', { class: 'pill warn', title: t.expires_at ? ('Истекает: ' + t.expires_at) : '' }, 'Самоподписанный TLS' + (t.days_left != null ? ` · ${t.days_left} дн.` : ''));
+  };
   const paintSvc = s => { S.svc = s; svcBox.replaceChildren(h('h3', {}, 'Сервис Hysteria'),
     h('p', { class: 'sub' }, s.service + (s.version ? ' · ' + s.version : '')),
     h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
       h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad') }, s.active || '?'),
       h('span', { class: 'pill' }, 'автозапуск: ' + (s.enabled || '?')),
+      tlsPill(s),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, 'Проверить подключение'),
       ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: 'Старт', restart: 'Рестарт', stop: 'Стоп' }[a])),
@@ -809,9 +879,25 @@ async function viewOverview(m) {
         h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, 'Онлайн'), h('b', {}, onOk ? Object.keys(on).length : '—')),
         h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, '↑ Отдано клиентам'), h('b', {}, fmtB(tx))),
         h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, '↓ Получено'), h('b', {}, fmtB(rx)))),
-      users.length ? h('table', { style: 'margin-top:16px' }, h('thead', {}, h('tr', {}, ['Пользователь', 'Онлайн (устройств)', '↑', '↓'].map(x => h('th', {}, x)))),
-        h('tbody', {}, users.map(k => h('tr', {}, h('td', {}, k), h('td', {}, onOk ? (on[k] || 0) : '—'), h('td', {}, fmtB(tr[k]?.tx)), h('td', {}, fmtB(tr[k]?.rx)))))) : null);
+      users.length ? h('table', { style: 'margin-top:16px' }, h('thead', {}, h('tr', {}, ['Пользователь', 'Онлайн (устройств)', '↑', '↓', ''].map(x => h('th', {}, x)))),
+        h('tbody', {}, users.map(k => h('tr', {},
+          h('td', {}, k),
+          h('td', {}, onOk ? (on[k] || 0) : '—'),
+          h('td', {}, fmtB(tr[k]?.tx)),
+          h('td', {}, fmtB(tr[k]?.rx)),
+          h('td', { style: 'text-align:right;white-space:nowrap' },
+            onOk && (on[k] || 0) > 0
+              ? h('button', { class: 'btn sm bad', type: 'button', onclick: () => kickUser(k) }, 'Кик')
+              : null))))) : null);
   }).catch(e => stBox.textContent = e.message);
+}
+async function kickUser(u) {
+  if (!confirm('Отключить все активные сессии пользователя ' + u + '?')) return;
+  try {
+    await api('/api/kick', 'POST', { user: u });
+    toast('Пользователь ' + u + ' отключён');
+    renderBody();
+  } catch (e) { toast(e.message, 'err'); }
 }
 async function svcAct(a, paint) {
   try {

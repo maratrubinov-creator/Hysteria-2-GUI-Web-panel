@@ -578,6 +578,121 @@ class Api(unittest.TestCase):
         self.assertIsInstance(d.get("summary"), str)
         self.assertNotIn(secret_pw, json.dumps(d, ensure_ascii=False))
 
+    def test_12_client_config_and_kick(self):
+        self.assertEqual(self.call("/api/client-config?user=alice", auth=False)[0], 401)
+        ck = self.cookie or self.login()
+        self.assertEqual(self.call("/api/client-config?user=alice&format=bad", cookie=ck)[0], 400)
+
+        # Доменный доверенный сертификат (без insecure и pinSHA256 во всех форматах)
+        managed = str(self.cfg.parent / "caddy-tls" / "current" / "chain.crt")
+        dom_cfg = {
+            "listen": ":443",
+            "tls": {"cert": managed, "key": str(self.cfg.parent / "caddy-tls" / "current" / "server.key")},
+            "auth": {"type": "userpass", "userpass": {"alice": "p:1"}},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": dom_cfg}, cookie=ck)[0], 200)
+        self.assertEqual(
+            self.call("/api/panel", "POST", {
+                "public_host": "panel.example.com",
+                "sni": "panel.example.com",
+                "pin_sha256": "",
+                "insecure": False,
+            }, cookie=ck)[0],
+            200,
+        )
+        # При сертификате домена /api/panel отклоняет pin_sha256 и insecure
+        self.assertEqual(self.call("/api/panel", "POST", {"insecure": True}, cookie=ck)[0], 422)
+        self.assertEqual(self.call("/api/client-config?user=nobody&format=hysteria", cookie=ck)[0], 404)
+
+        import yaml
+        st, d_hy, _ = self.call("/api/client-config?user=alice&format=hysteria", cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertTrue(d_hy["trusted_tls"])
+        self.assertEqual(d_hy["filename"], "hy2-alice.yaml")
+        hy_obj = yaml.safe_load(d_hy["content"])
+        self.assertEqual(hy_obj["server"], "panel.example.com:443")
+        self.assertEqual(hy_obj["auth"], "alice:p:1")
+        self.assertEqual(hy_obj["tls"], {"sni": "panel.example.com"})
+
+        st, d_xr, _ = self.call("/api/client-config?user=alice&format=xray", cookie=ck)
+        self.assertEqual(st, 200)
+        xr_obj = json.loads(d_xr["content"])
+        ob_xr = xr_obj["outbounds"][0]
+        self.assertEqual(ob_xr["protocol"], "hysteria")
+        self.assertEqual(ob_xr["streamSettings"]["hysteriaSettings"]["auth"], "alice:p:1")
+        self.assertEqual(ob_xr["streamSettings"]["tlsSettings"], {"alpn": ["h3"], "serverName": "panel.example.com"})
+
+        st, d_sb, _ = self.call("/api/client-config?user=alice&format=singbox", cookie=ck)
+        self.assertEqual(st, 200)
+        sb_obj = json.loads(d_sb["content"])
+        ob_sb = sb_obj["outbounds"][0]
+        self.assertEqual(ob_sb["type"], "hysteria2")
+        self.assertEqual(ob_sb["server"], "panel.example.com")
+        self.assertEqual(ob_sb["password"], "alice:p:1")
+        self.assertEqual(ob_sb["tls"], {"enabled": True, "server_name": "panel.example.com"})
+
+        # Скачивание файла с Content-Disposition и no-store
+        req = urllib.request.Request(
+            self.base + "/api/client-config?user=alice&format=hysteria&download=1",
+            headers={"Cookie": ck},
+        )
+        with self.opener.open(req, timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn('attachment; filename="hy2-alice.yaml"', resp.headers.get("Content-Disposition", ""))
+            self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+            self.assertIn(b"panel.example.com:443", resp.read())
+
+        # Самоподписанный сертификат + Salamander obfs (без allowInsecure в Xray)
+        ss_cfg = {
+            "listen": ":8443",
+            "tls": {"cert": str(self.cfg.parent / "server.crt"), "key": str(self.cfg.parent / "server.key")},
+            "obfs": {"type": "salamander", "salamander": {"password": "obfs-pw"}},
+            "auth": {"type": "userpass", "userpass": {"alice": "p:1"}},
+            "trafficStats": {"listen": "169.254.169.254:80", "secret": "s"},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": ss_cfg}, cookie=ck)[0], 200)
+        self.assertEqual(
+            self.call("/api/panel", "POST", {
+                "pin_sha256": "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
+                "insecure": False,
+            }, cookie=ck)[0],
+            200,
+        )
+        hy_ss = yaml.safe_load(self.call("/api/client-config?user=alice&format=hysteria", cookie=ck)[1]["content"])
+        self.assertEqual(hy_ss["obfs"]["salamander"]["password"], "obfs-pw")
+        self.assertEqual(hy_ss["tls"]["pinSHA256"], "aabbccddeeff00112233445566778899")
+        xr_ss = json.loads(self.call("/api/client-config?user=alice&format=xray", cookie=ck)[1]["content"])
+        self.assertEqual(xr_ss["outbounds"][0]["streamSettings"]["tlsSettings"]["pinnedPeerCertSha256"], "aabbccddeeff00112233445566778899")
+        self.assertNotIn("allowInsecure", xr_ss["outbounds"][0]["streamSettings"]["tlsSettings"])
+        self.assertEqual(xr_ss["outbounds"][0]["streamSettings"]["finalmask"]["udp"][0]["settings"]["password"], "obfs-pw")
+        sb_ss = json.loads(self.call("/api/client-config?user=alice&format=singbox", cookie=ck)[1]["content"])
+        self.assertEqual(sb_ss["outbounds"][0]["obfs"]["password"], "obfs-pw")
+
+        # Режим auth.type=password
+        pw_cfg = {
+            "listen": ":443",
+            "acme": {"domains": ["panel.example.com"]},
+            "auth": {"type": "password", "password": "shared-pw"},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": pw_cfg}, cookie=ck)[0], 200)
+        pw_hy = yaml.safe_load(self.call("/api/client-config?user=&format=hysteria", cookie=ck)[1]["content"])
+        self.assertEqual(pw_hy["auth"], "shared-pw")
+
+        # Статус TLS в /api/service
+        st, svc, _ = self.call("/api/service", cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertIn("tls", svc)
+        self.assertEqual(svc["tls"]["mode"], "acme")
+
+        # /api/kick: авторизация, Content-Type, пустой user и защита от SSRF
+        self.assertEqual(self.call("/api/kick", "POST", {"user": "alice"}, auth=False)[0], 401)
+        self.assertEqual(self.call("/api/kick", "POST", {"user": "alice"}, auth=False, ctype="text/plain")[0], 415)
+        self.assertEqual(self.call("/api/kick", "POST", {"user": ""}, cookie=ck)[0], 400)
+        self.assertEqual(self.call("/api/config", "PUT", {"config": ss_cfg}, cookie=ck)[0], 200)
+        st, kd, _ = self.call("/api/kick", "POST", {"user": "alice"}, cookie=ck)
+        self.assertEqual(st, 502)
+        self.assertIn("локальный адрес", kd["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

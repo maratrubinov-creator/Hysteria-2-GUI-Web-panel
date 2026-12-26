@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.3.1
+- Security hardening: `config_path`, `service` and `binary` are now read-only in the web API (configured via `--config`/`--service`/`--binary` flags or `panel.json`), added validation for `public_host`/`sni`/`pin_sha256`/`cn`, systemd unit validation with `--`, server-side session revocation on logout, `--secure-cookie` and `--trust-proxy` options, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, tighter CSP, `15s` socket timeout, `Content-Length` limits, atomic writes without TOCTOU windows, and loopback-only stats API (SSRF/redirect protection).
+- Self-signed certificates now include `subjectAltName` and use `pinSHA256` without `insecure=1`; ACME links omit `pinSHA256`/`insecure`.
+- Reliability and UI: thread-safe writes, unique chronologically sorted backup names (last 30 kept), stricter `validate()`, automatic `config.yaml` rollback on failed restart, IPv6 bracketing in URIs, cleanup of orphaned YAML sections on mode switch, link button for `auth.type=password`, Refresh button and wrapped action row in Overview, and `online.error` handling.
+- Installer `install.sh`: added `HY2_STATS_PORT`, `HY2_INSTALLER_SHA256`, `-h/--help`, `--listen=` parsing, IPv6 UDP check, `HY2_HOST`/`api.ipify.org` validation, `masquerade.proxy.url` fix for `www.`/subdomains, `done_ok=1` before `ufw allow`, `network-online.target`, and `shellcheck` SC1007 fix.
+- Tests and CI: expanded `tests/test_api.py` (7 tests) and Ubuntu 24.04 E2E `tests/install-ubuntu.sh` (SAN, HTML headers, URI, logs, read-only `/api/panel`, live save + restart, backups, logout revocation), added `shellcheck` to CI, switched `releases.yml` to `actions/checkout@v4`, and used `mktemp --suffix=.js`.
+
+Verified in a live browser (8/8 checks, 0 console errors) and on Ubuntu 24.04 in CI.
+
 ## 0.3.0
 - The installer checks ports, downloads, systemd services and the panel API. Failed updates attempt to restore the previous files and service state.
 - Reinstalling preserves the panel address, password and existing Hysteria configuration. To recover access, run `sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password` from the trusted checkout. This invalidates current sessions.

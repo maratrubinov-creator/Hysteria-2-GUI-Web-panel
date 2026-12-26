@@ -4,7 +4,7 @@
 
 A lightweight web panel for a [Hysteria 2](https://v2.hysteria.network/) server: every server config parameter is edited through forms, no hand-written YAML. One Python file (`server.py`, the only dependency is PyYAML) and one HTML page.
 
-**Status:** early version 0.3.0.
+**Status:** early version 0.3.1.
 
 ## Features
 

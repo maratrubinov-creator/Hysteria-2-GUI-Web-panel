@@ -390,7 +390,7 @@ async function viewOverview(m) {
   const stBox = h('div', { class: 'card' }, 'Загрузка…'); m.append(stBox);
   const paintSvc = s => { S.svc = s; svcBox.replaceChildren(h('h3', {}, 'Сервис Hysteria'),
     h('p', { class: 'sub' }, s.service + (s.version ? ' · ' + s.version : '')),
-    h('div', { class: 'row', style: 'align-items:center' },
+    h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
       h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad'), style: 'flex:0 0 auto' }, s.active || '?'),
       h('span', { class: 'pill', style: 'flex:0 0 auto' }, 'автозапуск: ' + (s.enabled || '?')), h('span', {}),
       ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: 'Старт', restart: 'Рестарт', stop: 'Стоп' }[a])),

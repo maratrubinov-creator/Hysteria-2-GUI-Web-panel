@@ -1,10 +1,12 @@
 """Smoke- и security-тесты API панели: запускает сервер во временной папке и проверяет основное.
 Запуск: python3 -m unittest discover -s tests -v   (нужен PyYAML)
 """
+import io
 import json
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -383,6 +385,62 @@ class Api(unittest.TestCase):
             if proc.stdout:
                 proc.stdout.close()
             tmp.cleanup()
+
+    def test_09_update_helpers_and_api(self):
+        # Сравнение версий
+        self.assertLess(hy_server._ver_tuple("0.5.1"), hy_server._ver_tuple("0.6.0"))
+        self.assertGreater(hy_server._ver_tuple("v0.10.0"), hy_server._ver_tuple("0.6.0"))
+        self.assertEqual(hy_server._ver_tuple("bad"), ())
+
+        # DEFAULT_HY_CONFIG проходит validate (при заполненном пользователе)
+        cfg = json.loads(json.dumps(hy_server.DEFAULT_HY_CONFIG))
+        self.assertEqual(cfg["tls"]["sniGuard"], "dns-san")
+        self.assertTrue(cfg["sniff"]["enable"])
+        self.assertIn("reject(127.0.0.0/8)", cfg["acl"]["inline"])
+        self.assertIn("reject(169.254.0.0/16)", cfg["acl"]["inline"])
+        cfg["auth"]["userpass"]["user1"] = "secret-pass"
+        ok, msg = hy_server.validate(hy_server.dump_yaml(cfg))
+        self.assertTrue(ok, msg)
+
+        def make_tar(entries):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+                for name, data in entries.items():
+                    raw = data.encode("utf-8")
+                    ti = tarfile.TarInfo(name=name)
+                    ti.size = len(raw)
+                    tf.addfile(ti, io.BytesIO(raw))
+            return buf.getvalue()
+
+        good_srv = 'VERSION = "0.6.1"\nx = 1\n'
+        good_html = '<!DOCTYPE html><html><head><title>Hy2 Panel</title></head><body><script></script></body></html>'
+        s, h = hy_server._extract_panel_files(
+            make_tar({"repo-abc/server.py": good_srv, "repo-abc/index.html": good_html}),
+            expected_version="0.6.1",
+        )
+        self.assertIn("0.6.1", s)
+        self.assertIn("Hy2 Panel", h)
+
+        # Проверка отсева некорректных архивов
+        with self.assertRaises(ValueError):
+            hy_server._extract_panel_files(make_tar({"repo-abc/server.py": good_srv}))  # нет index.html
+        with self.assertRaises(ValueError):
+            hy_server._extract_panel_files(
+                make_tar({"repo-abc/server.py": "def broken(:\n", "repo-abc/index.html": good_html})
+            )
+        with self.assertRaises(ValueError):
+            hy_server._extract_panel_files(
+                make_tar({"repo-abc/server.py": good_srv, "repo-abc/index.html": good_html}),
+                expected_version="9.9.9",
+            )
+        with self.assertRaises(ValueError):
+            hy_server._extract_panel_files(
+                make_tar({"../server.py": good_srv, "../index.html": good_html})
+            )
+
+        # /api/update требует авторизации и JSON Content-Type
+        self.assertEqual(self.call("/api/update", auth=False)[0], 401)
+        self.assertEqual(self.call("/api/update", "POST", {}, auth=False, ctype="text/plain")[0], 415)
 
 
 if __name__ == "__main__":

@@ -2,106 +2,150 @@
 
 **Русский** · [English](README.en.md)
 
-Лёгкая веб-панель для сервера [Hysteria 2](https://v2.hysteria.network/): все параметры серверного конфига настраиваются в формах, без ручной правки YAML. Один файл на Python (`server.py`, зависимость только PyYAML) и один `index.html`.
+[![Release](https://img.shields.io/github/v/release/maratrubinov-creator/Hysteria-2-GUI-Web-panel?label=release)](https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Актуальная версия:** [v0.5.1](https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel/releases/tag/v0.5.1) (ранняя версия).
+Современная веб-панель в стиле **Fluent Design** для сервера [Hysteria 2](https://v2.hysteria.network/): все параметры настраиваются через формы без ручной правки YAML. Минимум зависимостей — один `server.py` (только PyYAML) и один `index.html`.
 
-## Возможности
-
-- **Скрытый доступ по домену с автоматическим HTTPS и маскировкой:** `install.sh` ставит Caddy (Let's Encrypt), генерирует случайный ключ пути и открывает панель только по `https://<домен>/<ключ>/`. Корень `/` и все остальные пути отдают страницу-заглушку из `/var/www/masq/index.html` (`Please wait` / `RETRYING CONNECTION`). HTTP/3 в Caddy отключён (`protocols h1 h2`), чтобы порт **UDP 443** оставался свободным для Hysteria 2.
-- **Все параметры сервера:** адрес прослушивания, свой сертификат или ACME (http, tls, dns), обфускация Salamander, QUIC, ограничения скорости, `speedTest`, `disableUDP`, авторизация (`password`, `userpass`, `http`, `command`), DNS-резолвер, sniff, ACL, outbounds (`direct`, `socks5`, `http`), маскировка (`proxy`, `file`, `string`), статистика трафика.
-- **Пользователи:** добавление, генерация паролей, копирование ссылки `hysteria2://` (в том числе для режима `auth.type=password`).
-- **Обзор:** статус службы, старт, стоп, рестарт, автозапуск, онлайн и трафик по пользователям, кнопка обновления.
-- **YAML:** предпросмотр, ручная правка, очистка устаревших секций при смене режимов, резервная копия при каждом сохранении (хранятся последние 30) и автооткат при неудачном рестарте.
-- **Логи и сертификаты:** просмотр `journalctl`, генерация самоподписанного сертификата с `subjectAltName` и отпечатком `pinSHA256` для ссылок (без `insecure=1`).
+---
 
 ## Быстрая установка
 
-Потребуются Debian или Ubuntu с systemd, Git и домен, чья DNS A-запись указывает на IP сервера. На межсетевом экране сервера и провайдера должны быть открыты **TCP 80/443** (Caddy и Let's Encrypt) и **UDP 443** (Hysteria 2).
+Потребуется чистый сервер **Debian / Ubuntu** с `systemd`, домен с A-записью на IP сервера и открытые порты **TCP 80/443** (Caddy + Let's Encrypt) и **UDP 443** (Hysteria 2).
 
 ```bash
 apt update && apt install -y git && git clone https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel.git && cd Hysteria-2-GUI-Web-panel && ./install.sh
 ```
 
-Во время установки скрипт сам спросит домен (если вы заходите не под `root`, добавьте `sudo` перед `apt` и `./install.sh`). Для неинтерактивной установки передайте `--domain panel.example.com`.
+*(Если заходите не под `root`, добавьте `sudo` перед `apt` и `./install.sh`.)*
 
-После установки сохраните выведенные в терминал данные:
-- **Ссылка на панель:** `https://panel.example.com/<случайный-ключ>/`
+Во время установки скрипт сам спросит домен, автоматически установит Hysteria 2 и Caddy, выпустит сертификаты и выведет:
+- **Ссылку на панель:** `https://<ваш-домен>/<случайный-ключ>/`
 - **Пароль администратора** (в `journalctl` не записывается)
-- **Первый пользователь Hysteria 2:** `user1` (ссылка подключения доступна в разделе «Пользователи»)
+- **Первого пользователя Hysteria 2:** `user1` (ссылка `hysteria2://` доступна в разделе «Пользователи»)
 
-> **Важно:** корень домена (`https://panel.example.com/`) и любые другие пути отдают страницу маскировки `/var/www/masq/index.html`. Обращение без конечного слэша (`/<ключ>`) перенаправляется `308` на `/<ключ>/`. Пока работает Caddy, не включайте в конфиге Hysteria `masquerade.listenHTTP`/`listenHTTPS` на TCP 80/443.
+> Корень домена (`https://<ваш-домен>/`) и любые другие пути отдают страницу маскировки из `/var/www/masq/index.html` (`Please wait` / `RETRYING CONNECTION`). Пока работает Caddy, не включайте в Hysteria `masquerade.listenHTTP`/`listenHTTPS` на TCP 80/443.
 
-## Управление и обслуживание
+---
+
+## Возможности
+
+- **Интерфейс Fluent Design:** тёмная и светлая темы (`prefers-color-scheme`), Mica/Acrylic-поверхности, переключатели Fluent Toggle Switch, адаптивная вёрстка и корректные отступы на всех экранах (включая страницу входа).
+- **Скрытый доступ по домену:** автоматический HTTPS через Caddy (Let's Encrypt) с отключённым HTTP/3 (`protocols h1 h2` — UDP 443 остаётся свободным для Hysteria 2), секретный ключ пути и страница маскировки на всех остальных URL.
+- **Полное управление Hysteria 2:** адрес, TLS/ACME (http, tls, dns), Salamander, QUIC, скорость/BBR/Brutal, авторизация (`password`, `userpass`, `http`, `command`), DNS-резолвер, sniff, ACL, outbounds (`direct`, `socks5`, `http`), маскировка, статистика.
+- **Пользователи и ссылки:** добавление, генерация паролей, копирование `hysteria2://` (включая `auth.type=password`).
+- **Обновление панели в один клик:** проверка новых релизов GitHub и обновление прямо из «Настроек панели» или командой `sudo hy2-panel-update` (с проверкой архива и автоматическим откатом при сбое).
+- **Надёжность:** предпросмотр и ручная правка YAML, очистка неактивных секций при смене режимов, последние 30 бэкапов, автооткат `config.yaml` при неудачном рестарте службы, просмотр логов `journalctl`.
+- **Сертификаты:** генерация самоподписанного EC-сертификата с `subjectAltName` и отпечатком `pinSHA256` (без `insecure=1`).
+
+---
+
+## Настройки Hysteria 2 по умолчанию
+
+При чистой установке (и в шаблоне панели) формируется безопасный и рабочий конфиг без внешних зависимостей:
+
+| Параметр | Значение | Зачем |
+| --- | --- | --- |
+| `listen` | `:443` (UDP) | Стандартный порт HTTP/3 / QUIC |
+| `tls.sniGuard` | `dns-san` | Проверяет соответствие SNI сертификату (`subjectAltName=DNS:<SNI>`) |
+| `auth.type` | `userpass` (`user1`) | Отдельные учётные записи со случайным паролем |
+| `sniff` | `enable: true`, `timeout: 2s` | Определяет домены в TLS/HTTP/QUIC для работы правил ACL |
+| `acl.inline` | `reject(127.0.0.0/8)`, `reject(::1/128)`, `reject(169.254.0.0/16)`, `reject(fe80::/10)` | Закрывает VPN-клиентам доступ к панели (`127.0.0.1:8787`), API статистики (`127.0.0.1:9999`) и облачной metadata (`169.254.169.254`) |
+| `masquerade` | `proxy` (`https://www.<SNI>`, `rewriteHost: true`) | Маскирует HTTP/3-запросы на UDP 443 под обычный сайт |
+| `trafficStats` | `127.0.0.1:9999` + случайный `secret` | Включает статистику трафика и онлайна только на loopback |
+
+В клиентские ссылки при самоподписанном сертификате подставляется `pinSHA256` без `insecure=1`.
+
+---
+
+## Обновление панели
+
+Поддерживаются три способа — во всех сохраняются домен, ключ пути, режим TLS, страница маскировки, пароль и конфиг Hysteria:
+
+1. **Из веб-интерфейса:** откройте *Настройки панели → Обновление панели* → **«Проверить обновления»** → **«Обновить до vX.Y.Z»**. Панель проверит архив, сохранит резервную копию, обновит файлы и перезапустится (с автооткатом, если служба не поднимется).
+2. **Из терминала (CLI):**
+   ```bash
+   sudo hy2-panel-update
+   # или конкретный релиз:
+   sudo hy2-panel-update --tag v0.6.0
+   ```
+3. **Из Git-копии:**
+   ```bash
+   cd Hysteria-2-GUI-Web-panel && git pull --ff-only && ./install.sh
+   ```
+
+---
+
+## Обслуживание и команды
 
 ```bash
-# Обновление (домен, ключ пути, режим TLS, страница маскировки, пароль и конфиг Hysteria сохраняются)
-git pull --ff-only && sudo ./install.sh
-
-# Смена секретного ключа пути (старый адрес сразу начнёт отдавать страницу маскировки)
+# Сменить секретный ключ пути (старый адрес сразу начнёт отдавать страницу маскировки)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path
 
-# Задание своего ключа пути (8–64 символа: латиница, цифры, _ или -)
+# Задать свой ключ пути (8–64 символа: латиница, цифры, _ или -)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --path my_custom_key_123
 
-# Смена домена панели
+# Сменить домен панели
 sudo env HY2_SKIP_SERVER=1 ./install.sh --domain new-panel.example.com
 
-# Сброс пароля администратора (действующие сеансы завершаются)
+# Сбросить пароль администратора (все текущие сеансы завершаются)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
 ```
 
-- **Своя страница маскировки:** замените `/var/www/masq/index.html` — при повторном запуске `install.sh` существующий файл сохраняется.
-- **Откат при сбое:** при ошибке установки/обновления `install.sh` пытается восстановить заменённые файлы и состояние служб (`hy2-panel`, `hysteria-server`, `caddy`). Пакеты, бинарный файл, служебная учётная запись и файлы служб официального установщика могут остаться — храните отдельную резервную копию.
-- **Готовый конфиг Hysteria:** существующий непустой `config.yaml` сохраняется. Если бинарного файла нет, восстановите его отдельно. Для нестандартной службы Hysteria или обновления одной панели используйте `HY2_SKIP_SERVER=1`.
+- **Своя страница маскировки:** замените `/var/www/masq/index.html` — при обновлениях файл не перезаписывается.
+- **Откат при сбое:** установщик восстанавливает заменённые файлы и состояние служб (`hy2-panel`, `hysteria-server`, `caddy`). Отдельную резервную копию настроек рекомендуется хранить вне сервера.
+
+---
 
 ## Параметры `install.sh`
 
-### Флаги
-
 | Флаг | Назначение |
 | --- | --- |
-| `--domain <домен>` / `--domain=<домен>` | Домен для веб-панели (если не указан в TTY — запрашивается) |
+| `--domain <домен>` / `--domain=<домен>` | Домен для веб-панели (если не задан в TTY — запрашивается) |
 | `--path <ключ>` / `--path=<ключ>` | Свой ключ пути URL (8–64 символа `[A-Za-z0-9_-]`) |
 | `--rotate-path` | Сгенерировать новый случайный ключ пути |
 | `--reset-password` | Сбросить пароль администратора и завершить сеансы |
 | `-h`, `--help` | Показать справку |
 
-### Переменные окружения (`sudo env ... ./install.sh`)
-
-| Переменная | По умолчанию | Назначение |
+| Переменная (`sudo env ...`) | По умолчанию | Назначение |
 | --- | --- | --- |
-| `HY2_PANEL_DOMAIN` | — | Домен панели (альтернатива `--domain`) |
-| `HY2_PANEL_PATH` | случайный (24 hex) | Ключ пути URL (альтернатива `--path`) |
+| `HY2_PANEL_DOMAIN` | — | Домен панели |
+| `HY2_PANEL_PATH` | случайный (24 hex) | Ключ пути URL |
 | `HY2_MASQ_DIR` | `/var/www/masq` | Каталог страницы маскировки |
-| `HY2_PANEL_EMAIL` | — | Email для уведомлений Let's Encrypt |
-| `HY2_PANEL_TLS` | `acme` | `acme` (Let's Encrypt) или `internal` (локальный CA Caddy для тестов) |
-| `HY2_SKIP_CADDY` | `0` | `1` — не ставить и не настраивать Caddy (свой HTTPS-прокси) |
+| `HY2_PANEL_EMAIL` | — | Email для Let's Encrypt |
+| `HY2_PANEL_TLS` | `acme` | `acme` (Let's Encrypt) или `internal` (локальный CA Caddy) |
+| `HY2_SKIP_CADDY` | `0` | `1` — свой HTTPS-прокси (не ставить Caddy) |
 | `HY2_SKIP_SERVER` | `0` | `1` — установка/обновление только панели |
 | `HY2_PORT` | `443` | UDP-порт Hysteria 2 |
 | `HY2_STATS_PORT` | `9999` | TCP-порт API статистики на `127.0.0.1` |
 | `HY2_SNI` | `bing.com` | SNI самоподписанного сертификата Hysteria |
-| `HY2_HOST` | автоопределение | Внешний адрес сервера для ссылок `hysteria2://` |
-| `HY2_INSTALLER_SHA256` | — | Опциональная проверка SHA-256 скрипта `get.hy2.sh` |
+| `HY2_HOST` | автоопределение | Внешний адрес для клиентских ссылок |
+| `HY2_INSTALLER_SHA256` | — | Проверка SHA-256 скрипта `get.hy2.sh` |
 
-## Файлы и службы на сервере
+---
+
+## Структура на сервере
 
 | Путь | Служба / Назначение | Порты / Права |
 | --- | --- | --- |
-| `/opt/hy2-panel/` | `hy2-panel.service` (`server.py`, `index.html`) | `127.0.0.1:8787` (TCP, `--trust-proxy`) |
-| `/etc/hy2-panel/` | `panel.json` и `backups/` (последние 30 копий) | `0600` / `0700` |
-| `/etc/hysteria/` | `hysteria-server.service` (`config.yaml`, `server.crt`, `server.key`) | UDP `443`, статистика `127.0.0.1:9999`; ключ и конфиг `0640` (группа службы) |
-| `/etc/caddy/Caddyfile` | `caddy.service` (HTTPS-прокси, HTTP/3 отключён) | TCP `80`, `443`; `0640` (группа Caddy) |
-| `/var/www/masq/index.html` | Статическая страница маскировки | `0644` |
+| `/opt/hy2-panel/` | `hy2-panel.service` (`server.py`, `index.html`) | `127.0.0.1:8787` (`--trust-proxy`) |
+| `/usr/local/bin/hy2-panel-update` | CLI-утилита обновления | `0755` |
+| `/etc/hy2-panel/` | `panel.json`, `backups/` (30 копий), `update-backup/` | `0600` / `0700` |
+| `/etc/hysteria/` | `hysteria-server.service` (`config.yaml`, `server.crt`, `server.key`) | UDP `443`, `127.0.0.1:9999`; `0640` (группа службы) |
+| `/etc/caddy/Caddyfile` | `caddy.service` (HTTPS-прокси, HTTP/3 выключен) | TCP `80`, `443`; `0640` (группа Caddy) |
+| `/var/www/masq/index.html` | Страница маскировки | `0644` |
+
+---
 
 ## Безопасность
 
-- HTTPS по домену через Caddy (автоматический Let's Encrypt) + секретный ключ пути; остальные URL отдают страницу маскировки, а `/etc/caddy/Caddyfile` защищён правами `0640`.
-- Пароль хранится как PBKDF2-SHA256 (200 000 итераций); подписанная cookie `HttpOnly; SameSite=Strict; Secure; Path=/<ключ>/` с серверным отзывом при выходе.
-- Ограничение попыток входа по реальному IP клиента (правый адрес `X-Forwarded-For` от доверенного loopback-прокси), проверка `Content-Type` против CSRF, заголовки `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` и CSP.
-- Атомарная запись конфигов, ключей и `panel.json` без окна TOCTOU; лимиты `Content-Length`, таймаут сокета `15s`.
-- API статистики работает только на loopback (`127.0.0.1`/`[::1]`) без редиректов и системных прокси.
-- `config_path`, `service` и `binary` доступны в веб-интерфейсе **только для чтения** — задаются флагами запуска или в `panel.json`.
+- HTTPS через Caddy (Let's Encrypt) + секретный ключ пути + страница маскировки на всех остальных URL; `/etc/caddy/Caddyfile` закрыт правами `0640`.
+- PBKDF2-SHA256 (200 000 итераций), подписанная cookie `HttpOnly; SameSite=Strict; Secure; Path=/<ключ>/` с серверным отзывом при выходе.
+- Rate limit по правому IP из `X-Forwarded-For` от доверенного loopback-прокси, CSRF-проверка `Content-Type`, заголовки `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, CSP.
+- Атомарная запись файлов без окна TOCTOU; loopback-only API статистики без редиректов и прокси; поля `config_path`, `service`, `binary` в веб-интерфейсе только для чтения.
+- ACL по умолчанию закрывает VPN-клиентам доступ к loopback и link-local адресам сервера.
+
+---
 
 ## Ручной запуск и разработка
 
@@ -110,7 +154,7 @@ python3 server.py --listen 127.0.0.1:8787 --data ./data --config ./config.yaml \
   [--service hysteria-server.service] [--binary hysteria] [--secure-cookie] [--trust-proxy]
 ```
 
-Локальные проверки:
+Проверки:
 
 ```bash
 pip install "pyyaml>=6.0,<7"
@@ -120,4 +164,4 @@ bash -n install.sh tools/release.sh tests/install-ubuntu.sh
 shellcheck -S warning install.sh tools/release.sh tests/install-ubuntu.sh
 ```
 
-История версий: [CHANGELOG.md](CHANGELOG.md). Лицензия: MIT.
+История версий: [CHANGELOG.md](CHANGELOG.md) · Лицензия: [MIT](LICENSE).

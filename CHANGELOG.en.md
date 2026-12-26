@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.6.0
+- **Fluent Design UI:** full Fluent 2 redesign (Mica/Acrylic surfaces, left active indicator pill, Toggle Switches, dark & light themes, fixed login screen and mobile padding).
+- **Hardened Hysteria 2 defaults:** added `tls.sniGuard: dns-san`, `sniff.enable: true`, and default ACL rules blocking loopback and link-local (`127.0.0.0/8`, `::1/128`, `169.254.0.0/16`, `fe80::/10`) to protect the panel, stats API, and cloud metadata.
+- **Panel updater:** GitHub release check and one-click update in Panel Settings (`GET/POST /api/update` with tarball validation, compile check, backup, and auto-rollback), plus the `sudo hy2-panel-update` CLI helper.
+- **README:** reworked `README.md` and `README.en.md` with clear sections for defaults, updating, options, server layout, and security.
+
 ## 0.5.1
 - Masquerade page instead of empty `404`: `install.sh` creates `/var/www/masq/index.html` (`Please wait` / `RETRYING CONNECTION`) and configures Caddy to serve it on the root and all unmatched paths (everything except the secret `/<key>/`).
 - Added `HY2_MASQ_DIR`; an existing `index.html` is preserved on reinstall.

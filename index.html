@@ -5,48 +5,382 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hy2 Panel</title>
 <style>
-:root{--bg:#0f1318;--panel:#171d25;--panel2:#1d2530;--line:#2a3441;--tx:#e6ebf2;--mut:#8b98a9;--acc:#4f9dff;--ok:#3ecf8e;--bad:#ff5d6c;--warn:#f5b84b}
-@media(prefers-color-scheme:light){:root{--bg:#f3f5f8;--panel:#fff;--panel2:#f6f8fb;--line:#dbe1ea;--tx:#1a2230;--mut:#66758a;--acc:#1f6feb}}
+:root{
+  --mica-base:#1b1b1d;
+  --mica-a:rgba(76,194,255,.10);
+  --mica-b:rgba(130,90,255,.07);
+  --acrylic:rgba(36,36,40,.78);
+  --card:rgba(42,42,46,.74);
+  --card-solid:#2b2b2f;
+  --card-subtle:rgba(255,255,255,.04);
+  --input-bg:rgba(255,255,255,.055);
+  --input-hover:rgba(255,255,255,.085);
+  --input-focus:rgba(24,24,28,.95);
+  --stroke:rgba(255,255,255,.08);
+  --stroke-strong:rgba(255,255,255,.16);
+  --stroke-top:rgba(255,255,255,.14);
+  --tx:#f5f5f7;
+  --tx2:#c8c8cf;
+  --mut:#9b9ba6;
+  --acc:#60cdff;
+  --acc-hover:#73d4ff;
+  --acc-press:#4cc2ff;
+  --acc-tx:#0a1922;
+  --acc-soft:rgba(96,205,255,.14);
+  --ok:#6ccb5f;
+  --ok-bg:rgba(108,203,95,.13);
+  --bad:#ff99a4;
+  --bad-solid:#c42b1c;
+  --bad-bg:rgba(255,153,164,.12);
+  --warn:#fce100;
+  --warn-bg:rgba(252,225,0,.12);
+  --shadow:0 8px 28px rgba(0,0,0,.32),0 2px 6px rgba(0,0,0,.20);
+  --shadow-lg:0 24px 64px rgba(0,0,0,.48),0 4px 16px rgba(0,0,0,.28);
+  --radius-card:8px;
+  --radius-ctrl:5px;
+  --font:'Segoe UI Variable Text','Segoe UI Variable','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
+  --mono:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+}
+@media(prefers-color-scheme:light){
+  :root{
+    --mica-base:#f3f3f6;
+    --mica-a:rgba(0,103,192,.09);
+    --mica-b:rgba(98,100,220,.06);
+    --acrylic:rgba(249,249,252,.80);
+    --card:rgba(255,255,255,.82);
+    --card-solid:#ffffff;
+    --card-subtle:rgba(0,0,0,.028);
+    --input-bg:rgba(255,255,255,.78);
+    --input-hover:rgba(255,255,255,.96);
+    --input-focus:#ffffff;
+    --stroke:rgba(0,0,0,.075);
+    --stroke-strong:rgba(0,0,0,.16);
+    --stroke-top:rgba(255,255,255,.9);
+    --tx:#1a1a1f;
+    --tx2:#3d3d45;
+    --mut:#60606b;
+    --acc:#0067c0;
+    --acc-hover:#1072c6;
+    --acc-press:#005aa8;
+    --acc-tx:#ffffff;
+    --acc-soft:rgba(0,103,192,.10);
+    --ok:#0f7b0f;
+    --ok-bg:rgba(15,123,15,.10);
+    --bad:#c42b1c;
+    --bad-solid:#c42b1c;
+    --bad-bg:rgba(196,43,28,.09);
+    --warn:#9d5d00;
+    --warn-bg:rgba(157,93,0,.10);
+    --shadow:0 6px 20px rgba(0,0,0,.07),0 1px 3px rgba(0,0,0,.05);
+    --shadow-lg:0 20px 56px rgba(0,0,0,.14),0 4px 12px rgba(0,0,0,.06);
+  }
+}
+
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+html,body{min-height:100%}
+body{
+  margin:0;
+  color:var(--tx);
+  font:14px/1.5 var(--font);
+  background-color:var(--mica-base);
+  background-image:
+    radial-gradient(ellipse 68% 55% at 12% 8%, var(--mica-a), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 88% 92%, var(--mica-b), transparent 70%);
+  background-attachment:fixed;
+  -webkit-font-smoothing:antialiased;
+}
 button,input,select,textarea{font:inherit;color:inherit}
-.app{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
-nav{background:var(--panel);border-right:1px solid var(--line);padding:14px 8px;position:sticky;top:0;height:100vh;overflow:auto}
-nav h1{font-size:16px;margin:4px 10px 14px}nav h1 span{color:var(--acc)}
-nav a{display:block;padding:8px 10px;border-radius:8px;color:var(--mut);cursor:pointer;margin-bottom:2px}
-nav a:hover{background:var(--panel2)}nav a.on{background:var(--acc);color:#fff}
-nav .sep{height:1px;background:var(--line);margin:10px 6px}
-main{padding:0 22px 40px;max-width:900px;width:100%}
-.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 0;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);margin-bottom:18px}
-.top h2{margin:0;font-size:18px;flex:1}
-.btn{border:1px solid var(--line);background:var(--panel2);padding:7px 13px;border-radius:8px;cursor:pointer}
-.btn:hover{border-color:var(--acc)}.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
-.btn.bad{color:var(--bad)}.btn.sm{padding:3px 9px;font-size:12px}.btn:disabled{opacity:.5;cursor:default}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
-.card h3{margin:0 0 4px;font-size:15px}.card .sub{color:var(--mut);font-size:12.5px;margin:0 0 12px}
-.f{display:grid;grid-template-columns:230px 1fr;gap:6px 14px;padding:8px 0;border-top:1px solid var(--line);align-items:start}
-.f:first-of-type{border-top:0}
-.f label{padding-top:7px;font-weight:500}.f code{color:var(--mut);font-size:11px;display:block;font-weight:400}
-.f .hint{color:var(--mut);font-size:12px;margin-top:4px}
-@media(max-width:760px){.app{grid-template-columns:1fr}nav{position:static;height:auto;display:flex;flex-wrap:wrap}.f{grid-template-columns:1fr}.f label{padding-top:0}}
-input[type=text],input[type=number],input[type=password],select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
-input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc)}
-input:disabled{opacity:.65;cursor:not-allowed}
-textarea{min-height:84px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
-.row{display:flex;gap:6px}.row>*{flex:1}.row>.btn{flex:0 0 auto}
-.sw{display:inline-flex;align-items:center;gap:8px;padding-top:6px;cursor:pointer}
-.sw input{width:18px;height:18px;accent-color:var(--acc)}
-.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;background:var(--panel2);border:1px solid var(--line)}
-.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.bad{color:var(--bad);border-color:var(--bad)}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--mut);font-weight:500}
-pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;max-height:560px;font-size:12px;margin:0;white-space:pre-wrap;word-break:break-all}
-.toast{position:fixed;right:18px;bottom:18px;background:var(--panel);border:1px solid var(--line);padding:11px 16px;border-radius:10px;max-width:420px;box-shadow:0 6px 24px #0006;z-index:9}
-.toast.err{border-color:var(--bad);color:var(--bad)}.toast.ok{border-color:var(--ok)}
-.dirty{color:var(--warn);font-size:12.5px}
-.login{max-width:340px;margin:16vh auto;padding:0 16px}
-.sub2{border-left:2px solid var(--line);margin:6px 0 6px 6px;padding-left:12px}
-.item{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:var(--panel2)}
-.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.grid3 b{display:block;font-size:20px}
+a{color:var(--acc)}
+
+/* ───────── каркас Fluent NavigationView ───────── */
+.app{display:grid;grid-template-columns:248px 1fr;min-height:100vh}
+nav{
+  background:var(--acrylic);
+  backdrop-filter:blur(28px) saturate(150%);
+  -webkit-backdrop-filter:blur(28px) saturate(150%);
+  border-right:1px solid var(--stroke);
+  padding:20px 12px 16px;
+  position:sticky;top:0;height:100vh;overflow:auto;
+  display:flex;flex-direction:column;gap:2px;
+}
+nav .brand{
+  display:flex;align-items:center;gap:10px;
+  padding:6px 12px 18px;margin-bottom:4px;
+}
+nav .brand-mark{
+  width:28px;height:28px;border-radius:7px;flex:0 0 auto;
+  background:linear-gradient(135deg,var(--acc),#8a6cff);
+  box-shadow:0 3px 10px rgba(76,194,255,.32);
+  display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;
+}
+nav h1{font-size:16px;font-weight:600;margin:0;letter-spacing:-.01em;line-height:1.15}
+nav h1 span{color:var(--acc)}
+nav .ver{display:block;font-size:11.5px;color:var(--mut);font-weight:400;margin-top:2px}
+nav a{
+  position:relative;
+  display:flex;align-items:center;
+  padding:9px 14px;border-radius:var(--radius-ctrl);
+  color:var(--tx2);cursor:pointer;text-decoration:none;
+  font-size:13.5px;transition:background .14s ease,color .14s ease;
+}
+nav a:hover{background:var(--input-hover);color:var(--tx)}
+nav a.on{background:var(--acc-soft);color:var(--tx);font-weight:600}
+nav a.on::before{
+  content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;
+  border-radius:3px;background:var(--acc);
+}
+nav .sep{height:1px;background:var(--stroke);margin:10px 8px}
+nav .nav-foot{margin-top:auto;padding-top:6px}
+nav .nav-logout:hover{background:var(--bad-bg);color:var(--bad)}
+
+/* ───────── основная область ───────── */
+main{padding:0 36px 56px;max-width:980px;width:100%;margin:0 auto}
+.top{
+  position:sticky;top:0;z-index:5;
+  background:var(--acrylic);
+  backdrop-filter:blur(24px) saturate(140%);
+  -webkit-backdrop-filter:blur(24px) saturate(140%);
+  margin:0 -36px 24px;
+  padding:18px 36px 16px;
+  display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+  border-bottom:1px solid var(--stroke);
+}
+.top h2{margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em;flex:1;min-width:160px}
+
+/* ───────── кнопки Fluent ───────── */
+.btn{
+  border:1px solid var(--stroke);
+  border-bottom-color:var(--stroke-strong);
+  background:var(--input-bg);
+  color:var(--tx);
+  padding:7px 15px;
+  border-radius:var(--radius-ctrl);
+  cursor:pointer;
+  font-size:13.5px;
+  font-weight:500;
+  line-height:1.35;
+  transition:background .12s ease,border-color .12s ease,transform .08s ease;
+  white-space:nowrap;
+}
+.btn:hover{background:var(--input-hover);border-color:var(--stroke-strong)}
+.btn:active{transform:scale(.985)}
+.btn.pri{
+  background:var(--acc);
+  border-color:var(--acc);
+  color:var(--acc-tx);
+  font-weight:600;
+}
+.btn.pri:hover{background:var(--acc-hover);border-color:var(--acc-hover)}
+.btn.pri:active{background:var(--acc-press);border-color:var(--acc-press)}
+.btn.bad{color:var(--bad)}
+.btn.bad:hover{background:var(--bad-bg);border-color:var(--bad)}
+.btn.sm{padding:4px 10px;font-size:12.5px}
+.btn:disabled{opacity:.48;cursor:not-allowed;transform:none}
+
+/* ───────── карточки Fluent Layer ───────── */
+.card{
+  background:var(--card);
+  backdrop-filter:blur(20px) saturate(140%);
+  -webkit-backdrop-filter:blur(20px) saturate(140%);
+  border:1px solid var(--stroke);
+  border-top-color:var(--stroke-top);
+  border-radius:var(--radius-card);
+  padding:22px 24px;
+  margin-bottom:16px;
+  box-shadow:var(--shadow);
+}
+.card h3{margin:0 0 6px;font-size:16px;font-weight:600;letter-spacing:-.01em}
+.card .sub{color:var(--mut);font-size:13px;margin:0 0 16px;line-height:1.5}
+.card .sub:last-child{margin-bottom:0}
+
+/* ───────── формы ───────── */
+.f{
+  display:grid;grid-template-columns:240px 1fr;gap:8px 22px;
+  padding:13px 0;border-top:1px solid var(--stroke);align-items:start;
+}
+.f:first-of-type{border-top:0;padding-top:4px}
+.f:last-child{padding-bottom:2px}
+.f label{padding-top:8px;font-weight:500;font-size:13.5px;color:var(--tx)}
+.f code{color:var(--mut);font-family:var(--mono);font-size:11.5px;display:block;font-weight:400;margin-top:2px}
+.f .hint{color:var(--mut);font-size:12px;margin-top:6px;line-height:1.45}
+
+input[type=text],input[type=number],input[type=password],select,textarea{
+  width:100%;
+  background:var(--input-bg);
+  border:1px solid var(--stroke);
+  border-bottom:1.5px solid var(--stroke-strong);
+  border-radius:var(--radius-ctrl);
+  padding:8px 12px;
+  font-size:13.5px;
+  transition:background .12s ease,border-color .12s ease,box-shadow .12s ease;
+}
+input[type=text]:hover:not(:disabled),
+input[type=number]:hover:not(:disabled),
+input[type=password]:hover:not(:disabled),
+select:hover:not(:disabled),
+textarea:hover:not(:disabled){background:var(--input-hover)}
+input:focus,select:focus,textarea:focus{
+  outline:0;
+  background:var(--input-focus);
+  border-color:var(--stroke-strong);
+  border-bottom-color:var(--acc);
+  box-shadow:0 1px 0 0 var(--acc);
+}
+input:disabled{opacity:.62;cursor:not-allowed}
+select option{background:var(--card-solid);color:var(--tx)}
+textarea{min-height:92px;resize:vertical;font-family:var(--mono);font-size:12.5px;line-height:1.5}
+
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1;min-width:0}
+.row>.btn,.row>.pill{flex:0 0 auto}
+.row>.spacer{flex:1 1 auto}
+
+/* ───────── Fluent Toggle Switch ───────── */
+.sw{
+  display:inline-flex;align-items:center;gap:10px;
+  padding-top:6px;cursor:pointer;user-select:none;font-size:13.5px;color:var(--tx2);
+}
+.sw input[type=checkbox]{
+  appearance:none;-webkit-appearance:none;
+  position:relative;width:40px;height:20px;flex:0 0 auto;margin:0;
+  border-radius:99px;
+  background:transparent;
+  border:1px solid var(--stroke-strong);
+  cursor:pointer;
+  transition:background .16s ease,border-color .16s ease;
+}
+.sw input[type=checkbox]::after{
+  content:"";position:absolute;left:3px;top:3px;
+  width:12px;height:12px;border-radius:50%;
+  background:var(--tx2);
+  transition:transform .16s cubic-bezier(.2,.8,.2,1),background .16s ease,width .12s ease;
+}
+.sw input[type=checkbox]:hover::after{background:var(--tx)}
+.sw input[type=checkbox]:checked{background:var(--acc);border-color:var(--acc)}
+.sw input[type=checkbox]:checked::after{transform:translateX(20px);background:var(--acc-tx)}
+.sw input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+/* ───────── статусные метки и таблицы ───────── */
+.pill{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:4px 11px;border-radius:99px;font-size:12.5px;font-weight:500;
+  background:var(--card-subtle);border:1px solid var(--stroke);color:var(--tx2);
+}
+.pill.ok{color:var(--ok);background:var(--ok-bg);border-color:transparent}
+.pill.bad{color:var(--bad);background:var(--bad-bg);border-color:transparent}
+.pill.warn{color:var(--warn);background:var(--warn-bg);border-color:transparent}
+
+.dirty{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:4px 10px;border-radius:99px;
+  background:var(--warn-bg);color:var(--warn);
+  font-size:12.5px;font-weight:500;
+}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--stroke);font-size:13.5px}
+th{color:var(--mut);font-weight:500;font-size:12.5px}
+tr:last-child td{border-bottom:0}
+pre{
+  background:var(--input-bg);
+  border:1px solid var(--stroke);
+  border-radius:var(--radius-ctrl);
+  padding:14px 16px;overflow:auto;max-height:520px;
+  font-family:var(--mono);font-size:12.5px;line-height:1.5;margin:0;
+  white-space:pre-wrap;word-break:break-word;
+}
+
+/* ───────── Fluent InfoBar / Toast ───────── */
+.toast{
+  position:fixed;right:24px;bottom:24px;z-index:20;
+  background:var(--acrylic);
+  backdrop-filter:blur(28px) saturate(160%);
+  -webkit-backdrop-filter:blur(28px) saturate(160%);
+  border:1px solid var(--stroke-strong);
+  border-left:4px solid var(--acc);
+  padding:12px 18px;border-radius:var(--radius-card);
+  max-width:440px;font-size:13.5px;color:var(--tx);
+  box-shadow:var(--shadow-lg);
+}
+.toast.err{border-left-color:var(--bad)}
+.toast.ok{border-left-color:var(--ok)}
+
+/* ───────── экран входа (исправлены все отступы) ───────── */
+.login-wrap{
+  min-height:100vh;
+  display:flex;align-items:center;justify-content:center;
+  padding:32px 20px;
+}
+.login-card{
+  width:100%;max-width:400px;
+  padding:36px 32px 32px;
+  margin:0;
+  box-shadow:var(--shadow-lg);
+}
+.login-head{display:flex;align-items:center;gap:12px;margin-bottom:24px}
+.login-mark{
+  width:38px;height:38px;border-radius:9px;flex:0 0 auto;
+  background:linear-gradient(135deg,var(--acc),#8a6cff);
+  box-shadow:0 4px 14px rgba(76,194,255,.35);
+  display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px;
+}
+.login-title{margin:0;font-size:21px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
+.login-sub{margin:3px 0 0;font-size:13px;color:var(--mut)}
+.login-field{display:flex;flex-direction:column;gap:7px;margin-bottom:18px}
+.login-field label{font-size:13px;font-weight:500;color:var(--tx2)}
+.login-card input[type=password]{padding:10px 12px;font-size:14px}
+.login-btn{width:100%;padding:10px 16px;font-size:14px}
+.login-foot{margin:18px 0 0;font-size:12px;color:var(--mut);text-align:center}
+
+/* ───────── элементы карточек и метрики ───────── */
+.item{
+  border:1px solid var(--stroke);
+  border-radius:var(--radius-ctrl);
+  padding:14px 16px;margin-bottom:12px;
+  background:var(--card-subtle);
+}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.metric{
+  background:var(--card-subtle);
+  border:1px solid var(--stroke);
+  border-radius:var(--radius-ctrl);
+  padding:14px 16px;
+}
+.metric .m-lbl{font-size:12.5px;color:var(--mut);margin-bottom:4px}
+.metric b{display:block;font-size:22px;font-weight:600;letter-spacing:-.02em;color:var(--tx)}
+
+.upd-box{
+  margin-top:14px;padding:14px 16px;
+  border-radius:var(--radius-ctrl);
+  border:1px solid var(--stroke);
+  background:var(--card-subtle);
+  display:flex;flex-direction:column;gap:10px;
+}
+.upd-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.upd-notes{max-height:220px;font-size:12px}
+
+.actions-end{display:flex;gap:8px;justify-content:flex-start;margin-top:14px;flex-wrap:wrap}
+
+@media(max-width:780px){
+  .app{grid-template-columns:1fr}
+  nav{
+    position:static;height:auto;flex-direction:row;flex-wrap:wrap;
+    align-items:center;gap:4px;padding:12px 14px;border-right:0;border-bottom:1px solid var(--stroke);
+  }
+  nav .brand{width:100%;padding:2px 6px 8px;margin:0}
+  nav .sep{display:none}
+  nav .nav-foot{margin:0 0 0 auto;padding:0}
+  nav a{padding:6px 10px;font-size:13px}
+  nav a.on::before{left:8px;right:8px;top:auto;bottom:0;width:auto;height:2.5px}
+  main{padding:0 16px 36px}
+  .top{margin:0 -16px 18px;padding:14px 16px}
+  .top h2{font-size:20px}
+  .card{padding:16px 16px}
+  .f{grid-template-columns:1fr;gap:6px}
+  .f label{padding-top:0}
+  .login-wrap{padding:20px 14px}
+  .login-card{padding:28px 22px 24px}
+  .toast{left:14px;right:14px;bottom:14px;max-width:none}
+}
 </style>
 </head>
 <body>
@@ -82,7 +416,7 @@ let toastT;
 function toast(msg, kind = 'ok') {
   document.querySelectorAll('.toast').forEach(e => e.remove());
   const t = h('div', { class: 'toast ' + kind }, msg); document.body.append(t);
-  clearTimeout(toastT); toastT = setTimeout(() => t.remove(), kind === 'err' ? 7000 : 3000);
+  clearTimeout(toastT); toastT = setTimeout(() => t.remove(), kind === 'err' ? 7000 : 3200);
 }
 const getP = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
 function setP(o, p, v) {
@@ -116,7 +450,7 @@ function cleanupMode(cfg, path, v) {
 const rnd = (n = 16) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); };
 
 /* ───────── состояние ───────── */
-const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, svc: {}, busy: false };
+const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, svc: {}, busy: false, upd: null };
 const markDirty = () => { if (!S.dirty) { S.dirty = true; const d = $('#dirty'); if (d) d.hidden = false; } };
 
 /* ───────── схема параметров Hysteria 2 (сервер) ───────── */
@@ -127,7 +461,7 @@ const SECTIONS = [
     { p: '_tlsmode', l: 'Источник сертификата', t: 'tlsmode' },
     { p: 'tls.cert', l: 'Файл сертификата', t: 'text', ph: '/etc/hysteria/server.crt', show: c => !c.acme },
     { p: 'tls.key', l: 'Файл ключа', t: 'text', ph: '/etc/hysteria/server.key', show: c => !c.acme },
-    { p: 'tls.sniGuard', l: 'SNI Guard', t: 'select', opts: ['', 'strict', 'disable', 'dns-san'], hint: 'Проверка SNI клиента. По умолчанию dns-san.', show: c => !c.acme },
+    { p: 'tls.sniGuard', l: 'SNI Guard', t: 'select', opts: ['', 'strict', 'disable', 'dns-san'], hint: 'Проверка SNI клиента. Рекомендуется dns-san.', show: c => !c.acme },
     { p: 'acme.domains', l: 'Домены', t: 'list', hint: 'По одному в строке.', show: c => !!c.acme },
     { p: 'acme.email', l: 'Email', t: 'text', show: c => !!c.acme },
     { p: 'acme.ca', l: 'Центр сертификации', t: 'select', opts: ['', 'letsencrypt', 'zerossl'], show: c => !!c.acme },
@@ -185,17 +519,17 @@ const SECTIONS = [
     { p: 'sniff.tcpPorts', l: 'TCP-порты', t: 'text', ph: '80,443,8000-9000', hint: 'Пусто — по умолчанию 80,443,8000-9000. «all» — все.', show: c => !!getP(c, 'sniff.enable') },
     { p: 'sniff.udpPorts', l: 'UDP-порты', t: 'text', ph: '443,80,53', show: c => !!getP(c, 'sniff.enable') },
   ]},
-  { id: 'acl', title: 'ACL', desc: 'Правила маршрутизации: действие(адрес[, протокол/порт]). Первое совпавшее правило срабатывает.', fields: [
+  { id: 'acl', title: 'ACL', desc: 'Правила маршрутизации: действие(адрес[, протокол/порт]). Первое совпавшее правило срабатывает. По умолчанию заблокирован доступ к loopback и link-local (включая metadata облака).', fields: [
     { p: 'acl.file', l: 'Файл ACL', t: 'text', ph: '/etc/hysteria/acl.txt', hint: 'Либо файл, либо inline-правила.' },
-    { p: 'acl.inline', l: 'Inline-правила', t: 'list', ph: 'reject(geoip:cn)\nreject(all, udp/443)\ndirect(all)', hint: 'По одному правилу в строке. Действия — имена из outbounds (direct, reject, …).', rows: 8 },
+    { p: 'acl.inline', l: 'Inline-правила', t: 'list', ph: 'reject(127.0.0.0/8)\nreject(::1/128)\nreject(169.254.0.0/16)\nreject(fe80::/10)\ndirect(all)', hint: 'По одному правилу в строке. Действия — имена из outbounds (direct, reject, …).', rows: 8 },
     { p: 'acl.geoip', l: 'Файл GeoIP', t: 'text', ph: '/etc/hysteria/geoip.dat' },
     { p: 'acl.geosite', l: 'Файл GeoSite', t: 'text', ph: '/etc/hysteria/geosite.dat' },
     { p: 'acl.geoUpdateInterval', l: 'Интервал обновления Geo', t: 'text', ph: '168h' },
   ]},
   { id: 'outbounds', title: 'Outbounds', custom: 'outbounds' },
-  { id: 'masq', title: 'Маскировка', desc: 'Что отвечает сервер на обычные HTTP/3-запросы (не Hysteria).', fields: [
+  { id: 'masq', title: 'Маскировка', desc: 'Что отвечает сервер на обычные HTTP/3-запросы (не Hysteria). Не занимайте TCP 80/443, если работает Caddy.', fields: [
     { p: 'masquerade.type', l: 'Тип', t: 'select', opts: ['', 'proxy', 'file', 'string'], rr: 1 },
-    { p: 'masquerade.proxy.url', l: 'URL сайта-прокси', t: 'text', ph: 'https://news.ycombinator.com/', show: c => getP(c, 'masquerade.type') === 'proxy' },
+    { p: 'masquerade.proxy.url', l: 'URL сайта-прокси', t: 'text', ph: 'https://www.bing.com', show: c => getP(c, 'masquerade.type') === 'proxy' },
     { p: 'masquerade.proxy.rewriteHost', l: 'Подменять Host', t: 'bool', show: c => getP(c, 'masquerade.type') === 'proxy' },
     { p: 'masquerade.proxy.insecure', l: 'Не проверять TLS сайта', t: 'bool', show: c => getP(c, 'masquerade.type') === 'proxy' },
     { p: 'masquerade.file.dir', l: 'Каталог со статикой', t: 'text', ph: '/var/www', show: c => getP(c, 'masquerade.type') === 'file' },
@@ -207,7 +541,7 @@ const SECTIONS = [
     { p: 'masquerade.forceHTTPS', l: 'Принудительный редирект на HTTPS', t: 'bool' },
   ]},
   { id: 'stats', title: 'Статистика', desc: 'HTTP API для трафика, онлайна и кика пользователей. Панель использует его для вкладки «Обзор».', fields: [
-    { p: 'trafficStats.listen', l: 'Адрес API', t: 'text', ph: '127.0.0.1:9999', hint: 'Слушайте только на localhost!' },
+    { p: 'trafficStats.listen', l: 'Адрес API', t: 'text', ph: '127.0.0.1:9999', hint: 'Слушайте только на localhost (127.0.0.1 или ::1)!' },
     { p: 'trafficStats.secret', l: 'Секрет', t: 'secret' },
   ]},
 ];
@@ -227,7 +561,7 @@ function field(f) {
     case 'secret': {
       const i = h('input', { type: 'password', value: val ?? '', oninput: e => set(e.target.value) });
       inp = h('div', { class: 'row' }, i,
-        h('button', { class: 'btn', type: 'button', onclick: () => i.type = i.type === 'password' ? 'text' : 'password' }, '👁'),
+        h('button', { class: 'btn', type: 'button', title: 'Показать/скрыть', onclick: () => i.type = i.type === 'password' ? 'text' : 'password' }, '👁'),
         h('button', { class: 'btn', type: 'button', onclick: () => { i.value = rnd(24); i.type = 'text'; set(i.value); } }, 'Сгенерировать'));
       break; }
     case 'bool': inp = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!val, onchange: e => set(e.target.checked, true) }), val ? 'Включено' : 'Выключено'); break;
@@ -238,7 +572,7 @@ function field(f) {
     case 'area': inp = h('textarea', { rows: 5, oninput: e => set(e.target.value) }, val ?? ''); break;
     case 'tlsmode': inp = h('select', { onchange: e => {
         if (e.target.value === 'acme') { delete cfg.tls; cfg.acme = cfg.acme || { domains: [] }; }
-        else { delete cfg.acme; cfg.tls = cfg.tls || { cert: '/etc/hysteria/server.crt', key: '/etc/hysteria/server.key' }; }
+        else { delete cfg.acme; cfg.tls = cfg.tls || { cert: '/etc/hysteria/server.crt', key: '/etc/hysteria/server.key', sniGuard: 'dns-san' }; }
         markDirty(); renderBody(); } },
       h('option', { value: 'tls', selected: !cfg.acme }, 'Свой сертификат (tls)'),
       h('option', { value: 'acme', selected: !!cfg.acme }, 'Автовыпуск (ACME / Let’s Encrypt)'));
@@ -278,10 +612,10 @@ function renderUsers() {
   if (a.type === 'password')
     return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
       h('p', { class: 'sub' }, 'Сейчас используется общий пароль (auth.type=password). Можно скопировать единую ссылку или переключиться на userpass.'),
-      h('div', { class: 'row' },
+      h('div', { class: 'row', style: 'flex-wrap:wrap' },
         h('button', { class: 'btn pri', onclick: () => copyUri('') }, 'Скопировать ссылку'),
         h('button', { class: 'btn', onclick: () => { S.cfg.auth = { type: 'userpass', userpass: {} }; markDirty(); renderBody(); } }, 'Переключить на userpass'),
-        h('span', {})));
+        h('span', { class: 'spacer' })));
   if (a.type !== 'userpass')
     return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
       h('p', { class: 'sub' }, 'Список пользователей работает только при типе авторизации «userpass». Сейчас: ' + (a.type || 'не задан') + '.'),
@@ -296,10 +630,10 @@ function renderUsers() {
       const nu = {}; Object.keys(users).forEach(k => nu[k === cur ? n : k] = users[k]); a.userpass = nu; markDirty(); renderBody(); } });
     const pw = h('input', { type: 'text', value: users[name], oninput: e => { users[cur] = e.target.value; markDirty(); } });
     tbody.append(h('tr', {}, h('td', {}, nm), h('td', {}, pw),
-      h('td', { style: 'white-space:nowrap' },
-        h('button', { class: 'btn sm', onclick: () => { pw.value = rnd(20); users[cur] = pw.value; markDirty(); } }, '🎲'), ' ',
+      h('td', { style: 'white-space:nowrap;text-align:right' },
+        h('button', { class: 'btn sm', title: 'Новый пароль', onclick: () => { pw.value = rnd(20); users[cur] = pw.value; markDirty(); } }, '🎲'), ' ',
         h('button', { class: 'btn sm', onclick: () => copyUri(cur) }, 'Ссылка'), ' ',
-        h('button', { class: 'btn sm bad', onclick: () => { if (confirm('Удалить пользователя ' + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
+        h('button', { class: 'btn sm bad', title: 'Удалить', onclick: () => { if (confirm('Удалить пользователя ' + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
   });
   const addUser = () => {
     const n = nn.value.trim();
@@ -309,9 +643,9 @@ function renderUsers() {
   };
   const nn = h('input', { type: 'text', placeholder: 'новый пользователь', onkeydown: e => e.key === 'Enter' && addUser() });
   return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
-    h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка» копирует hysteria2:// URI (используются адрес сервера и SNI из «Настроек»; ссылка строится по сохранённому конфигу — сначала сохраните).'),
+    h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка» копирует hysteria2:// URI (используются адрес сервера и SNI из «Настроек»; сначала сохраните изменения).'),
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Имя'), h('th', {}, 'Пароль'), h('th', {}, ''))), tbody),
-    h('div', { class: 'row', style: 'margin-top:12px' }, nn,
+    h('div', { class: 'row', style: 'margin-top:14px' }, nn,
       h('button', { class: 'btn pri', onclick: addUser }, 'Добавить')));
 }
 async function copyUri(u) {
@@ -345,7 +679,7 @@ function renderOutbounds() {
         markDirty();
       };
       let el;
-      if (type === 'bool') el = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!v, onchange: e => upd(e.target.checked) }), 'вкл');
+      if (type === 'bool') el = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!v, onchange: e => upd(e.target.checked) }), 'Включено');
       else if (type === 'select') el = h('select', { onchange: e => upd(e.target.value) }, opts.map(x => h('option', { value: x, selected: (v || '') === x }, x || '— по умолчанию —')));
       else el = h('input', { type: 'text', value: v ?? '', placeholder: ph || '', oninput: e => upd(e.target.value.trim()) });
       return h('div', { class: 'f' }, h('label', {}, label), h('div', {}, el));
@@ -354,9 +688,9 @@ function renderOutbounds() {
       : ty === 'socks5' ? [sub('addr', 'Адрес', 'text', '127.0.0.1:1080'), sub('username', 'Логин', 'text'), sub('password', 'Пароль', 'text')]
       : [sub('url', 'URL', 'text', 'http://user:pass@host:8080'), sub('insecure', 'Не проверять TLS', 'bool')];
     return h('div', { class: 'item' },
-      h('div', { class: 'row' },
+      h('div', { class: 'row', style: 'margin-bottom:8px' },
         h('input', { type: 'text', value: o.name || '', placeholder: 'имя (напр. direct, warp)', oninput: e => { o.name = e.target.value.trim(); markDirty(); } }),
-        h('select', { onchange: e => { const old = o.type || 'direct'; delete o[old]; o.type = e.target.value; markDirty(); renderBody(); } },
+        h('select', { style: 'flex:0 0 130px', onchange: e => { const old = o.type || 'direct'; delete o[old]; o.type = e.target.value; markDirty(); renderBody(); } },
           ['direct', 'socks5', 'http'].map(x => h('option', { value: x, selected: x === ty }, x))),
         h('button', { class: 'btn bad', onclick: () => { list.splice(i, 1); markDirty(); renderBody(); } }, '✕')),
       body);
@@ -388,13 +722,14 @@ async function renderBody() {
 const fmtB = n => { n = Number(n) || 0; const u = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(i ? 2 : 0) + ' ' + u[i]; };
 
 async function viewOverview(m) {
-  const svcBox = h('div', { class: 'card' }, 'Загрузка…'); m.append(svcBox);
-  const stBox = h('div', { class: 'card' }, 'Загрузка…'); m.append(stBox);
+  const svcBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Загрузка состояния службы…')); m.append(svcBox);
+  const stBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Загрузка статистики…')); m.append(stBox);
   const paintSvc = s => { S.svc = s; svcBox.replaceChildren(h('h3', {}, 'Сервис Hysteria'),
     h('p', { class: 'sub' }, s.service + (s.version ? ' · ' + s.version : '')),
     h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
-      h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad'), style: 'flex:0 0 auto' }, s.active || '?'),
-      h('span', { class: 'pill', style: 'flex:0 0 auto' }, 'автозапуск: ' + (s.enabled || '?')), h('span', {}),
+      h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad') }, s.active || '?'),
+      h('span', { class: 'pill' }, 'автозапуск: ' + (s.enabled || '?')),
+      h('span', { class: 'spacer' }),
       ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: 'Старт', restart: 'Рестарт', stop: 'Стоп' }[a])),
       h('button', { class: 'btn', onclick: () => svcAct(s.enabled === 'enabled' ? 'disable' : 'enable', paintSvc) }, s.enabled === 'enabled' ? 'Откл. автозапуск' : 'Вкл. автозапуск'),
       h('button', { class: 'btn', onclick: () => renderBody() }, 'Обновить'))); };
@@ -407,8 +742,11 @@ async function viewOverview(m) {
     const tx = Object.keys(tr).reduce((a, k) => a + (tr[k]?.tx || 0), 0), rx = Object.keys(tr).reduce((a, k) => a + (tr[k]?.rx || 0), 0);
     stBox.replaceChildren(h('h3', {}, 'Трафик и онлайн'),
       onOk ? null : h('p', { class: 'sub', style: 'color:var(--bad)' }, on.error),
-      h('div', { class: 'grid3' }, h('div', {}, 'Онлайн', h('b', {}, onOk ? Object.keys(on).length : '—')), h('div', {}, '↑ отдано клиентам', h('b', {}, fmtB(tx))), h('div', {}, '↓ получено', h('b', {}, fmtB(rx)))),
-      users.length ? h('table', { style: 'margin-top:12px' }, h('thead', {}, h('tr', {}, ['Пользователь', 'Онлайн (устройств)', '↑', '↓'].map(x => h('th', {}, x)))),
+      h('div', { class: 'grid3' },
+        h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, 'Онлайн'), h('b', {}, onOk ? Object.keys(on).length : '—')),
+        h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, '↑ Отдано клиентам'), h('b', {}, fmtB(tx))),
+        h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, '↓ Получено'), h('b', {}, fmtB(rx)))),
+      users.length ? h('table', { style: 'margin-top:16px' }, h('thead', {}, h('tr', {}, ['Пользователь', 'Онлайн (устройств)', '↑', '↓'].map(x => h('th', {}, x)))),
         h('tbody', {}, users.map(k => h('tr', {}, h('td', {}, k), h('td', {}, onOk ? (on[k] || 0) : '—'), h('td', {}, fmtB(tr[k]?.tx)), h('td', {}, fmtB(tr[k]?.rx)))))) : null);
   }).catch(e => stBox.textContent = e.message);
 }
@@ -418,19 +756,19 @@ async function svcAct(a, paint) {
 
 async function viewYaml(m) {
   const box = h('pre', {}, 'Загрузка…'); m.append(h('div', { class: 'card' }, h('h3', {}, 'Итоговый config.yaml'), h('p', { class: 'sub' }, 'Предпросмотр того, что будет записано. Можно править вручную — тогда сохранение пойдёт из текстового поля.'), box,
-    h('div', { class: 'row', style: 'margin-top:10px' },
+    h('div', { class: 'actions-end' },
       h('button', { class: 'btn', onclick: () => editRaw(m) }, 'Править вручную'),
-      h('button', { class: 'btn', onclick: () => showBackups(m) }, 'Резервные копии'), h('span', {}))));
+      h('button', { class: 'btn', onclick: () => showBackups(m) }, 'Резервные копии'))));
   try { box.textContent = (await api('/api/preview', 'POST', { config: S.cfg })).raw; } catch (e) { box.textContent = e.message; }
 }
 function editRaw(m) {
   api('/api/preview', 'POST', { config: S.cfg }).then(r => {
     m.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Ручное редактирование YAML'),
-      h('p', { class: 'sub' }, 'Будет записан ровно этот текст (после проверки синтаксиса).'),
-      h('textarea', { id: 'rawta', rows: 28, spellcheck: false, oninput: markDirty }, r.raw),
-      h('div', { class: 'row', style: 'margin-top:10px' },
+      h('p', { class: 'sub' }, 'Будет записан ровно этот текст (после проверки синтаксиса и структуры).'),
+      h('textarea', { id: 'rawta', rows: 26, spellcheck: false, oninput: markDirty }, r.raw),
+      h('div', { class: 'actions-end' },
         h('button', { class: 'btn pri', onclick: () => saveRaw(false) }, 'Сохранить'),
-        h('button', { class: 'btn', onclick: () => saveRaw(true) }, 'Сохранить и перезапустить'), h('span', {}))));
+        h('button', { class: 'btn', onclick: () => saveRaw(true) }, 'Сохранить и перезапустить'))));
   });
 }
 async function saveRaw(restart) {
@@ -440,22 +778,105 @@ async function saveRaw(restart) {
 async function showBackups(m) {
   const prev = $('#backups-card', m); if (prev) prev.remove();
   const r = await api('/api/backups');
-  m.append(h('div', { id: 'backups-card', class: 'card' }, h('h3', {}, 'Резервные копии'), h('p', { class: 'sub' }, 'Копия делается при каждом сохранении (хранится последние 30).'),
-    r.backups.length ? r.backups.map(n => h('div', { class: 'row', style: 'margin-bottom:6px' }, h('span', {}, n),
-      h('button', { class: 'btn sm', onclick: async () => { const b = await api('/api/backup?name=' + encodeURIComponent(n)); editRawWith(m, b.raw); } }, 'Открыть'))) : 'Пусто'));
+  m.append(h('div', { id: 'backups-card', class: 'card' }, h('h3', {}, 'Резервные копии'), h('p', { class: 'sub' }, 'Копия делается при каждом сохранении (хранятся последние 30).'),
+    r.backups.length ? r.backups.map(n => h('div', { class: 'row', style: 'margin-bottom:8px' }, h('span', { style: 'font-family:var(--mono);font-size:12.5px' }, n),
+      h('button', { class: 'btn sm', onclick: async () => { const b = await api('/api/backup?name=' + encodeURIComponent(n)); editRawWith(m, b.raw); } }, 'Открыть'))) : h('p', { class: 'sub' }, 'Резервных копий пока нет.')));
 }
 function editRawWith(m, raw) {
   m.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Копия конфига'), h('p', { class: 'sub' }, 'Проверьте и сохраните, чтобы восстановить.'),
-    h('textarea', { id: 'rawta', rows: 28, spellcheck: false, oninput: markDirty }, raw),
-    h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn pri', onclick: () => saveRaw(false) }, 'Восстановить'), h('span', {}))));
+    h('textarea', { id: 'rawta', rows: 26, spellcheck: false, oninput: markDirty }, raw),
+    h('div', { class: 'actions-end' }, h('button', { class: 'btn pri', onclick: () => saveRaw(false) }, 'Восстановить'))));
 }
 
 async function viewLogs(m) {
-  const pre = h('pre', {}, 'Загрузка…'); const n = h('select', {}, [100, 200, 500, 1000].map(x => h('option', { value: x, selected: x === 200 }, 'последние ' + x)));
+  const pre = h('pre', {}, 'Загрузка…'); const n = h('select', { style: 'flex:0 0 180px' }, [100, 200, 500, 1000].map(x => h('option', { value: x, selected: x === 200 }, 'последние ' + x)));
   const load = async () => { try { pre.textContent = (await api('/api/logs?n=' + n.value)).logs || '(пусто)'; pre.scrollTop = pre.scrollHeight; } catch (e) { pre.textContent = e.message; } };
   n.onchange = load;
-  m.append(h('div', { class: 'card' }, h('h3', {}, 'Логи (journalctl)'), h('div', { class: 'row', style: 'margin:10px 0' }, n, h('button', { class: 'btn', onclick: load }, 'Обновить'), h('span', {})), pre));
+  m.append(h('div', { class: 'card' }, h('h3', {}, 'Логи (journalctl)'), h('div', { class: 'row', style: 'margin:12px 0;flex-wrap:wrap' }, n, h('button', { class: 'btn', onclick: load }, 'Обновить'), h('span', { class: 'spacer' })), pre));
   load();
+}
+
+/* ───────── обновление панели ───────── */
+async function waitRestartAndReload(targetVer) {
+  for (let i = 0; i < 18; i++) {
+    await new Promise(res => setTimeout(res, 1500));
+    try {
+      const r = await fetch(BASE + 'api/session', { cache: 'no-store' });
+      if (r.ok) {
+        const j = await r.json();
+        if (!targetVer || j.version === targetVer || i >= 4) {
+          location.reload();
+          return;
+        }
+      }
+    } catch (e) {}
+  }
+  toast('Панель перезапускается — обновите страницу вручную через пару секунд.', 'ok');
+}
+
+function buildUpdateCard() {
+  const box = h('div', { id: 'upd-card', class: 'card' });
+  const statusEl = h('div', {});
+  const paintStatus = () => {
+    statusEl.replaceChildren();
+    const u = S.upd;
+    if (!u) return;
+    if (u.error) {
+      statusEl.append(h('div', { class: 'upd-box' }, h('span', { class: 'pill bad' }, 'Ошибка проверки'), h('div', { class: 'hint' }, u.error)));
+      return;
+    }
+    const safeUrl = u.url && u.url.startsWith('https://github.com/') ? u.url : '';
+    const head = h('div', { class: 'upd-head' },
+      h('span', { class: 'pill ' + (u.update_available ? 'warn' : 'ok') },
+        u.update_available ? `Доступна версия v${u.latest}` : `Установлена актуальная версия (v${u.current})`),
+      safeUrl ? h('a', { href: safeUrl, target: '_blank', rel: 'noopener noreferrer', style: 'font-size:12.5px' }, 'Описание релиза ↗') : null);
+    const items = [head];
+    if (u.notes && u.update_available) {
+      items.push(h('pre', { class: 'upd-notes' }, u.notes));
+    }
+    if (u.update_available) {
+      if (u.can_apply) {
+        const btn = h('button', { class: 'btn pri', onclick: async () => {
+          if (!confirm(`Обновить Hy2 Panel с v${u.current} до v${u.latest}? Панель кратко перезапустится, конфиг Hysteria и настройки сохранятся.`)) return;
+          btn.disabled = true;
+          btn.textContent = 'Обновление…';
+          try {
+            const res = await api('/api/update', 'POST', { tag: u.tag });
+            toast(`Обновление до v${res.updated_to} установлено. Перезапуск панели…`);
+            await waitRestartAndReload(res.updated_to);
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = `Обновить до v${u.latest}`;
+            toast(e.message, 'err');
+          }
+        } }, `Обновить до v${u.latest}`);
+        items.push(h('div', { class: 'actions-end', style: 'margin-top:4px' }, btn));
+      } else {
+        items.push(h('div', { class: 'hint' }, 'Каталог панели недоступен для записи. Обновите через терминал: sudo hy2-panel-update'));
+      }
+    }
+    statusEl.append(h('div', { class: 'upd-box' }, items));
+  };
+  const checkBtn = h('button', { class: 'btn', onclick: async () => {
+    checkBtn.disabled = true;
+    checkBtn.textContent = 'Проверка…';
+    try {
+      S.upd = await api('/api/update?force=1');
+      paintStatus();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+    checkBtn.disabled = false;
+    checkBtn.textContent = 'Проверить обновления';
+  } }, 'Проверить обновления');
+  box.append(
+    h('h3', {}, 'Обновление панели'),
+    h('p', { class: 'sub' }, `Текущая версия: v${S.version || '?'}. Обновляются только файлы панели (с автоматическим откатом при сбое). В терминале также доступна команда: sudo hy2-panel-update`),
+    h('div', { class: 'row', style: 'flex-wrap:wrap' }, checkBtn, h('span', { class: 'spacer' })),
+    statusEl
+  );
+  paintStatus();
+  return box;
 }
 
 async function viewSettings(m) {
@@ -464,7 +885,7 @@ async function viewSettings(m) {
     const i = h('input', { type: 'text', value: draft[k] ?? '', placeholder: ph || '', disabled, oninput: e => { draft[k] = e.target.value; } });
     return h('div', { class: 'f' }, h('label', {}, l), h('div', {}, i, hint ? h('div', { class: 'hint' }, hint) : null));
   };
-  const insec = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), 'Добавлять insecure=1 (используется только если pinSHA256 пуст и нет ACME)');
+  const insec = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), 'Добавлять insecure=1 (только если pinSHA256 пуст и нет ACME)');
   const roHint = 'Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.';
   m.append(h('div', { class: 'card' }, h('h3', {}, 'Панель'), h('p', { class: 'sub' }, 'Пути и параметры для генерации клиентских ссылок.'),
     inpf('public_host', 'Адрес сервера', 'vpn.example.com или IP', 'Попадает в hysteria2://…@ХОСТ:порт'),
@@ -473,7 +894,7 @@ async function viewSettings(m) {
     inpf('config_path', 'Путь к config.yaml', '/etc/hysteria/config.yaml', roHint, true),
     inpf('service', 'systemd-сервис', 'hysteria-server.service', roHint, true),
     inpf('binary', 'Бинарник hysteria', 'hysteria', roHint, true),
-    h('button', { class: 'btn pri', onclick: async () => {
+    h('div', { class: 'actions-end' }, h('button', { class: 'btn pri', onclick: async () => {
       try {
         const payload = { public_host: draft.public_host, sni: draft.sni, pin_sha256: draft.pin_sha256, insecure: !!draft.insecure };
         const r = await api('/api/panel', 'POST', payload);
@@ -481,10 +902,12 @@ async function viewSettings(m) {
         toast('Сохранено');
         renderBody();
       } catch (e) { toast(e.message, 'err'); }
-    } }, 'Сохранить настройки')));
-  const o = h('input', { type: 'password', placeholder: 'текущий пароль' }), n = h('input', { type: 'password', placeholder: 'новый пароль (≥ 8 символов)' });
-  m.append(h('div', { class: 'card' }, h('h3', {}, 'Пароль администратора'), h('div', { class: 'row' }, o, n,
-    h('button', { class: 'btn', onclick: async () => { try { await api('/api/password', 'POST', { old: o.value, new: n.value }); toast('Пароль изменён, войдите заново'); S.authed = false; render(); } catch (e) { toast(e.message, 'err'); } } }, 'Сменить'))));
+    } }, 'Сохранить настройки'))));
+  m.append(buildUpdateCard());
+  const o = h('input', { type: 'password', placeholder: 'Текущий пароль' }), n = h('input', { type: 'password', placeholder: 'Новый пароль (≥ 8 символов)' });
+  m.append(h('div', { class: 'card' }, h('h3', {}, 'Пароль администратора'), h('p', { class: 'sub' }, 'После смены пароля все активные сеансы завершатся.'),
+    h('div', { class: 'row', style: 'flex-wrap:wrap' }, o, n,
+      h('button', { class: 'btn', onclick: async () => { try { await api('/api/password', 'POST', { old: o.value, new: n.value }); toast('Пароль изменён, войдите заново'); S.authed = false; render(); } catch (e) { toast(e.message, 'err'); } } }, 'Сменить'))));
 }
 
 /* ───────── сохранение ───────── */
@@ -506,26 +929,44 @@ function render() {
   const root = $('#root'); root.replaceChildren();
   if (S.authed === null) return;
   if (!S.authed) {
-    const pw = h('input', { type: 'password', placeholder: 'Пароль', autofocus: true, onkeydown: e => e.key === 'Enter' && go() });
+    const pw = h('input', { id: 'login-pw', type: 'password', placeholder: 'Введите пароль', autocomplete: 'current-password', autofocus: true, onkeydown: e => e.key === 'Enter' && go() });
     const go = async () => { try { await api('/api/login', 'POST', { password: pw.value }); S.authed = true; await boot(); } catch (e) { toast(e.message, 'err'); } };
-    root.append(h('div', { class: 'login card' }, h('h2', { style: 'margin-top:0' }, 'Hy2 Panel'), pw, h('button', { class: 'btn pri', style: 'width:100%;margin-top:10px', onclick: go }, 'Войти')));
+    root.append(h('div', { class: 'login-wrap' },
+      h('div', { class: 'card login-card' },
+        h('div', { class: 'login-head' },
+          h('div', { class: 'login-mark' }, 'H2'),
+          h('div', {},
+            h('h2', { class: 'login-title' }, 'Hy2 Panel'),
+            h('p', { class: 'login-sub' }, 'Вход в панель управления Hysteria 2'))),
+        h('div', { class: 'login-field' },
+          h('label', { for: 'login-pw' }, 'Пароль администратора'),
+          pw),
+        h('button', { class: 'btn pri login-btn', onclick: go }, 'Войти'),
+        S.version ? h('p', { class: 'login-foot' }, 'Версия ' + S.version) : null)));
     return;
   }
-  const nav = h('nav', {}, h('h1', {}, 'Hy2 ', h('span', {}, 'Panel'), S.version ? h('small', { style: 'color:var(--mut);font-weight:400;margin-left:6px' }, 'v' + S.version) : null));
-  TABS.forEach((t, i) => {
-    if (t.id === 'yaml' || t.id === 'overview') nav.append(h('div', { class: 'sep' }));
+  const nav = h('nav', {},
+    h('div', { class: 'brand' },
+      h('div', { class: 'brand-mark' }, 'H2'),
+      h('div', {},
+        h('h1', {}, 'Hy2 ', h('span', {}, 'Panel')),
+        S.version ? h('span', { class: 'ver' }, 'v' + S.version) : null)));
+  TABS.forEach((t) => {
+    if (t.id === 'yaml') nav.append(h('div', { class: 'sep' }));
     nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { S.tab = t.id; render(); } }, t.t));
   });
-  nav.append(h('div', { class: 'sep' }), h('a', { onclick: async () => {
-    if (S.dirty && !confirm('Есть несохранённые изменения. Выйти?')) return;
-    await api('/api/logout', 'POST'); S.authed = false; S.dirty = false; render();
-  } }, 'Выйти'));
+  nav.append(h('div', { class: 'nav-foot' },
+    h('div', { class: 'sep' }),
+    h('a', { class: 'nav-logout', onclick: async () => {
+      if (S.dirty && !confirm('Есть несохранённые изменения. Выйти?')) return;
+      await api('/api/logout', 'POST'); S.authed = false; S.dirty = false; render();
+    } }, 'Выйти')));
   const title = TABS.find(t => t.id === S.tab).t;
   const showSave = CFG_TABS.has(S.tab);
   root.append(h('div', { class: 'app' }, nav, h('main', {},
     h('div', { class: 'top' }, h('h2', {}, title), h('span', { id: 'dirty', class: 'dirty', hidden: !S.dirty }, '● есть несохранённые изменения'),
       showSave && S.tab !== 'yaml' ? [h('button', { class: 'btn', onclick: () => save(false) }, 'Сохранить'), h('button', { class: 'btn pri', onclick: () => save(true) }, 'Сохранить и применить')] : null),
-    !S.exists ? h('div', { class: 'card' }, 'Файл конфига ещё не создан — показан шаблон. Настройте параметры и сохраните.') : null,
+    !S.exists ? h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Файл конфига ещё не создан — показан рекомендованный шаблон. Настройте параметры и сохраните.')) : null,
     h('div', { id: 'body' }))));
   renderBody();
 }

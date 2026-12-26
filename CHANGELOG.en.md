@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.7.4
+- **Offline QR codes in Users:** added a pure-Python QR encoder (ISO/IEC 18004, EC-L, zero external dependencies), `GET /api/qr?user=...`, and a **QR** button next to Link and Config (strict CSP compatible via `data:image/svg+xml`).
+- **Optional Port Hopping (`mport`):** added `port_hopping` to *Panel Settings* (`POST /api/panel` with port-range validation) and emitted it into `hysteria2://` URIs and client configs (`hysteria`, `xray` `udphop`, `singbox` `server_ports`). Unchanged when empty.
+- Updated `README.md`, `README.en.md`, `tests/test_api.py` (`test_13_qr_and_port_hopping`), and `tests/install-ubuntu.sh`.
+
 ## 0.7.3
 - **Per-user client configuration files:** added `GET /api/client-config` (`?user=...&format=hysteria|xray|singbox[&download=1]`) and a **Config** (*«Конфиг»*) button in *Users* (for both `userpass` and `auth.type=password`). Preview, copy, or download ready-to-use `Hysteria 2 (.yaml)`, `v2rayN / v2rayNG (.json)`, or `sing-box (.json)` files. Trusted domain and ACME certificates never emit `insecure`, `pinSHA256`, or `allowInsecure`.
 - **TLS status and user kick in Overview:** `GET /api/service` now returns `tls` (mode, expiry date, days left, and `hy2-domain-tls.timer` state); added loopback-only `POST /api/kick` and a **Kick** button in the online users table.

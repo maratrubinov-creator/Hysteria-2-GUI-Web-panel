@@ -693,6 +693,93 @@ class Api(unittest.TestCase):
         self.assertEqual(st, 502)
         self.assertIn("локальный адрес", kd["error"])
 
+    def test_13_qr_and_port_hopping(self):
+        # Проверка RS(syndrome == 0) и геометрии QR на V1, V4 и V8+
+        for payload in (b"hi", b"A" * 60, b"hysteria2://user:pass@panel.example.com:443/?sni=panel.example.com&mport=20000-50000#user" * 2):
+            ec_len = 10
+            ec = hy_server._rs_encode(payload, ec_len)
+            self.assertEqual(len(ec), ec_len)
+            codeword = list(payload) + ec
+            for i in range(ec_len):
+                val = 0
+                root = hy_server._GF_EXP[i]
+                for coef in codeword:
+                    val = hy_server._gf_mul(val, root) ^ coef
+                self.assertEqual(val, 0)
+
+        for sample in (
+            "hi",
+            "hysteria2://alice:pw@example.com:443/?sni=example.com#alice",
+            "hysteria2://alice:" + ("x" * 170) + "@panel.example.com:443/?sni=panel.example.com#alice",
+        ):
+            mat = hy_server._qr_matrix(sample)
+            size = len(mat)
+            ver = (size - 17) // 4
+            self.assertEqual(size, 17 + 4 * ver)
+            for top, left in ((0, 0), (0, size - 7), (size - 7, 0)):
+                for dr in range(7):
+                    for dc in range(7):
+                        exp = 1 if (dr in (0, 6) or dc in (0, 6) or (2 <= dr <= 4 and 2 <= dc <= 4)) else 0
+                        self.assertEqual(mat[top + dr][left + dc], exp)
+            self.assertEqual(mat[4 * ver + 9][8], 1)
+            for i in range(8, size - 8):
+                self.assertEqual(mat[6][i], 1 - (i % 2))
+                self.assertEqual(mat[i][6], 1 - (i % 2))
+
+        self.assertEqual(self.call("/api/qr?user=alice", auth=False)[0], 401)
+        ck = self.cookie or self.login()
+
+        managed = str(self.cfg.parent / "caddy-tls" / "current" / "chain.crt")
+        dom_cfg = {
+            "listen": ":443",
+            "tls": {"cert": managed, "key": str(self.cfg.parent / "caddy-tls" / "current" / "server.key")},
+            "auth": {"type": "userpass", "userpass": {"alice": "p1"}},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": dom_cfg}, cookie=ck)[0], 200)
+        self.assertEqual(
+            self.call("/api/panel", "POST", {
+                "public_host": "panel.example.com",
+                "sni": "panel.example.com",
+                "pin_sha256": "",
+                "insecure": False,
+            }, cookie=ck)[0],
+            200,
+        )
+        self.assertEqual(self.call("/api/qr?user=nobody", cookie=ck)[0], 404)
+        st, qr, _ = self.call("/api/qr?user=alice", cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertTrue(qr["svg"].startswith("<svg") and qr["svg"].endswith("</svg>"))
+        self.assertGreaterEqual(qr["size"], 21)
+
+        # Валидация port_hopping
+        for bad in ("bad", "50000-20000", "70000", "20000-"):
+            self.assertEqual(self.call("/api/panel", "POST", {"port_hopping": bad}, cookie=ck)[0], 422, bad)
+        self.assertEqual(self.call("/api/panel", "POST", {"port_hopping": "20000-50000"}, cookie=ck)[0], 200)
+
+        uri = self.call("/api/uri?user=alice", cookie=ck)[1]["uri"]
+        self.assertIn("mport=20000-50000", uri)
+        self.assertNotIn("insecure=", uri)
+        self.assertNotIn("pinSHA256=", uri)
+
+        import yaml
+        hy = yaml.safe_load(self.call("/api/client-config?user=alice&format=hysteria", cookie=ck)[1]["content"])
+        self.assertEqual(hy["server"], "panel.example.com:20000-50000")
+        self.assertEqual(hy["transport"]["udp"]["hopInterval"], "30s")
+
+        xr = json.loads(self.call("/api/client-config?user=alice&format=xray", cookie=ck)[1]["content"])
+        masks = xr["outbounds"][0]["streamSettings"]["finalmask"]["udp"]
+        self.assertTrue(any(m["type"] == "udphop" and m["settings"]["remotePorts"] == "20000-50000" for m in masks))
+
+        sb = json.loads(self.call("/api/client-config?user=alice&format=singbox", cookie=ck)[1]["content"])
+        ob_sb = sb["outbounds"][0]
+        self.assertEqual(ob_sb["server_ports"], ["20000:50000"])
+        self.assertEqual(ob_sb["hop_interval"], "30s")
+        self.assertNotIn("server_port", ob_sb)
+
+        # Очистка port_hopping возвращает обычный порт
+        self.assertEqual(self.call("/api/panel", "POST", {"port_hopping": ""}, cookie=ck)[0], 200)
+        self.assertNotIn("mport=", self.call("/api/uri?user=alice", cookie=ck)[1]["uri"])
+
 
 if __name__ == "__main__":
     unittest.main()

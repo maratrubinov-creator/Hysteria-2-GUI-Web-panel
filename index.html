@@ -365,6 +365,12 @@ pre{
 .test-ic{flex:0 0 auto;font-weight:700;width:14px;text-align:center}
 .test-ic.ok{color:var(--ok)}
 .test-ic.bad{color:var(--bad)}
+.qr-wrap{
+  margin-top:12px;padding:12px;border-radius:10px;
+  background:#fff;border:1px solid var(--stroke);
+  display:inline-flex;align-items:center;justify-content:center;
+}
+.qr-img{width:220px;height:220px;display:block;image-rendering:pixelated}
 
 .actions-end{display:flex;gap:8px;justify-content:flex-start;margin-top:14px;flex-wrap:wrap}
 
@@ -673,6 +679,7 @@ function renderUsers() {
       h('p', { class: 'sub' }, 'Сейчас используется общий пароль (auth.type=password). Можно скопировать единую ссылку, скачать файл конфигурации или переключиться на userpass.'),
       h('div', { class: 'row', style: 'flex-wrap:wrap' },
         h('button', { class: 'btn pri', onclick: () => copyUri('') }, 'Скопировать ссылку'),
+        h('button', { class: 'btn', onclick: () => openQr('') }, 'QR'),
         h('button', { class: 'btn', onclick: () => openClientCfg('') }, 'Конфиг'),
         h('button', { class: 'btn', onclick: () => { S.cfg.auth = { type: 'userpass', userpass: {} }; markDirty(); renderBody(); } }, 'Переключить на userpass'),
         h('span', { class: 'spacer' })));
@@ -693,6 +700,7 @@ function renderUsers() {
       h('td', { style: 'white-space:nowrap;text-align:right' },
         h('button', { class: 'btn sm', title: 'Новый пароль', onclick: () => { pw.value = rnd(20); users[cur] = pw.value; markDirty(); } }, '🎲'), ' ',
         h('button', { class: 'btn sm', onclick: () => copyUri(cur) }, 'Ссылка'), ' ',
+        h('button', { class: 'btn sm', onclick: () => openQr(cur) }, 'QR'), ' ',
         h('button', { class: 'btn sm', onclick: () => openClientCfg(cur) }, 'Конфиг'), ' ',
         h('button', { class: 'btn sm bad', title: 'Удалить', onclick: () => { if (confirm('Удалить пользователя ' + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
   });
@@ -704,7 +712,7 @@ function renderUsers() {
   };
   const nn = h('input', { type: 'text', placeholder: 'новый пользователь', onkeydown: e => e.key === 'Enter' && addUser() });
   return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
-    h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка» копирует hysteria2:// URI, «Конфиг» скачивает файл конфигурации (.yaml / .json). Используются сохранённые настройки.'),
+    h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка» копирует hysteria2:// URI, «QR» показывает код для сканирования, «Конфиг» скачивает файл конфигурации (.yaml / .json). Используются сохранённые настройки.'),
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Имя'), h('th', {}, 'Пароль'), h('th', {}, ''))), tbody),
     h('div', { class: 'row', style: 'margin-top:14px' }, nn,
       h('button', { class: 'btn pri', onclick: addUser }, 'Добавить')));
@@ -724,11 +732,51 @@ async function copyUri(u) {
   } catch (e) { toast(e.message, 'err'); }
 }
 
+async function openQr(u) {
+  const body = $('#body');
+  if (!body) return;
+  for (const id of ['#client-qr-card', '#client-cfg-card']) {
+    const old = $(id, body);
+    if (old) old.remove();
+  }
+  const warns = [];
+  if (S.dirty) warns.push('есть несохранённые изменения (QR по сохранённому конфигу)');
+  if (S.needsRestart) warns.push('конфиг сохранён без перезапуска службы — нажмите «Сохранить и применить»');
+  if (!S.panel.public_host) warns.push('укажите адрес сервера в «Настройках» (сейчас YOUR_HOST)');
+  const holder = h('div', {}, h('p', { class: 'sub' }, 'Генерация QR-кода…'));
+  const card = h('div', { id: 'client-qr-card', class: 'card' },
+    h('div', { class: 'row', style: 'align-items:center;margin-bottom:8px;flex-wrap:wrap' },
+      h('h3', { style: 'margin:0' }, 'QR-код: ' + (u || 'общий пароль')),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => card.remove() }, '✕')),
+    warns.length ? h('div', { class: 'hint', style: 'color:var(--warn)' }, 'Внимание: ' + warns.join('; ')) : null,
+    holder,
+    h('div', { class: 'actions-end' },
+      h('button', { class: 'btn pri', type: 'button', onclick: () => copyUri(u) }, 'Скопировать ссылку'),
+      h('button', { class: 'btn', type: 'button', onclick: () => openClientCfg(u) }, 'Конфиг')));
+  body.append(card);
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  try {
+    const r = await api('/api/qr?user=' + encodeURIComponent(u));
+    const img = h('img', {
+      class: 'qr-img',
+      alt: 'QR-код подключения',
+      src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.svg),
+    });
+    holder.replaceChildren(h('div', { class: 'qr-wrap' }, img));
+  } catch (e) {
+    holder.replaceChildren(h('p', { class: 'sub', style: 'color:var(--bad)' }, e.message));
+    toast(e.message, 'err');
+  }
+}
+
 async function openClientCfg(u, fmt = 'hysteria') {
   const body = $('#body');
   if (!body) return;
-  const old = $('#client-cfg-card', body);
-  if (old) old.remove();
+  for (const id of ['#client-qr-card', '#client-cfg-card']) {
+    const old = $(id, body);
+    if (old) old.remove();
+  }
   const fmts = [
     ['hysteria', 'Hysteria 2 (.yaml)'],
     ['xray', 'v2rayN / v2rayNG (.json)'],
@@ -1133,6 +1181,7 @@ async function viewSettings(m) {
   const roHint = 'Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.';
   m.append(h('div', { class: 'card' }, h('h3', {}, 'Панель'), h('p', { class: 'sub' }, 'Пути и параметры для генерации клиентских ссылок.'),
     inpf('public_host', 'Адрес сервера', 'vpn.example.com или IP', 'Попадает в hysteria2://…@ХОСТ:порт'),
+    inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', 'Опционально. Диапазон UDP-портов для клиентов (на сервере настройте DNAT на порт Hysteria, напр. iptables -t nat -A PREROUTING -p udp --dport 20000:50000 -j REDIRECT --to-ports 443).'),
     inpf('sni', 'SNI для клиентов', 'bing.com'), inpf('pin_sha256', 'pinSHA256', 'AA:BB:…', 'Отпечаток сертификата (заполняется при генерации).'),
     h('div', { class: 'f' }, h('label', {}, 'insecure'), h('div', {}, insec)),
     inpf('config_path', 'Путь к config.yaml', '/etc/hysteria/config.yaml', roHint, true),
@@ -1140,7 +1189,7 @@ async function viewSettings(m) {
     inpf('binary', 'Бинарник hysteria', 'hysteria', roHint, true),
     h('div', { class: 'actions-end' }, h('button', { class: 'btn pri', onclick: async () => {
       try {
-        const payload = { public_host: draft.public_host, sni: draft.sni, pin_sha256: draft.pin_sha256, insecure: !!draft.insecure };
+        const payload = { public_host: draft.public_host, port_hopping: draft.port_hopping, sni: draft.sni, pin_sha256: draft.pin_sha256, insecure: !!draft.insecure };
         const r = await api('/api/panel', 'POST', payload);
         S.panel = r.panel;
         toast('Сохранено');

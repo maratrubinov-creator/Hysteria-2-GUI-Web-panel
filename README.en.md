@@ -20,12 +20,10 @@ A lightweight web panel for a [Hysteria 2](https://v2.hysteria.network/) server:
 Use a Debian or Ubuntu server with systemd, Git, and a domain whose DNS A-record points to the server IP. Allow **TCP 80/443** (Caddy and Let's Encrypt) and **UDP 443** (Hysteria 2) in your server and provider firewalls.
 
 ```bash
-git clone https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel
-cd Hysteria-2-GUI-Web-panel
-sudo ./install.sh --domain panel.example.com
+apt update && apt install -y git && git clone https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel.git && cd Hysteria-2-GUI-Web-panel && ./install.sh
 ```
 
-If you run `sudo ./install.sh` without `--domain` in an interactive terminal, the installer prompts for the domain.
+The installer will ask for the domain during setup (prepend `sudo` to `apt` and `./install.sh` if not running as `root`). For non-interactive installs, pass `--domain panel.example.com`.
 
 After installation, save the printed values:
 - **Panel URL:** `https://panel.example.com/<random-key>/`

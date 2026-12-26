@@ -20,12 +20,10 @@
 Потребуются Debian или Ubuntu с systemd, Git и домен, чья DNS A-запись указывает на IP сервера. На межсетевом экране сервера и провайдера должны быть открыты **TCP 80/443** (Caddy и Let's Encrypt) и **UDP 443** (Hysteria 2).
 
 ```bash
-git clone https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel
-cd Hysteria-2-GUI-Web-panel
-sudo ./install.sh --domain panel.example.com
+apt update && apt install -y git && git clone https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel.git && cd Hysteria-2-GUI-Web-panel && ./install.sh
 ```
 
-Если запустить `sudo ./install.sh` без `--domain` в интерактивном терминале, установщик запросит домен.
+Во время установки скрипт сам спросит домен (если вы заходите не под `root`, добавьте `sudo` перед `apt` и `./install.sh`). Для неинтерактивной установки передайте `--domain panel.example.com`.
 
 После установки сохраните выведенные в терминал данные:
 - **Ссылка на панель:** `https://panel.example.com/<случайный-ключ>/`

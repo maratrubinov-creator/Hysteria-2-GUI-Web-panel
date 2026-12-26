@@ -25,7 +25,7 @@ fail_install() {
   if grep -q 'Hy2 Panel установлена' "$work/out"; then exit 1; fi
 }
 echo "Missing domain in non-interactive mode"
-HY2_PANEL_DOMAIN= fail_install </dev/null
+HY2_PANEL_DOMAIN='' fail_install </dev/null
 grep -q 'Укажите домен панели' "$work/out"
 echo "Existing config without binary"
 mkdir /etc/hysteria
@@ -150,7 +150,7 @@ cp /etc/hysteria/server.key old.key
 cp "$panel" old.json
 cp "$caddyfile" old.caddy
 echo "Repeat installation preserves domain and TLS mode"
-HY2_PANEL_DOMAIN= HY2_PANEL_TLS= bash install.sh >second
+HY2_PANEL_DOMAIN='' HY2_PANEL_TLS='' bash install.sh >second
 cmp "$panel" old.json
 cmp "$cfg" old.yaml
 cmp /etc/hysteria/server.key old.key

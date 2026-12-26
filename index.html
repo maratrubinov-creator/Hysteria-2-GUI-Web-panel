@@ -77,6 +77,7 @@
 }
 
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 html,body{min-height:100%}
 body{
   margin:0;
@@ -93,7 +94,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--acc)}
 
 /* ───────── каркас Fluent NavigationView ───────── */
-.app{display:grid;grid-template-columns:248px 1fr;min-height:100vh}
+.app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
 nav{
   background:var(--acrylic);
   backdrop-filter:blur(28px) saturate(150%);
@@ -134,14 +135,14 @@ nav .nav-foot{margin-top:auto;padding-top:6px}
 nav .nav-logout:hover{background:var(--bad-bg);color:var(--bad)}
 
 /* ───────── основная область ───────── */
-main{padding:0 36px 56px;max-width:980px;width:100%;margin:0 auto}
+main{padding:0 24px 44px;width:100%;min-width:0}
 .top{
   position:sticky;top:0;z-index:5;
   background:var(--acrylic);
   backdrop-filter:blur(24px) saturate(140%);
   -webkit-backdrop-filter:blur(24px) saturate(140%);
-  margin:0 -36px 24px;
-  padding:18px 36px 16px;
+  margin:0 -24px 20px;
+  padding:16px 24px;
   display:flex;gap:10px;align-items:center;flex-wrap:wrap;
   border-bottom:1px solid var(--stroke);
 }
@@ -371,8 +372,8 @@ pre{
   nav .nav-foot{margin:0 0 0 auto;padding:0}
   nav a{padding:6px 10px;font-size:13px}
   nav a.on::before{left:8px;right:8px;top:auto;bottom:0;width:auto;height:2.5px}
-  main{padding:0 16px 36px}
-  .top{margin:0 -16px 18px;padding:14px 16px}
+  main{padding:0 14px 32px}
+  .top{margin:0 -14px 16px;padding:12px 14px}
   .top h2{font-size:20px}
   .card{padding:16px 16px}
   .f{grid-template-columns:1fr;gap:6px}

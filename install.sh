@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# sudo ./install.sh --domain panel.example.com [127.0.0.1:8787] [--reset-password]
+# sudo ./install.sh --domain panel.example.com [127.0.0.1:8787] [--path KEY | --rotate-path] [--reset-password]
 set -euo pipefail
 die() { echo "Ошибка: $*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
-Использование: sudo ./install.sh --domain panel.example.com [127.0.0.1:8787] [--reset-password]
+Использование: sudo ./install.sh --domain panel.example.com [127.0.0.1:8787] [--path KEY | --rotate-path] [--reset-password]
 Переменные окружения:
   HY2_PANEL_DOMAIN     Домен для веб-панели (если не указан — запрашивается интерактивно)
+  HY2_PANEL_PATH       Секретный ключ пути URL (8–64 символа [A-Za-z0-9_-]; по умолчанию случайный)
   HY2_PANEL_EMAIL      Email для сертификатов Let's Encrypt (опционально)
   HY2_PANEL_TLS        acme (по умолчанию) или internal (локальный CA Caddy для тестов)
   HY2_SKIP_CADDY       0 (по умолчанию) или 1 (не ставить и не настраивать Caddy)
@@ -33,29 +34,43 @@ SNI="${HY2_SNI:-bing.com}"
 SKIP="${HY2_SKIP_SERVER:-0}"
 SKIP_CADDY="${HY2_SKIP_CADDY:-0}"
 DOMAIN="${HY2_PANEL_DOMAIN:-}"
+PANEL_PATH="${HY2_PANEL_PATH:-}"
+PANEL_PATH_EXPLICIT="${HY2_PANEL_PATH:-}"
 PANEL_EMAIL="${HY2_PANEL_EMAIL:-}"
 PANEL_TLS_EXPLICIT="${HY2_PANEL_TLS:-}"
 PANEL_TLS="${HY2_PANEL_TLS:-acme}"
 INSTALLER_SHA="${HY2_INSTALLER_SHA256:-}"
 LISTEN=""
 RESET=0
+ROTATE_PATH=0
 expect_domain=0
+expect_path=0
 for arg in "$@"; do
   if (( expect_domain )); then
     DOMAIN="$arg"
     expect_domain=0
     continue
   fi
+  if (( expect_path )); then
+    PANEL_PATH="$arg"
+    PANEL_PATH_EXPLICIT="$arg"
+    expect_path=0
+    continue
+  fi
   case "$arg" in
     -h|--help) usage; exit 0 ;;
     --reset-password) RESET=1 ;;
+    --rotate-path) ROTATE_PATH=1 ;;
     --domain) expect_domain=1 ;;
     --domain=*) DOMAIN="${arg#--domain=}" ;;
+    --path) expect_path=1 ;;
+    --path=*) PANEL_PATH="${arg#--path=}"; PANEL_PATH_EXPLICIT="$PANEL_PATH" ;;
     -*) die "Неизвестный параметр: $arg" ;;
     *) [[ -z "$LISTEN" ]] || die "Укажите только один адрес"; LISTEN="$arg" ;;
   esac
 done
 (( ! expect_domain )) || die "Укажите значение после --domain"
+(( ! expect_path )) || die "Укажите значение после --path"
 [[ "$SKIP" == 0 || "$SKIP" == 1 ]] || die "HY2_SKIP_SERVER должен быть 0 или 1"
 [[ "$SKIP_CADDY" == 0 || "$SKIP_CADDY" == 1 ]] || die "HY2_SKIP_CADDY должен быть 0 или 1"
 [[ "$PANEL_TLS" == acme || "$PANEL_TLS" == internal ]] || die "HY2_PANEL_TLS должен быть acme или internal"
@@ -84,9 +99,11 @@ fi
 
 old_domain=""
 old_tls=""
+old_path=""
 if [[ -f "$CADDYFILE" ]] && grep -qx '# Managed by hy2-panel' "$CADDYFILE"; then
   old_domain=$(awk '/^# hy2-panel-domain:/ {print $3; exit}' "$CADDYFILE")
   old_tls=$(awk '/^# hy2-panel-tls:/ {print $3; exit}' "$CADDYFILE")
+  old_path=$(awk '/^# hy2-panel-path:/ {print $3; exit}' "$CADDYFILE")
 fi
 if [[ -z "$PANEL_TLS_EXPLICIT" && ( "$old_tls" == acme || "$old_tls" == internal ) ]]; then
   PANEL_TLS="$old_tls"
@@ -104,6 +121,11 @@ if [[ "$SKIP_CADDY" == 0 ]]; then
   DOMAIN="${DOMAIN%.}"
   [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ && ! "$DOMAIN" =~ ^[0-9.]+$ ]] ||
     die "Неверный домен панели: $DOMAIN"
+  if (( ROTATE_PATH )) && [[ -z "$PANEL_PATH_EXPLICIT" ]]; then
+    PANEL_PATH=""
+  else
+    PANEL_PATH="${PANEL_PATH:-$old_path}"
+  fi
 fi
 
 [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$PORT >= 1 && 10#$PORT <= 65535 )) || die "Неверный UDP-порт"
@@ -133,6 +155,16 @@ if ! /usr/bin/python3 -c 'import yaml' 2>/dev/null || ! command -v curl >/dev/nu
    ! command -v openssl >/dev/null || ! command -v ss >/dev/null; then install_deps; fi
 /usr/bin/python3 -c 'import sys, yaml; assert sys.version_info >= (3,8)' || die "Нужны системный Python 3.8+ и PyYAML"
 for c in curl openssl ss; do command -v "$c" >/dev/null || die "Нет $c"; done
+
+if [[ "$SKIP_CADDY" == 0 ]]; then
+  if [[ -z "$PANEL_PATH" ]]; then
+    PANEL_PATH=$(/usr/bin/python3 -c 'import secrets; print(secrets.token_hex(12))')
+  fi
+  PANEL_PATH="${PANEL_PATH#/}"
+  PANEL_PATH="${PANEL_PATH%/}"
+  [[ "$PANEL_PATH" =~ ^[A-Za-z0-9_-]{8,64}$ ]] ||
+    die "Ключ пути должен содержать от 8 до 64 символов: латиница, цифры, _ или -"
+fi
 
 panel=hy2-panel.service
 hy=hysteria-server.service
@@ -217,10 +249,10 @@ wait_api() {
   return 1
 }
 wait_caddy_internal() {
-  local dom="$1"
+  local dom="$1" path_key="$2"
   for _ in {1..10}; do
     active "$caddy_svc" &&
-      curl --noproxy '*' --resolve "$dom:443:127.0.0.1" -k -fsS --max-time 3 "https://$dom/api/session" 2>/dev/null |
+      curl --noproxy '*' --resolve "$dom:443:127.0.0.1" -k -fsS --max-time 3 "https://$dom/$path_key/api/session" 2>/dev/null |
       /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(not (d.get("authed") is False and d.get("version")))' 2>/dev/null &&
       return 0
     sleep 1
@@ -443,6 +475,7 @@ if [[ "$SKIP_CADDY" == 0 ]]; then
     echo "# Managed by hy2-panel"
     echo "# hy2-panel-domain: $DOMAIN"
     echo "# hy2-panel-tls: $PANEL_TLS"
+    echo "# hy2-panel-path: $PANEL_PATH"
     echo "{"
     echo "    servers {"
     echo "        protocols h1 h2"
@@ -456,18 +489,37 @@ if [[ "$SKIP_CADDY" == 0 ]]; then
     if [[ "$PANEL_TLS" == internal ]]; then
       echo "    tls internal"
     fi
-    echo "    reverse_proxy $backend_addr"
+    echo "    redir /$PANEL_PATH /$PANEL_PATH/ 308"
+    echo "    handle_path /$PANEL_PATH/* {"
+    echo "        reverse_proxy $backend_addr {"
+    echo "            header_up X-Forwarded-Prefix /$PANEL_PATH"
+    echo "        }"
+    echo "    }"
+    echo "    handle {"
+    echo "        respond \"\" 404"
+    echo "    }"
     echo "}"
   } >"$tmp/Caddyfile"
   caddy validate --config "$tmp/Caddyfile" --adapter caddyfile >/dev/null || die "Ошибка конфигурации Caddy"
+  caddy_group=$(systemctl show "$caddy_svc" -p Group --value 2>/dev/null || true)
+  if [[ -z "$caddy_group" ]]; then
+    caddy_user=$(systemctl show "$caddy_svc" -p User --value 2>/dev/null || true)
+    if [[ -n "$caddy_user" ]]; then
+      caddy_group=$(id -gn "$caddy_user" 2>/dev/null || true)
+    fi
+  fi
   caddy_changed=1
-  install -m 644 "$tmp/Caddyfile" "$CADDYFILE"
+  if [[ -n "$caddy_group" ]]; then
+    install -m 640 -g "$caddy_group" "$tmp/Caddyfile" "$CADDYFILE"
+  else
+    install -m 644 "$tmp/Caddyfile" "$CADDYFILE"
+  fi
   systemctl enable "$caddy_svc"
   systemctl restart "$caddy_svc"
   active "$caddy_svc" || die "Caddy не запустился, проверьте journalctl -u $caddy_svc"
   ss -H -ltn 'sport = :443' | grep -q . || die "Caddy не слушает TCP 443"
   if [[ "$PANEL_TLS" == internal ]]; then
-    wait_caddy_internal "$DOMAIN" || die "Нет HTTPS-ответа через Caddy на https://$DOMAIN/api/session"
+    wait_caddy_internal "$DOMAIN" "$PANEL_PATH" || die "Нет HTTPS-ответа через Caddy на https://$DOMAIN/$PANEL_PATH/api/session"
   fi
 fi
 
@@ -482,7 +534,8 @@ if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; 
   fi
 fi
 if [[ "$SKIP_CADDY" == 0 ]]; then
-  echo "Hy2 Panel установлена: https://$DOMAIN"
+  echo "Hy2 Panel установлена: https://$DOMAIN/$PANEL_PATH/"
+  echo "Корень домена и остальные пути возвращают 404. Сменить ключ: sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path"
   if [[ "$PANEL_TLS" == acme ]]; then
     echo "Убедитесь, что A-запись $DOMAIN указывает на IP сервера и открыты TCP 80/443 — Caddy выпустит сертификат Let's Encrypt автоматически."
   fi

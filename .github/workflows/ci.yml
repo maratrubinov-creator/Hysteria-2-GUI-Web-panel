@@ -49,3 +49,12 @@ jobs:
             test "$(git --git-dir="$tmp/local.git" log -1 --format='%an <%ae>' "$ref")" = "Release Test <test@example.com>"
           done
           test "$(git log -1 --format=%B)" = $'Test release\n\nTest body'
+  installer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Установка и восстановление на одноразовой Ubuntu
+        run: sudo env HY2_TEST_VM=1 bash tests/install-ubuntu.sh

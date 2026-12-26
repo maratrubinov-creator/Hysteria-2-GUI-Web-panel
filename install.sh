@@ -1,125 +1,254 @@
 #!/usr/bin/env bash
-# Hy2 Panel: установка с нуля на чистый сервер (от root).
-#   sudo ./install.sh [listen]       listen по умолчанию 127.0.0.1:8787
-# Что делает: ставит Hysteria 2 (если её нет), создаёт самоподписанный сертификат и рабочий
-# начальный конфиг, запускает сервер Hysteria, затем ставит и запускает панель.
-# Если Hysteria уже стоит, её конфиг не трогается: ставится только панель.
-# Переменные (необязательно): HY2_PORT=443  HY2_SNI=bing.com  HY2_HOST=<адрес для ссылок>
-#   HY2_SKIP_SERVER=1 (не ставить Hysteria, только панель)
+# sudo ./install.sh [IPv4:port] [--reset-password]
 set -euo pipefail
-
-LISTEN="${1:-127.0.0.1:8787}"
-PORT="${HY2_PORT:-443}"
-SNI="${HY2_SNI:-bing.com}"
+die() { echo "Ошибка: $*" >&2; exit 1; }
+[[ $EUID == 0 ]] || die "Запустите sudo ./install.sh"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONF_DIR="${HY2_CONF_DIR:-/etc/hysteria}"
 PANEL_DATA="${PANEL_DATA:-/etc/hy2-panel}"
 DEST="${PANEL_DEST:-/opt/hy2-panel}"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UNIT="$UNIT_DIR/hy2-panel.service"
+CFG="$CONF_DIR/config.yaml"
+PORT="${HY2_PORT:-443}"
+SNI="${HY2_SNI:-bing.com}"
+SKIP="${HY2_SKIP_SERVER:-0}"
+LISTEN= RESET=0
+for arg in "$@"; do
+  case "$arg" in
+    --reset-password) RESET=1 ;;
+    *) [[ -z "$LISTEN" ]] || die "Укажите только один адрес"; LISTEN="$arg" ;;
+  esac
+done
+[[ "$SKIP" == 0 || "$SKIP" == 1 ]] || die "HY2_SKIP_SERVER должен быть 0 или 1"
+for path in "$CONF_DIR" "$PANEL_DATA" "$DEST" "$UNIT_DIR"; do
+  [[ "$path" =~ ^/[a-zA-Z0-9_./-]+$ && "$path/" != */../* ]] || die "Проверьте пути установки"
+done
+[[ -s "$HERE/server.py" && -s "$HERE/index.html" ]] || die "Нет файлов панели"
+command -v systemctl >/dev/null && [[ -d /run/systemd/system ]] || die "Требуется запущенный systemd"
+exec 9>/run/hy2-panel-install.lock
+flock -n 9 || die "Установка уже выполняется"
+if [[ -z "$LISTEN" && -f "$UNIT" ]]; then
+  LISTEN=$(awk '/^ExecStart=/ {for(i=1;i<NF;i++) if($i=="--listen") print $(i+1)}' "$UNIT")
+  [[ -n "$LISTEN" ]] || die "Укажите адрес существующей панели явно"
+fi
+LISTEN=${LISTEN:-127.0.0.1:8787}
+[[ "$LISTEN" =~ ^([0-9.]+|localhost):[0-9]+$ ]] || die "Ожидается IPv4:порт"
+[[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$PORT >= 1 && 10#$PORT <= 65535 )) || die "Неверный UDP-порт"
+PORT=$((10#$PORT))
+[[ "$SNI" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || die "Проверьте HY2_SNI"
+[[ -d "$UNIT_DIR" ]] || die "Нет каталога systemd"
+if [[ $SKIP == 0 && -e "$CFG" && ! -s "$CFG" ]]; then die "Пустой config.yaml. Проверьте его вручную"; fi
+fresh=0
+if [[ $SKIP == 0 && ! -e "$CFG" ]]; then
+  for f in "$CFG" "$CONF_DIR/server.key" "$CONF_DIR/server.crt"; do
+    [[ ! -e "$f" && ! -L "$f" ]] || die "Найдены файлы Hysteria без конфигурации. Проверьте их вручную"
+  done
+  fresh=1
+fi
 
-say() { printf '\n== %s\n' "$*"; }
-need_root() { [ "$(id -u)" = 0 ] || { echo "Нужен root: sudo ./install.sh"; exit 1; }; }
-rand() { python3 -c 'import secrets;print(secrets.token_urlsafe(15))'; }
-
-pkg_install() {
-  if command -v apt-get >/dev/null; then apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@"
-  elif command -v dnf >/dev/null; then dnf install -y -q "$@"
-  elif command -v yum >/dev/null; then yum install -y -q "$@"
-  else echo "Не нашёл apt/dnf/yum: поставьте вручную: $*"; exit 1; fi
+install_deps() {
+  if command -v apt-get >/dev/null; then
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl openssl python3 python3-yaml iproute2
+  elif command -v dnf >/dev/null || command -v yum >/dev/null; then
+    "$(command -v dnf || command -v yum)" install -y ca-certificates curl openssl python3 python3-pyyaml iproute
+  else die "Требуются Python 3, PyYAML, curl, openssl, ss"; fi
 }
+if ! /usr/bin/python3 -c 'import yaml' 2>/dev/null || ! command -v curl >/dev/null ||
+   ! command -v openssl >/dev/null || ! command -v ss >/dev/null; then install_deps; fi
+/usr/bin/python3 -c 'import sys, yaml; assert sys.version_info >= (3,8)' || die "Нужны системный Python 3.8+ и PyYAML"
+for c in curl openssl ss; do command -v "$c" >/dev/null || die "Нет $c"; done
 
-need_root
-
-say "Зависимости"
-for c in curl openssl python3; do command -v "$c" >/dev/null || pkg_install "$c"; done
-python3 -c 'import yaml' 2>/dev/null || {
-  (apt-get install -y -qq python3-yaml 2>/dev/null) || (dnf install -y -q python3-pyyaml 2>/dev/null) || pip3 install pyyaml
+panel=hy2-panel.service
+hy=hysteria-server.service
+active() { systemctl is-active --quiet "$1"; }
+enabled() { systemctl is-enabled --quiet "$1"; }
+pa=0 pe=0 ha=0 he=0
+active "$panel" && pa=1
+enabled "$panel" && pe=1
+active "$hy" && ha=1
+enabled "$hy" && he=1
+if (( fresh && ha )); then die "Активная Hysteria использует другую конфигурацию"; fi
+if [[ $SKIP == 0 && ! -x /usr/local/bin/hysteria ]] && ! command -v hysteria >/dev/null; then
+  (( fresh )) || die "Конфигурация существует, но Hysteria не найдена. Восстановите бинарный файл или задайте HY2_SKIP_SERVER=1"
+fi
+# Проверяем привязку TCP до создания пароля. Работающая панель проверяется после остановки.
+check_ports() {
+  /usr/bin/python3 - "$LISTEN" "$1" "$2" "$PORT" <<'PY'
+import ipaddress, socket, sys
+host, port = sys.argv[1].split(':')
+host = '127.0.0.1' if host == 'localhost' else str(ipaddress.IPv4Address(host))
+if not 1 <= int(port) <= 65535:
+    sys.exit('Неверный порт панели')
+def check(kind, addr, port):
+    with socket.socket(socket.AF_INET, kind) as s:
+        if kind == socket.SOCK_STREAM:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((addr, port))
+            if kind == socket.SOCK_STREAM:
+                s.listen(1)
+        except OSError as e:
+            sys.exit(f'Порт {port} недоступен ({e.strerror})')
+if sys.argv[2] == '0':
+    check(socket.SOCK_STREAM, host, int(port))
+if sys.argv[3] == '1':
+    check(socket.SOCK_DGRAM, '', int(sys.argv[4]))
+    check(socket.SOCK_STREAM, '127.0.0.1', 9999)
+    if int(port) == 9999 and host in ('127.0.0.1', '0.0.0.0'):
+        sys.exit('Порт 9999 занят API статистики')
+PY
 }
-
-HY_FRESH=0
-if [ "${HY2_SKIP_SERVER:-0}" != 1 ]; then
-  if ! command -v hysteria >/dev/null && [ ! -e /usr/local/bin/hysteria ]; then
-    say "Установка Hysteria 2 (официальный установщик get.hy2.sh)"
-    bash <(curl -fsSL https://get.hy2.sh/)
-    HY_FRESH=1
+check_ports "$pa" "$fresh"
+tmp=$(mktemp -d)
+files=()
+panel_changed=0 hy_changed=0 done_ok=0
+backup() {
+  local file=$1 n=${#files[@]}
+  [[ ! -L "$file" && ( ! -e "$file" || -f "$file" ) ]] || die "Нестандартный файл: $file"
+  if [[ -e "$file" ]]; then cp -a -- "$file" "$tmp/$n"; fi
+  files+=("$file")
+}
+rollback() {
+  local rc=$? n failed=0
+  trap - EXIT INT TERM
+  set +e
+  if (( ! done_ok )); then
+    echo "Установка прервана. Восстанавливаю файлы и службы." >&2
+    if (( panel_changed )); then
+      systemctl stop "$panel" 2>/dev/null || true
+      (( pe )) || systemctl disable "$panel" 2>/dev/null
+    fi
+    if (( hy_changed )); then
+      (( ha )) || systemctl stop "$hy" || failed=1
+      (( he )) || systemctl disable "$hy" || failed=1
+    fi
+    for n in "${!files[@]}"; do
+      if [[ -e "$tmp/$n" ]]; then cp -a -- "$tmp/$n" "${files[n]}" || failed=1
+      else rm -f -- "${files[n]}" || failed=1; fi
+    done
+    systemctl daemon-reload || failed=1
+    if (( panel_changed )); then
+      if (( pe )); then systemctl enable "$panel" || failed=1; fi
+      systemctl reset-failed "$panel" 2>/dev/null || true
+      if (( pa )); then systemctl start "$panel" || failed=1; fi
+    fi
+    rc=1
   fi
-  mkdir -p "$CONF_DIR"
-  CFG="$CONF_DIR/config.yaml"
-  if [ "$HY_FRESH" = 1 ] || [ ! -s "$CFG" ]; then
-    say "Сертификат и начальный конфиг"
-    [ -e "$CFG" ] && cp -a "$CFG" "$CFG.orig"
+  if (( failed )); then echo "Откат неполный. Резервные файлы: $tmp" >&2
+  else rm -rf -- "$tmp"; fi
+  exit "$rc"
+}
+trap rollback EXIT
+trap 'exit 1' INT TERM
+if (( ! SKIP )); then
+  if (( fresh )); then
+    mkdir -p "$CONF_DIR"
+    for f in "$CFG" "$CONF_DIR/server.key" "$CONF_DIR/server.crt"; do backup "$f"; done
+    if ! command -v hysteria >/dev/null && [[ ! -x /usr/local/bin/hysteria ]]; then
+      echo "Установка Hysteria 2"
+      curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 90 https://get.hy2.sh/ -o "$tmp/install-hy.sh"
+      [[ -s "$tmp/install-hy.sh" ]] && bash -n "$tmp/install-hy.sh" || die "Не удалось получить установщик Hysteria"
+      bash "$tmp/install-hy.sh"
+    fi
     openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
-      -keyout "$CONF_DIR/server.key" -out "$CONF_DIR/server.crt" -subj "/CN=$SNI" -days 3650 2>/dev/null
-    PIN="$(openssl x509 -noout -fingerprint -sha256 -in "$CONF_DIR/server.crt" | cut -d= -f2)"
-    cat > "$CFG" <<EOF
-listen: :$PORT
-tls:
-  cert: $CONF_DIR/server.crt
-  key: $CONF_DIR/server.key
-auth:
-  type: userpass
-  userpass:
-    user1: $(rand)
-masquerade:
-  type: proxy
-  proxy:
-    url: https://www.$SNI
-    rewriteHost: true
-trafficStats:
-  listen: 127.0.0.1:9999
-  secret: $(rand)
-EOF
-    chmod 640 "$CFG" "$CONF_DIR/server.key"; chmod 644 "$CONF_DIR/server.crt"
-    if getent group hysteria >/dev/null; then chgrp hysteria "$CFG" "$CONF_DIR/server.key"; fi
-    # Настройки панели для ссылок: адрес сервера, SNI, отпечаток сертификата.
+      -keyout "$tmp/server.key" -out "$tmp/server.crt" -subj "/CN=$SNI" -days 3650
+    PIN=$(openssl x509 -noout -fingerprint -sha256 -in "$tmp/server.crt" | cut -d= -f2)
     HOST="${HY2_HOST:-$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)}"
-    mkdir -p "$PANEL_DATA"
-    [ -e "$PANEL_DATA/panel.json" ] || PANEL_JSON="$(HOST="$HOST" SNI="$SNI" PIN="$PIN" python3 -c '
-import json, os
-print(json.dumps({"public_host": os.environ["HOST"], "sni": os.environ["SNI"],
-                  "pin_sha256": os.environ["PIN"], "insecure": True}))')"
-    [ -z "${PANEL_JSON:-}" ] || { umask 077; printf '%s\n' "$PANEL_JSON" > "$PANEL_DATA/panel.json"; }
+    /usr/bin/python3 - "$CONF_DIR" "$PORT" "$SNI" >"$tmp/config.yaml" <<'PY'
+import secrets, sys, yaml
+base, port, sni = sys.argv[1:]
+print(yaml.safe_dump({
+    'listen': ':' + port,
+    'tls': {'cert': base+'/server.crt', 'key': base+'/server.key'},
+    'auth': {'type': 'userpass', 'userpass': {'user1': secrets.token_urlsafe(15)}},
+    'masquerade': {'type': 'proxy', 'proxy': {'url': 'https://www.'+sni, 'rewriteHost': True}},
+    'trafficStats': {'listen': '127.0.0.1:9999', 'secret': secrets.token_urlsafe(15)}
+}, sort_keys=False))
+PY
+    group=$(systemctl show "$hy" -p Group --value)
+    if [[ -z "$group" ]]; then
+      service_user=$(systemctl show "$hy" -p User --value)
+      group=$(id -gn "${service_user:-root}")
+    fi
+    install -m 640 -g "$group" "$tmp/server.key" "$CONF_DIR/server.key"
+    install -m 644 "$tmp/server.crt" "$CONF_DIR/server.crt"
+    install -m 640 -g "$group" "$tmp/config.yaml" "$CFG"
   fi
-  say "Запуск Hysteria"
-  systemctl enable --now hysteria-server.service || echo "Не удалось запустить hysteria-server: смотрите journalctl -u hysteria-server"
-  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
-    ufw allow "$PORT/udp" >/dev/null && echo "ufw: открыт UDP $PORT"
+  hy_bin=$(command -v hysteria || echo /usr/local/bin/hysteria)
+  "$hy_bin" version >/dev/null || die "Бинарный файл Hysteria не работает"
+  hy_changed=1
+  systemctl enable --now "$hy"
+  sleep 2
+  active "$hy" || die "Hysteria не запустилась, проверьте journalctl -u $hy"
+  if (( fresh )); then
+    ss -H -lun "sport = :$PORT" | grep -q . || die "Hysteria не слушает UDP $PORT"
   fi
 fi
 
-say "Установка панели"
 mkdir -p "$DEST" "$PANEL_DATA"
+for f in "$DEST/server.py" "$DEST/index.html" "$UNIT"; do backup "$f"; done
+panel_changed=1
+if (( pa )); then systemctl stop "$panel"; check_ports 0 0; fi
+backup "$PANEL_DATA/panel.json"
 install -m 644 "$HERE/server.py" "$HERE/index.html" "$DEST/"
-cat > "$UNIT_DIR/hy2-panel.service" <<EOF
+# Создание учётной записи вне systemd исключает печать пароля в журнал.
+PW=$(cd "$DEST" && /usr/bin/python3 -B - "$PANEL_DATA" "$RESET" "$fresh" "${HOST:-}" "$SNI" "${PIN:-}" "$CFG" "$SKIP" <<'PY'
+import sys, secrets
+from pathlib import Path
+from server import Panel, hash_password
+data, reset, fresh, host, sni, pin, cfg, skip = sys.argv[1:]
+existing = (Path(data)/'panel.json').exists()
+p = Panel(Path(data))
+if not existing and skip == '0':
+    p.data['config_path'] = cfg
+if fresh == '1':
+    p.data.update(sni=sni, pin_sha256=pin, insecure=True)
+    if host and not p.data.get('public_host'):
+        p.data['public_host'] = host
+if reset == '1' and not p.first_password:
+    p.first_password = secrets.token_urlsafe(16)
+    p.data.update(password_hash=hash_password(p.first_password), secret=secrets.token_hex(32))
+if not existing or reset == '1' or fresh == '1':
+    p.save()
+print(p.first_password or '')
+PY
+)
+cat > "$UNIT" <<EOF
 [Unit]
 Description=Hy2 Panel
 After=network.target
 
 [Service]
-ExecStart=/usr/bin/env python3 $DEST/server.py --listen $LISTEN --data $PANEL_DATA
+ExecStart=/usr/bin/python3 $DEST/server.py --listen $LISTEN --data $PANEL_DATA
 Restart=on-failure
+UMask=0077
 User=root
 
 [Install]
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable hy2-panel >/dev/null 2>&1 || true
-systemctl restart hy2-panel
-for _ in 1 2 3 4 5; do
-  PW="$(journalctl -u hy2-panel -n 30 --no-pager 2>/dev/null | grep -o 'Пароль администратора: .*' | tail -1 || true)"
-  [ -n "$PW" ] && break; sleep 1
-done
-
-PORTONLY="${LISTEN##*:}"
-printf '\n============================================================\n'
-echo " Hy2 Panel установлена: http://$LISTEN"
-[ -n "${PW:-}" ] && echo " $PW" || echo " Пароль уже был задан ранее (сменить: «Настройки панели» → «Пароль»)."
-if [ "${LISTEN%%:*}" = 127.0.0.1 ]; then
-  echo " Доступ с вашего компьютера через SSH-туннель:"
-  echo "   ssh -L $PORTONLY:127.0.0.1:$PORTONLY root@<адрес сервера>"
-  echo " затем откройте http://127.0.0.1:$PORTONLY"
+systemctl enable "$panel"
+systemctl restart "$panel"
+url="http://${LISTEN/#0.0.0.0:/127.0.0.1:}"
+ready() {
+  active "$panel" &&
+    curl --noproxy '*' -fsS --max-time 2 "$url/api/session" 2>/dev/null |
+    /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(not (d.get("authed") is False and d.get("version")))' 2>/dev/null
+}
+for _ in {1..10}; do ready && break; sleep 1; done
+ready || die "Нет ответа от API панели, проверьте journalctl -u $panel"
+if (( ! SKIP )); then active "$hy" || die "Hysteria остановилась"; fi
+if (( fresh )) && command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; then
+  ufw allow "$PORT/udp"
 fi
-[ "$HY_FRESH" = 1 ] && echo " Hysteria 2: UDP $PORT, пользователь и пароль — в панели («Пользователи»)."
-echo " Сертификат самоподписанный: в ссылках клиентов нужен pinSHA256 (панель подставит)."
-printf '============================================================\n'
+done_ok=1
+echo "Hy2 Panel установлена: $url"
+if [[ -n "$PW" ]]; then echo "Пароль администратора: $PW"
+else echo "Пароль сохранён. Для сброса запустите sudo ./install.sh --reset-password"; fi
+if [[ "$LISTEN" == 127.0.0.1:* || "$LISTEN" == localhost:* ]]; then
+  echo "SSH-туннель: ssh -L ${LISTEN##*:}:127.0.0.1:${LISTEN##*:} root@<адрес сервера>"
+fi
+if (( fresh )); then echo "Hysteria 2: UDP $PORT, user1. Ссылка доступна в панели."; fi

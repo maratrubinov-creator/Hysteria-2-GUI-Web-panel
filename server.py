@@ -451,13 +451,13 @@ def main():
     ap.add_argument("--config", help="путь к config.yaml Hysteria (переопределяет сохранённый)")
     a = ap.parse_args()
 
+    host, _, port = a.listen.rpartition(":")
+    srv = ThreadingHTTPServer((host or "127.0.0.1", int(port)), Handler)
     panel = Panel(Path(a.data))
     if a.config:
         panel.data["config_path"] = a.config
         panel.save()
     Handler.panel = panel
-    host, _, port = a.listen.rpartition(":")
-    srv = ThreadingHTTPServer((host or "127.0.0.1", int(port)), Handler)
     if panel.first_password:
         print("=" * 60)
         print(f" Первый запуск. Пароль администратора: {panel.first_password}")

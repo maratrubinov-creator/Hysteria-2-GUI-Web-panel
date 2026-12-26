@@ -708,13 +708,13 @@ async function resetHyConfig() {
 /* ───────── Пользователи ───────── */
 function _userMetaBadges(meta, isDisabled) {
   const tags = [];
-  if (isDisabled) tags.push(h('span', { class: 'pill warn', style: 'font-size:11px;padding:1px 7px' }, 'Отключён'));
-  if (meta.expired) tags.push(h('span', { class: 'pill bad', style: 'font-size:11px;padding:1px 7px' }, 'Истёк'));
-  else if (meta.quota_exceeded) tags.push(h('span', { class: 'pill bad', style: 'font-size:11px;padding:1px 7px' }, 'Лимит'));
-  if (meta.quota_gb > 0) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, `${fmtB(meta.used_bytes)} / ${meta.quota_gb} ГБ`));
+  if (isDisabled) tags.push(h('span', { class: 'pill warn', style: 'font-size:11px;padding:1px 7px' }, tr('Отключён', 'Disabled')));
+  if (meta.expired) tags.push(h('span', { class: 'pill bad', style: 'font-size:11px;padding:1px 7px' }, tr('Истёк', 'Expired')));
+  else if (meta.quota_exceeded) tags.push(h('span', { class: 'pill bad', style: 'font-size:11px;padding:1px 7px' }, tr('Лимит', 'Quota')));
+  if (meta.quota_gb > 0) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, `${fmtB(meta.used_bytes)} / ${meta.quota_gb} ${tr('ГБ', 'GB')}`));
   else if (meta.used_bytes > 0) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, fmtB(meta.used_bytes)));
-  if (meta.expires_at) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, 'до ' + meta.expires_at));
-  if (meta.sub_token) tags.push(h('span', { class: 'pill ok', style: 'font-size:11px;padding:1px 7px' }, 'Подписка'));
+  if (meta.expires_at) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, tr('до ', 'until ') + meta.expires_at));
+  if (meta.sub_token) tags.push(h('span', { class: 'pill ok', style: 'font-size:11px;padding:1px 7px' }, tr('Подписка', 'Subscription')));
   if (meta.note) tags.push(h('span', { class: 'hint', style: 'margin:0' }, meta.note));
   return tags.length ? h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;align-items:center' }, tags) : null;
 }
@@ -722,23 +722,23 @@ function _userMetaBadges(meta, isDisabled) {
 function renderUsers() {
   const a = S.cfg.auth || {};
   if (a.type === 'password')
-    return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
-      h('p', { class: 'sub' }, 'Сейчас используется общий пароль (auth.type=password). Можно скопировать единую ссылку, скачать файл конфигурации или переключиться на userpass.'),
+    return h('div', { class: 'card' }, h('h3', {}, tr('Пользователи', 'Users')),
+      h('p', { class: 'sub' }, tr('Сейчас используется общий пароль (auth.type=password). Можно скопировать единую ссылку, скачать файл конфигурации или переключиться на userpass.', 'Shared password mode (auth.type=password) is active. Copy the shared link, download a config file, or switch to userpass.')),
       h('div', { class: 'row', style: 'flex-wrap:wrap' },
-        h('button', { class: 'btn pri', onclick: () => copyUri('') }, 'Скопировать ссылку'),
+        h('button', { class: 'btn pri', onclick: () => copyUri('') }, tr('Скопировать ссылку', 'Copy link')),
         h('button', { class: 'btn', onclick: () => openQr('') }, 'QR'),
-        h('button', { class: 'btn', onclick: () => openClientCfg('') }, 'Конфиг'),
-        h('button', { class: 'btn', onclick: () => { S.cfg.auth = { type: 'userpass', userpass: {} }; markDirty(); renderBody(); } }, 'Переключить на userpass'),
+        h('button', { class: 'btn', onclick: () => openClientCfg('') }, tr('Конфиг', 'Config')),
+        h('button', { class: 'btn', onclick: () => { S.cfg.auth = { type: 'userpass', userpass: {} }; markDirty(); renderBody(); } }, tr('Переключить на userpass', 'Switch to userpass')),
         h('span', { class: 'spacer' })));
   if (a.type !== 'userpass')
-    return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
-      h('p', { class: 'sub' }, 'Список пользователей работает только при типе авторизации «userpass». Сейчас: ' + (a.type || 'не задан') + '.'),
-      h('button', { class: 'btn', onclick: () => { S.cfg.auth = { type: 'userpass', userpass: {} }; markDirty(); renderBody(); } }, 'Переключить на userpass'));
+    return h('div', { class: 'card' }, h('h3', {}, tr('Пользователи', 'Users')),
+      h('p', { class: 'sub' }, tr('Список пользователей работает только при типе авторизации «userpass». Сейчас: ', 'User list requires auth.type=userpass. Current: ') + (a.type || tr('не задан', 'not set')) + '.'),
+      h('button', { class: 'btn', onclick: () => { S.cfg.auth = { type: 'userpass', userpass: {} }; markDirty(); renderBody(); } }, tr('Переключить на userpass', 'Switch to userpass')));
   const users = a.userpass = a.userpass || {};
   const activeNames = Object.keys(users);
   const disabledNames = Object.keys(S.usersMeta || {}).filter(k => S.usersMeta[k]?.disabled && !(k in users));
   const tbody = h('tbody', {});
-  const search = h('input', { type: 'text', placeholder: 'Поиск по имени или заметке…', value: S.userSearch, style: 'max-width:300px' });
+  const search = h('input', { type: 'text', placeholder: tr('Поиск по имени или заметке…', 'Search by username or note…'), value: S.userSearch, style: 'max-width:300px' });
   const paintRows = () => {
     tbody.replaceChildren();
     const q = S.userSearch.trim().toLowerCase();
@@ -753,33 +753,34 @@ function renderUsers() {
       const nm = h('input', { type: 'text', value: name, onchange: e => {
         const n = e.target.value.trim(); if (!n || (n !== cur && n in users)) { e.target.value = cur; return; }
         const nu = {}; Object.keys(users).forEach(k => nu[k === cur ? n : k] = users[k]); a.userpass = nu; markDirty(); renderBody(); } });
-      const pw = h('input', { type: 'text', value: users[name], oninput: e => { users[cur] = e.target.value; markDirty(); } });
+      const pw = h('input', { type: 'password', value: users[name], autocomplete: 'new-password', oninput: e => { users[cur] = e.target.value; markDirty(); } });
       tbody.append(h('tr', {},
         h('td', { style: 'vertical-align:top' }, nm, _userMetaBadges(meta, false)),
         h('td', { style: 'vertical-align:top' }, pw),
         h('td', { style: 'white-space:nowrap;text-align:right;vertical-align:top' },
-          h('button', { class: 'btn sm', title: 'Новый пароль', onclick: () => { pw.value = rnd(20); users[cur] = pw.value; markDirty(); } }, '🎲'), ' ',
-          h('button', { class: 'btn sm', onclick: () => copyUri(cur) }, 'Ссылка'), ' ',
+          h('button', { class: 'btn sm', type: 'button', title: tr('Показать/скрыть', 'Show/hide'), onclick: () => { pw.type = pw.type === 'password' ? 'text' : 'password'; } }, '👁'), ' ',
+          h('button', { class: 'btn sm', title: tr('Новый пароль', 'Generate password'), onclick: () => { pw.value = rnd(20); users[cur] = pw.value; markDirty(); } }, '🎲'), ' ',
+          h('button', { class: 'btn sm', onclick: () => copyUri(cur) }, tr('Ссылка', 'Link')), ' ',
           h('button', { class: 'btn sm', onclick: () => openQr(cur) }, 'QR'), ' ',
-          h('button', { class: 'btn sm', onclick: () => openClientCfg(cur) }, 'Конфиг'), ' ',
-          h('button', { class: 'btn sm', onclick: () => openUserMeta(cur, false) }, 'Параметры'), ' ',
-          h('button', { class: 'btn sm bad', title: 'Удалить', onclick: () => { if (confirm('Удалить пользователя ' + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
+          h('button', { class: 'btn sm', onclick: () => openClientCfg(cur) }, tr('Конфиг', 'Config')), ' ',
+          h('button', { class: 'btn sm', onclick: () => openUserMeta(cur, false) }, tr('Параметры', 'Settings')), ' ',
+          h('button', { class: 'btn sm bad', title: tr('Удалить', 'Delete'), onclick: () => { if (confirm(tr('Удалить пользователя ', 'Delete user ') + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
     });
     disabledNames.filter(match).forEach(name => {
       const meta = S.usersMeta[name] || {};
       tbody.append(h('tr', { style: 'opacity:.78' },
         h('td', { style: 'vertical-align:top' }, h('strong', {}, name), _userMetaBadges(meta, true)),
-        h('td', { style: 'vertical-align:top;color:var(--mut);font-size:12.5px' }, 'Пароль сохранён (доступ отключён)'),
+        h('td', { style: 'vertical-align:top;color:var(--mut);font-size:12.5px' }, tr('Пароль сохранён (доступ отключён)', 'Password preserved (access disabled)')),
         h('td', { style: 'white-space:nowrap;text-align:right;vertical-align:top' },
-          h('button', { class: 'btn sm pri', onclick: () => toggleUserState(name, false) }, 'Включить'), ' ',
-          h('button', { class: 'btn sm', onclick: () => openUserMeta(name, true) }, 'Параметры'), ' ',
-          h('button', { class: 'btn sm bad', title: 'Удалить запись', onclick: async () => {
-            if (!confirm('Удалить отключённого пользователя ' + name + '?')) return;
+          h('button', { class: 'btn sm pri', onclick: () => toggleUserState(name, false) }, tr('Включить', 'Enable')), ' ',
+          h('button', { class: 'btn sm', onclick: () => openUserMeta(name, true) }, tr('Параметры', 'Settings')), ' ',
+          h('button', { class: 'btn sm bad', title: tr('Удалить запись', 'Delete record'), onclick: async () => {
+            if (!confirm(tr('Удалить отключённого пользователя ', 'Delete disabled user ') + name + '?')) return;
             try {
               const r = await api('/api/users/meta', 'POST', { user: name, delete: true });
               S.usersMeta = r.users || {};
               renderBody();
-              toast('Запись удалена');
+              toast(tr('Запись удалена', 'Record deleted'));
             } catch (e) { toast(e.message, 'err'); }
           } }, '✕'))));
     });
@@ -788,26 +789,26 @@ function renderUsers() {
   paintRows();
   const addUser = () => {
     const n = nn.value.trim();
-    if (!n) return toast('Введите имя пользователя', 'err');
-    if (n in users) return toast('Пользователь уже существует', 'err');
+    if (!n) return toast(tr('Введите имя пользователя', 'Enter username'), 'err');
+    if (n in users) return toast(tr('Пользователь уже существует', 'User already exists'), 'err');
     users[n] = rnd(20); markDirty(); renderBody();
   };
-  const nn = h('input', { type: 'text', placeholder: 'новый пользователь', onkeydown: e => e.key === 'Enter' && addUser() });
-  const counters = [h('span', { class: 'pill ok' }, 'активных: ' + activeNames.length)];
-  if (disabledNames.length) counters.push(h('span', { class: 'pill warn' }, 'отключённых: ' + disabledNames.length));
-  return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
-    h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка», «QR» и «Конфиг» используют сохранённые настройки; «Параметры» управляет заметкой, квотой, сроком действия, отключением и ссылкой-подпиской.'),
+  const nn = h('input', { type: 'text', placeholder: tr('новый пользователь', 'new username'), onkeydown: e => e.key === 'Enter' && addUser() });
+  const counters = [h('span', { class: 'pill ok' }, tr('активных: ', 'active: ') + activeNames.length)];
+  if (disabledNames.length) counters.push(h('span', { class: 'pill warn' }, tr('отключённых: ', 'disabled: ') + disabledNames.length));
+  return h('div', { class: 'card' }, h('h3', {}, tr('Пользователи', 'Users')),
+    h('p', { class: 'sub' }, tr('userpass: имя → пароль. «Ссылка», «QR» и «Конфиг» используют сохранённые настройки; «Параметры» управляет заметкой, квотой, сроком действия, отключением и ссылкой-подпиской.', 'userpass: username → password. Link, QR, and Config use saved settings; Settings manages notes, quotas, expiration, enable/disable, and subscription URLs.')),
     h('div', { class: 'row', style: 'margin-bottom:12px;flex-wrap:wrap;align-items:center' }, search, counters, h('span', { class: 'spacer' })),
-    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Имя'), h('th', {}, 'Пароль'), h('th', {}, ''))), tbody),
+    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, tr('Имя', 'Username')), h('th', {}, tr('Пароль', 'Password')), h('th', {}, ''))), tbody),
     h('div', { class: 'row', style: 'margin-top:14px' }, nn,
-      h('button', { class: 'btn pri', onclick: addUser }, 'Добавить')));
+      h('button', { class: 'btn pri', onclick: addUser }, tr('Добавить', 'Add'))));
 }
 
 async function toggleUserState(u, disable) {
-  if (S.dirty) return toast('Сначала сохраните или сбросьте несохранённые изменения', 'err');
+  if (S.dirty) return toast(tr('Сначала сохраните или сбросьте несохранённые изменения', 'Save or discard unsaved changes first'), 'err');
   const msg = disable
-    ? `Отключить пользователя ${u}? Пароль сохранится, активные сессии будут разорваны, служба перезапустится.`
-    : `Включить пользователя ${u}? Доступ восстановится с прежним паролем, служба перезапустится.`;
+    ? tr(`Отключить пользователя ${u}? Пароль сохранится, активные сессии будут разорваны, служба перезапустится.`, `Disable user ${u}? Password will be preserved, active sessions kicked, and service restarted.`)
+    : tr(`Включить пользователя ${u}? Доступ восстановится с прежним паролем, служба перезапустится.`, `Enable user ${u}? Access will be restored with the previous password and service restarted.`);
   if (!confirm(msg)) return;
   try {
     const r = await api('/api/users/toggle', 'POST', { user: u, disabled: disable, restart: true });
@@ -815,7 +816,7 @@ async function toggleUserState(u, disable) {
     S.usersMeta = r.users || {};
     S.needsRestart = false;
     renderBody();
-    toast(disable ? `Пользователь ${u} отключён` : `Пользователь ${u} включён`);
+    toast(disable ? tr(`Пользователь ${u} отключён`, `User ${u} disabled`) : tr(`Пользователь ${u} включён`, `User ${u} enabled`));
   } catch (e) { toast(e.message, 'err'); }
 }
 
@@ -827,8 +828,8 @@ function openUserMeta(u, isDisabled) {
     if (old) old.remove();
   }
   const meta = S.usersMeta[u] || {};
-  const noteIn = h('input', { type: 'text', maxlength: '200', value: meta.note || '', placeholder: 'например, телефон или офис' });
-  const quotaIn = h('input', { type: 'number', min: '0', step: '0.1', value: meta.quota_gb ? String(meta.quota_gb) : '', placeholder: '0 — без лимита' });
+  const noteIn = h('input', { type: 'text', maxlength: '200', value: meta.note || '', placeholder: tr('например, телефон или офис', 'e.g. phone or office') });
+  const quotaIn = h('input', { type: 'number', min: '0', step: '0.1', value: meta.quota_gb ? String(meta.quota_gb) : '', placeholder: tr('0 — без лимита', '0 — unlimited') });
   const expIn = h('input', { type: 'date', value: meta.expires_at || '' });
   const subBox = h('div', { class: 'upd-box' });
   const paintSub = m => {
@@ -837,20 +838,20 @@ function openUserMeta(u, isDisabled) {
       const subUrl = location.origin + BASE + 'sub/' + m.sub_token;
       const urlIn = h('input', { type: 'text', readonly: true, value: subUrl });
       subBox.append(
-        h('div', { class: 'hint', style: 'margin:0' }, 'Ссылка-подписка (поддерживает ?format=base64, uri, hysteria, xray, singbox):'),
+        h('div', { class: 'hint', style: 'margin:0' }, tr('Ссылка-подписка (поддерживает ?format=base64, uri, hysteria, xray, singbox):', 'Subscription URL (supports ?format=base64, uri, hysteria, xray, singbox):')),
         h('div', { class: 'row', style: 'flex-wrap:wrap' }, urlIn,
           h('button', { class: 'btn pri sm', type: 'button', onclick: async () => {
-            try { await navigator.clipboard.writeText(subUrl); toast('Ссылка подписки скопирована'); }
-            catch (e) { prompt('Подписка:', subUrl); }
-          } }, 'Копировать'),
-          h('button', { class: 'btn sm', type: 'button', onclick: () => doSub('rotate') }, 'Перевыпустить'),
-          h('button', { class: 'btn sm bad', type: 'button', onclick: () => doSub('disable') }, 'Отключить')));
+            try { await navigator.clipboard.writeText(subUrl); toast(tr('Ссылка подписки скопирована', 'Subscription URL copied')); }
+            catch (e) { prompt(tr('Подписка:', 'Subscription:'), subUrl); }
+          } }, tr('Копировать', 'Copy')),
+          h('button', { class: 'btn sm', type: 'button', onclick: () => doSub('rotate') }, tr('Перевыпустить', 'Rotate')),
+          h('button', { class: 'btn sm bad', type: 'button', onclick: () => doSub('disable') }, tr('Отключить', 'Disable'))));
     } else {
       subBox.append(
         h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
-          h('span', { class: 'hint', style: 'margin:0' }, 'Подписка не создана.'),
+          h('span', { class: 'hint', style: 'margin:0' }, tr('Подписка не создана.', 'No subscription URL created.')),
           h('span', { class: 'spacer' }),
-          h('button', { class: 'btn sm pri', type: 'button', onclick: () => doSub('enable') }, 'Создать ссылку подписки')));
+          h('button', { class: 'btn sm pri', type: 'button', onclick: () => doSub('enable') }, tr('Создать ссылку подписки', 'Create subscription URL'))));
     }
   };
   const doSub = async action => {
@@ -858,20 +859,20 @@ function openUserMeta(u, isDisabled) {
       const r = await api('/api/users/meta', 'POST', { user: u, sub_action: action });
       S.usersMeta = r.users || {};
       paintSub(S.usersMeta[u] || {});
-      toast(action === 'disable' ? 'Подписка отключена' : 'Токен подписки обновлён');
+      toast(action === 'disable' ? tr('Подписка отключена', 'Subscription disabled') : tr('Токен подписки обновлён', 'Subscription token updated'));
     } catch (e) { toast(e.message, 'err'); }
   };
   paintSub(meta);
   const card = h('div', { id: 'user-meta-card', class: 'card' },
     h('div', { class: 'row', style: 'align-items:center;margin-bottom:8px;flex-wrap:wrap' },
-      h('h3', { style: 'margin:0' }, 'Параметры: ' + u),
+      h('h3', { style: 'margin:0' }, tr('Параметры: ', 'Settings: ') + u),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn sm', type: 'button', onclick: () => card.remove() }, '✕')),
-    h('div', { class: 'f' }, h('label', {}, 'Заметка'), h('div', {}, noteIn)),
-    h('div', { class: 'f' }, h('label', {}, 'Лимит трафика (ГБ)'),
-      h('div', {}, quotaIn, h('div', { class: 'hint' }, `Использовано: ${fmtB(meta.used_bytes || 0)}. Проверяется автоматически каждую минуту по API статистики.`))),
-    h('div', { class: 'f' }, h('label', {}, 'Срок действия'),
-      h('div', {}, expIn, h('div', { class: 'hint' }, 'Оставьте пустым для бессрочного доступа.'))),
+    h('div', { class: 'f' }, h('label', {}, tr('Заметка', 'Note')), h('div', {}, noteIn)),
+    h('div', { class: 'f' }, h('label', {}, tr('Лимит трафика (ГБ)', 'Traffic quota (GB)')),
+      h('div', {}, quotaIn, h('div', { class: 'hint' }, tr(`Использовано: ${fmtB(meta.used_bytes || 0)}. Проверяется автоматически каждую минуту по API статистики.`, `Used: ${fmtB(meta.used_bytes || 0)}. Checked automatically every minute via stats API.`)))),
+    h('div', { class: 'f' }, h('label', {}, tr('Срок действия', 'Expiration date')),
+      h('div', {}, expIn, h('div', { class: 'hint' }, tr('Оставьте пустым для бессрочного доступа.', 'Leave empty for unlimited access.')))),
     h('div', { class: 'actions-end' },
       h('button', { class: 'btn pri', type: 'button', onclick: async () => {
         try {
@@ -884,20 +885,20 @@ function openUserMeta(u, isDisabled) {
           S.usersMeta = r.users || {};
           renderBody();
           openUserMeta(u, isDisabled);
-          toast('Параметры сохранены');
+          toast(tr('Параметры сохранены', 'Settings saved'));
         } catch (e) { toast(e.message, 'err'); }
-      } }, 'Сохранить параметры'),
+      } }, tr('Сохранить параметры', 'Save settings')),
       h('button', { class: 'btn', type: 'button', onclick: async () => {
         try {
           const r = await api('/api/users/meta', 'POST', { user: u, reset_usage: true });
           S.usersMeta = r.users || {};
           renderBody();
           openUserMeta(u, isDisabled);
-          toast('Счётчик трафика пользователя сброшен');
+          toast(tr('Счётчик трафика пользователя сброшен', 'User traffic counter reset'));
         } catch (e) { toast(e.message, 'err'); }
-      } }, 'Сбросить трафик'),
+      } }, tr('Сбросить трафик', 'Reset usage')),
       h('button', { class: 'btn ' + (isDisabled ? 'pri' : 'bad'), type: 'button', onclick: () => toggleUserState(u, !isDisabled) },
-        isDisabled ? 'Включить пользователя' : 'Отключить пользователя')),
+        isDisabled ? tr('Включить пользователя', 'Enable user') : tr('Отключить пользователя', 'Disable user'))),
     h('div', { style: 'margin-top:14px' }, subBox));
   body.append(card);
   card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -931,14 +932,14 @@ async function openQr(u) {
   const holder = h('div', {}, h('p', { class: 'sub' }, 'Генерация QR-кода…'));
   const card = h('div', { id: 'client-qr-card', class: 'card' },
     h('div', { class: 'row', style: 'align-items:center;margin-bottom:8px;flex-wrap:wrap' },
-      h('h3', { style: 'margin:0' }, 'QR-код: ' + (u || 'общий пароль')),
+      h('h3', { style: 'margin:0' }, tr('QR-код: ', 'QR Code: ') + (u || tr('общий пароль', 'shared password'))),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn sm', type: 'button', onclick: () => card.remove() }, '✕')),
-    warns.length ? h('div', { class: 'hint', style: 'color:var(--warn)' }, 'Внимание: ' + warns.join('; ')) : null,
+    warns.length ? h('div', { class: 'hint', style: 'color:var(--warn)' }, tr('Внимание: ', 'Warning: ') + warns.join('; ')) : null,
     holder,
     h('div', { class: 'actions-end' },
-      h('button', { class: 'btn pri', type: 'button', onclick: () => copyUri(u) }, 'Скопировать ссылку'),
-      h('button', { class: 'btn', type: 'button', onclick: () => openClientCfg(u) }, 'Конфиг')));
+      h('button', { class: 'btn pri', type: 'button', onclick: () => copyUri(u) }, tr('Скопировать ссылку', 'Copy link')),
+      h('button', { class: 'btn', type: 'button', onclick: () => openClientCfg(u) }, tr('Конфиг', 'Config'))));
   body.append(card);
   card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   try {
@@ -975,7 +976,7 @@ async function openClientCfg(u, fmt = 'hysteria') {
   const actions = h('div', { class: 'actions-end' });
   const card = h('div', { id: 'client-cfg-card', class: 'card' },
     h('div', { class: 'row', style: 'align-items:center;margin-bottom:8px;flex-wrap:wrap' },
-      h('h3', { style: 'margin:0' }, 'Файл конфигурации: ' + (u || 'общий пароль')),
+      h('h3', { style: 'margin:0' }, tr('Файл конфигурации: ', 'Config File: ') + (u || tr('общий пароль', 'shared password'))),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn sm', type: 'button', onclick: () => card.remove() }, '✕')),
     h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-bottom:6px' },
@@ -1067,11 +1068,11 @@ async function renderBody() {
   window.scrollTo(0, keepY);
 }
 
-const fmtB = n => { n = Number(n) || 0; const u = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(i ? 2 : 0) + ' ' + u[i]; };
+const fmtB = n => { n = Number(n) || 0; const u = S.lang === 'en' ? ['B', 'KB', 'MB', 'GB', 'TB'] : ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(i ? 2 : 0) + ' ' + u[i]; };
 
 async function viewOverview(m) {
-  const svcBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Загрузка состояния службы…')); m.append(svcBox);
-  const stBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Загрузка статистики…')); m.append(stBox);
+  const svcBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка состояния службы…', 'Loading service status…'))); m.append(svcBox);
+  const stBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка статистики…', 'Loading statistics…'))); m.append(stBox);
   const testBox = h('div', { class: 'test-box' });
   const tlsPill = s => {
     const t = s.tls;
@@ -1080,26 +1081,26 @@ async function viewOverview(m) {
     if (t.mode === 'domain') {
       const d = t.days_left;
       const cls = d == null ? 'ok' : (d < 0 ? 'bad' : (d < 14 ? 'warn' : 'ok'));
-      const txt = 'TLS домена' + (d != null ? ` · ${d} дн.` : '');
+      const txt = tr('TLS домена', 'Domain TLS') + (d != null ? ` · ${d} ${tr('дн.', 'd')}` : '');
       return [
-        h('span', { class: 'pill ' + cls, title: t.expires_at ? ('Истекает: ' + t.expires_at) : '' }, txt),
-        t.timer ? h('span', { class: 'pill ' + (t.timer === 'active' ? 'ok' : 'warn') }, 'автообновление: ' + t.timer) : null,
+        h('span', { class: 'pill ' + cls, title: t.expires_at ? (tr('Истекает: ', 'Expires: ') + t.expires_at) : '' }, txt),
+        t.timer ? h('span', { class: 'pill ' + (t.timer === 'active' ? 'ok' : 'warn') }, tr('автообновление: ', 'auto-renew: ') + t.timer) : null,
       ];
     }
-    return h('span', { class: 'pill warn', title: t.expires_at ? ('Истекает: ' + t.expires_at) : '' }, 'Самоподписанный TLS' + (t.days_left != null ? ` · ${t.days_left} дн.` : ''));
+    return h('span', { class: 'pill warn', title: t.expires_at ? (tr('Истекает: ', 'Expires: ') + t.expires_at) : '' }, tr('Самоподписанный TLS', 'Self-signed TLS') + (t.days_left != null ? ` · ${t.days_left} ${tr('дн.', 'd')}` : ''));
   };
-  const paintSvc = s => { S.svc = s; const isDom = s.tls && s.tls.mode === 'domain'; svcBox.replaceChildren(h('h3', {}, 'Сервис Hysteria'),
+  const paintSvc = s => { S.svc = s; const isDom = s.tls && s.tls.mode === 'domain'; svcBox.replaceChildren(h('h3', {}, tr('Сервис Hysteria', 'Hysteria Service')),
     h('p', { class: 'sub' }, s.service + (s.version ? ' · ' + s.version : '')),
     h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
       h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad') }, s.active || '?'),
-      h('span', { class: 'pill' }, 'автозапуск: ' + (s.enabled || '?')),
+      h('span', { class: 'pill' }, tr('автозапуск: ', 'autostart: ') + (s.enabled || '?')),
       tlsPill(s),
       h('span', { class: 'spacer' }),
-      h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, 'Проверить подключение'),
-      isDom ? h('button', { class: 'btn', type: 'button', onclick: e => syncDomainTls(e.currentTarget, paintSvc) }, 'Синхронизировать TLS') : null,
-      ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: 'Старт', restart: 'Рестарт', stop: 'Стоп' }[a])),
-      h('button', { class: 'btn', onclick: () => svcAct(s.enabled === 'enabled' ? 'disable' : 'enable', paintSvc) }, s.enabled === 'enabled' ? 'Откл. автозапуск' : 'Вкл. автозапуск'),
-      h('button', { class: 'btn', onclick: () => renderBody() }, 'Обновить')),
+      h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, tr('Проверить подключение', 'Test connection')),
+      isDom ? h('button', { class: 'btn', type: 'button', onclick: e => syncDomainTls(e.currentTarget, paintSvc) }, tr('Синхронизировать TLS', 'Sync TLS')) : null,
+      ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: tr('Старт', 'Start'), restart: tr('Рестарт', 'Restart'), stop: tr('Стоп', 'Stop') }[a])),
+      h('button', { class: 'btn', onclick: () => svcAct(s.enabled === 'enabled' ? 'disable' : 'enable', paintSvc) }, s.enabled === 'enabled' ? tr('Откл. автозапуск', 'Disable autostart') : tr('Вкл. автозапуск', 'Enable autostart')),
+      h('button', { class: 'btn', onclick: () => renderBody() }, tr('Обновить', 'Refresh'))),
     testBox); renderTestResult(testBox); };
   api('/api/service').then(paintSvc).catch(e => svcBox.textContent = e.message);
   const startTimer = () => {
@@ -1112,40 +1113,40 @@ async function viewOverview(m) {
   };
   const loadStats = () => api('/api/stats').then(r => {
     if (!stBox.isConnected) return;
-    const tr = r.traffic || {}, on = r.online || {};
+    const trk = r.traffic || {}, on = r.online || {};
     const autoSw = h('label', { class: 'sw', style: 'padding-top:0' },
       h('input', { type: 'checkbox', checked: !!S.autoRefresh, onchange: e => { S.autoRefresh = e.target.checked; startTimer(); } }),
-      'Автообновление (5 с)');
-    const clearBtn = !tr.error ? h('button', { class: 'btn sm bad', type: 'button', onclick: async () => {
-      if (!confirm('Сбросить накопленные счётчики трафика?')) return;
-      try { await api('/api/stats/clear', 'POST', {}); toast('Счётчики трафика сброшены'); loadStats(); }
+      tr('Автообновление (5 с)', 'Auto-refresh (5s)'));
+    const clearBtn = !trk.error ? h('button', { class: 'btn sm bad', type: 'button', onclick: async () => {
+      if (!confirm(tr('Сбросить накопленные счётчики трафика?', 'Reset accumulated traffic counters?'))) return;
+      try { await api('/api/stats/clear', 'POST', {}); toast(tr('Счётчики трафика сброшены', 'Traffic counters reset')); loadStats(); }
       catch (e) { toast(e.message, 'err'); }
-    } }, 'Сбросить счётчики') : null;
+    } }, tr('Сбросить счётчики', 'Reset counters')) : null;
     const head = h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap;margin-bottom:12px' },
-      h('h3', { style: 'margin:0' }, 'Трафик и онлайн'),
+      h('h3', { style: 'margin:0' }, tr('Трафик и онлайн', 'Traffic & Online')),
       h('span', { class: 'spacer' }),
       autoSw,
       clearBtn);
-    if (tr.error) { stBox.replaceChildren(head, h('p', { class: 'sub' }, tr.error)); return; }
+    if (trk.error) { stBox.replaceChildren(head, h('p', { class: 'sub' }, trk.error)); return; }
     const onOk = !on.error;
-    const users = [...new Set([...Object.keys(tr), ...(onOk ? Object.keys(on) : [])])];
-    const tx = Object.keys(tr).reduce((a, k) => a + (tr[k]?.tx || 0), 0), rx = Object.keys(tr).reduce((a, k) => a + (tr[k]?.rx || 0), 0);
+    const users = [...new Set([...Object.keys(trk), ...(onOk ? Object.keys(on) : [])])];
+    const tx = Object.keys(trk).reduce((a, k) => a + (trk[k]?.tx || 0), 0), rx = Object.keys(trk).reduce((a, k) => a + (trk[k]?.rx || 0), 0);
     const items = [head];
     if (!onOk) items.push(h('p', { class: 'sub', style: 'color:var(--bad)' }, on.error));
     items.push(h('div', { class: 'grid3' },
-      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, 'Онлайн'), h('b', {}, onOk ? Object.keys(on).length : '—')),
-      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, '↑ Отдано клиентам'), h('b', {}, fmtB(tx))),
-      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, '↓ Получено'), h('b', {}, fmtB(rx)))));
+      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, tr('Онлайн', 'Online')), h('b', {}, onOk ? Object.keys(on).length : '—')),
+      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, tr('↑ Отдано клиентам', '↑ Sent')), h('b', {}, fmtB(tx))),
+      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, tr('↓ Получено', '↓ Received')), h('b', {}, fmtB(rx)))));
     if (users.length) {
-      items.push(h('table', { style: 'margin-top:16px' }, h('thead', {}, h('tr', {}, ['Пользователь', 'Онлайн (устройств)', '↑', '↓', ''].map(x => h('th', {}, x)))),
+      items.push(h('table', { style: 'margin-top:16px' }, h('thead', {}, h('tr', {}, [tr('Пользователь', 'User'), tr('Онлайн (устройств)', 'Online (devices)'), '↑', '↓', ''].map(x => h('th', {}, x)))),
         h('tbody', {}, users.map(k => h('tr', {},
           h('td', {}, k),
           h('td', {}, onOk ? (on[k] || 0) : '—'),
-          h('td', {}, fmtB(tr[k]?.tx)),
-          h('td', {}, fmtB(tr[k]?.rx)),
+          h('td', {}, fmtB(trk[k]?.tx)),
+          h('td', {}, fmtB(trk[k]?.rx)),
           h('td', { style: 'text-align:right;white-space:nowrap' },
             onOk && (on[k] || 0) > 0
-              ? h('button', { class: 'btn sm bad', type: 'button', onclick: () => kickUser(k) }, 'Кик')
+              ? h('button', { class: 'btn sm bad', type: 'button', onclick: () => kickUser(k) }, tr('Кик', 'Kick'))
               : null))))));
     }
     stBox.replaceChildren(...items);
@@ -1182,11 +1183,11 @@ async function svcAct(a, paint) {
 }
 
 async function viewYaml(m) {
-  const box = h('pre', {}, 'Загрузка…'); m.append(h('div', { class: 'card' }, h('h3', {}, 'Итоговый config.yaml'), h('p', { class: 'sub' }, 'Предпросмотр того, что будет записано. Можно править вручную — тогда сохранение пойдёт из текстового поля.'), box,
+  const box = h('pre', {}, tr('Загрузка…', 'Loading…')); m.append(h('div', { class: 'card' }, h('h3', {}, tr('Итоговый config.yaml', 'Generated config.yaml')), h('p', { class: 'sub' }, tr('Предпросмотр того, что будет записано. Можно править вручную — тогда сохранение пойдёт из текстового поля.', 'Preview of what will be written. Switch to manual edit to modify YAML directly.')), box,
     h('div', { class: 'actions-end' },
-      h('button', { class: 'btn', onclick: () => editRaw(m) }, 'Править вручную'),
-      h('button', { class: 'btn', onclick: () => showBackups(m) }, 'Резервные копии'),
-      h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, 'Сбросить к изначальным'))));
+      h('button', { class: 'btn', onclick: () => editRaw(m) }, tr('Править вручную', 'Edit raw YAML')),
+      h('button', { class: 'btn', onclick: () => showBackups(m) }, tr('Резервные копии', 'Backups')),
+      h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, tr('Сбросить к изначальным', 'Reset to defaults')))));
   try { box.textContent = (await api('/api/preview', 'POST', { config: S.cfg })).raw; } catch (e) { box.textContent = e.message; }
 }
 function editRaw(m) {
@@ -1222,28 +1223,28 @@ function editRawWith(m, raw) {
 }
 
 async function viewLogs(m) {
-  const pre = h('pre', {}, 'Загрузка…');
+  const pre = h('pre', {}, tr('Загрузка…', 'Loading…'));
   let rawLogs = '';
   const unitSel = h('select', { style: 'flex:0 1 280px;min-width:220px' }, [
     ['hysteria', 'Hysteria 2'],
-    ['tls', 'Синхронизация TLS (hy2-domain-tls)'],
+    ['tls', tr('Синхронизация TLS (hy2-domain-tls)', 'TLS Sync (hy2-domain-tls)')],
     ['caddy', 'Caddy (HTTPS)'],
-    ['panel', 'Веб-панель (hy2-panel)'],
+    ['panel', tr('Веб-панель (hy2-panel)', 'Web Panel (hy2-panel)')],
   ].map(([val, lbl]) => h('option', { value: val }, lbl)));
-  const n = h('select', { style: 'flex:0 0 155px' }, [100, 200, 500, 1000].map(x => h('option', { value: x, selected: x === 200 }, 'последние ' + x)));
-  const filt = h('input', { type: 'text', placeholder: 'Фильтр строк…', style: 'min-width:160px;flex:1 1 180px' });
+  const n = h('select', { style: 'flex:0 0 155px' }, [100, 200, 500, 1000].map(x => h('option', { value: x, selected: x === 200 }, tr('последние ', 'last ') + x)));
+  const filt = h('input', { type: 'text', placeholder: tr('Фильтр строк…', 'Filter lines…'), style: 'min-width:160px;flex:1 1 180px' });
   const countEl = h('span', { class: 'hint', style: 'margin:0;white-space:nowrap' }, '');
   const applyFilter = () => {
     const q = filt.value.trim().toLowerCase();
-    if (!rawLogs) { pre.textContent = '(пусто)'; countEl.textContent = ''; return; }
+    if (!rawLogs) { pre.textContent = tr('(пусто)', '(empty)'); countEl.textContent = ''; return; }
     if (!q) { pre.textContent = rawLogs; countEl.textContent = ''; pre.scrollTop = pre.scrollHeight; return; }
     const lines = rawLogs.split('\n');
     const hit = lines.filter(l => l.toLowerCase().includes(q));
-    pre.textContent = hit.length ? hit.join('\n') : '(совпадений нет)';
-    countEl.textContent = `${hit.length} из ${lines.length}`;
+    pre.textContent = hit.length ? hit.join('\n') : tr('(совпадений нет)', '(no matches)');
+    countEl.textContent = `${hit.length} ${tr('из', 'of')} ${lines.length}`;
   };
   const load = async () => {
-    pre.textContent = 'Загрузка…';
+    pre.textContent = tr('Загрузка…', 'Loading…');
     try {
       const r = await api('/api/logs?unit=' + encodeURIComponent(unitSel.value) + '&n=' + encodeURIComponent(n.value));
       rawLogs = r.logs || '';
@@ -1254,12 +1255,12 @@ async function viewLogs(m) {
   n.onchange = load;
   filt.oninput = applyFilter;
   const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
-    try { await navigator.clipboard.writeText(pre.textContent || ''); toast('Логи скопированы'); }
-    catch (e) { toast('Не удалось скопировать в буфер', 'err'); }
-  } }, 'Скопировать');
-  m.append(h('div', { class: 'card' }, h('h3', {}, 'Логи (journalctl)'),
+    try { await navigator.clipboard.writeText(pre.textContent || ''); toast(tr('Логи скопированы', 'Logs copied')); }
+    catch (e) { toast(tr('Не удалось скопировать в буфер', 'Failed to copy'), 'err'); }
+  } }, tr('Скопировать', 'Copy'));
+  m.append(h('div', { class: 'card' }, h('h3', {}, tr('Логи (journalctl)', 'Logs (journalctl)')),
     h('div', { class: 'row', style: 'margin:12px 0;flex-wrap:wrap' }, unitSel, n, filt, countEl,
-      h('button', { class: 'btn', type: 'button', onclick: load }, 'Обновить'), copyBtn), pre));
+      h('button', { class: 'btn', type: 'button', onclick: load }, tr('Обновить', 'Refresh')), copyBtn), pre));
   load();
 }
 
@@ -1287,16 +1288,16 @@ function buildUpdateCard() {
   const systemBox = h('div', { 'aria-live': 'polite' });
   let info = null, pending = false, retried = 0;
   const phases = {
-    starting: 'Запускаем службу обновления…',
-    downloading: 'Загружаем и проверяем файлы релиза…',
-    installing: 'Обновляем компоненты и проверяем службы. Панель может временно отключиться.',
-    success: 'Компоненты обновлены. Службы проверены.',
-    launch_failed: 'Не удалось запустить службу обновления. Изменения не внесены.',
-    download_failed: 'Не удалось загрузить или проверить релиз. Проверьте доступ к GitHub и повторите попытку.',
-    preflight_failed: 'Установщик остановился до внесения изменений. Проверьте настройки служб.',
-    rolled_back: 'Обновление не прошло проверку. Предыдущие настройки восстановлены.',
-    rollback_failed: 'Автоматический откат не завершён. Требуется проверка сервера через SSH.',
-    interrupted: 'Обновление прервано. Проверьте состояние служб перед повторной попыткой.'
+    starting: tr('Запускаем службу обновления…', 'Starting updater service…'),
+    downloading: tr('Загружаем и проверяем файлы релиза…', 'Downloading and verifying release files…'),
+    installing: tr('Обновляем компоненты и проверяем службы. Панель может временно отключиться.', 'Updating components and verifying services. The panel may disconnect briefly.'),
+    success: tr('Компоненты обновлены. Службы проверены.', 'Components updated and services verified.'),
+    launch_failed: tr('Не удалось запустить службу обновления. Изменения не внесены.', 'Could not start updater service. No changes were made.'),
+    download_failed: tr('Не удалось загрузить или проверить релиз. Проверьте доступ к GitHub и повторите попытку.', 'Failed to download or verify release. Check GitHub access and retry.'),
+    preflight_failed: tr('Установщик остановился до внесения изменений. Проверьте настройки служб.', 'Installer stopped before making changes. Check service settings.'),
+    rolled_back: tr('Обновление не прошло проверку. Предыдущие настройки восстановлены.', 'Update failed verification. Previous settings were restored.'),
+    rollback_failed: tr('Автоматический откат не завершён. Требуется проверка сервера через SSH.', 'Automatic rollback did not complete. Manual SSH inspection is required.'),
+    interrupted: tr('Обновление прервано. Проверьте состояние служб перед повторной попыткой.', 'Update was interrupted. Check service status before retrying.')
   };
   function showSystem(j) {
     info = j;
@@ -1307,27 +1308,31 @@ function buildUpdateCard() {
     if (j.phase !== 'idle') {
       const success = j.phase === 'success';
       const reasons = {
-        caddy_config: 'Caddy отклонил конфигурацию HTTPS.',
-        caddy_start: 'Caddy не запустился.',
-        certificate: 'Не удалось получить проверенный сертификат. Проверьте DNS и TCP 80/443.',
-        handshake: 'Не удалось установить локальное TLS-соединение с Hysteria.',
-        hysteria_start: 'Не удалось запустить Hysteria.',
-        timer: 'Не запустился таймер обновления сертификата.'
+        caddy_config: tr('Caddy отклонил конфигурацию HTTPS.', 'Caddy rejected the HTTPS configuration.'),
+        caddy_start: tr('Caddy не запустился.', 'Caddy failed to start.'),
+        certificate: tr('Не удалось получить проверенный сертификат. Проверьте DNS и TCP 80/443.', 'Could not obtain a verified certificate. Check DNS and TCP 80/443.'),
+        handshake: tr('Не удалось установить локальное TLS-соединение с Hysteria.', 'Local TLS handshake with Hysteria failed.'),
+        hysteria_start: tr('Не удалось запустить Hysteria.', 'Hysteria failed to start.'),
+        timer: tr('Не запустился таймер обновления сертификата.', 'Certificate refresh timer failed to start.')
       };
-      const msg = success && j.requested_migration && j.managed ? 'Сертификат домена подключён. Импортируйте новые ссылки из раздела «Пользователи» на всех устройствах.' : j.phase === 'rolled_back' && reasons[j.reason] ? reasons[j.reason] + ' Предыдущие настройки восстановлены.' : phases[j.phase];
+      const msg = success && j.requested_migration && j.managed
+        ? tr('Сертификат домена подключён. Импортируйте новые ссылки из раздела «Пользователи» на всех устройствах.', 'Domain certificate enabled. Reimport fresh links from Users on all devices.')
+        : j.phase === 'rolled_back' && reasons[j.reason]
+          ? reasons[j.reason] + ' ' + tr('Предыдущие настройки восстановлены.', 'Previous settings were restored.')
+          : phases[j.phase];
       systemBox.append(h('div', { class: 'upd-box' },
-        h('span', { class: 'pill ' + (pending ? 'warn' : success ? 'ok' : 'bad') }, j.tag || 'Обновление'),
+        h('span', { class: 'pill ' + (pending ? 'warn' : success ? 'ok' : 'bad') }, j.tag || tr('Обновление', 'Update')),
         h('div', { class: 'hint' }, msg)));
     }
-    if (!pending && !j.available) systemBox.append(h('div', {class:'hint'}, 'Для этой установки доступно только обновление файлов панели.'));
+    if (!pending && !j.available) systemBox.append(h('div', {class:'hint'}, tr('Для этой установки доступно только обновление файлов панели.', 'This deployment supports panel-file updates only.')));
     if (pending || !j.available) return;
     if (j.migrate) {
       systemBox.append(h('div', { class: 'upd-box' },
-        h('strong', {}, 'Сертификат домена для Hysteria 2'),
-        h('div', { class: 'hint' }, 'Используется прежний сертификат. Пользователи и пароли сохранятся. После перехода замените ссылки на всех устройствах.'),
-        h('button', { class: 'btn pri', onclick: () => startJob(true, 'v' + S.version) }, 'Перейти на сертификат домена')));
+        h('strong', {}, tr('Сертификат домена для Hysteria 2', 'Domain certificate for Hysteria 2')),
+        h('div', { class: 'hint' }, tr('Используется прежний сертификат. Пользователи и пароли сохранятся. После перехода замените ссылки на всех устройствах.', 'Currently using a legacy certificate. Users and passwords are preserved. Reimport links on all devices after migrating.')),
+        h('button', { class: 'btn pri', onclick: () => startJob(true, 'v' + S.version) }, tr('Перейти на сертификат домена', 'Switch to domain certificate'))));
     } else if (j.managed) {
-      systemBox.append(h('div', { class: 'hint' }, 'Hysteria использует сертификат домена.'));
+      systemBox.append(h('div', { class: 'hint' }, tr('Hysteria использует сертификат домена.', 'Hysteria is using the domain certificate.')));
     }
   }
   async function poll() {
@@ -1347,8 +1352,8 @@ function buildUpdateCard() {
     } catch (e) {
       if (!box.isConnected) return;
       if (++retried > 100 || !pending) {
-        systemBox.replaceChildren(h('div', { class: 'hint' }, 'Не удалось получить состояние служб.'),
-          h('button', { class: 'btn', onclick: () => { retried = 0; poll(); } }, 'Проверить состояние'));
+        systemBox.replaceChildren(h('div', { class: 'hint' }, tr('Не удалось получить состояние служб.', 'Could not fetch service status.')),
+          h('button', { class: 'btn', onclick: () => { retried = 0; poll(); } }, tr('Проверить состояние', 'Check status')));
         return;
       }
     }
@@ -1356,9 +1361,10 @@ function buildUpdateCard() {
   }
   async function startJob(migrate, tag) {
     if (pending) return;
-    if (S.dirty || S.needsRestart) return toast('Сначала сохраните и примените изменения.', 'err');
-    if (!confirm(migrate ? 'Перейти на сертификат домена? Соединения прервутся. После перезапуска импортируйте новые ссылки на всех устройствах.' :
-      'Обновить панель и системные компоненты до ' + tag + '? Панель и Caddy кратко перезапустятся. Пользователи и режим TLS сохранятся.')) return;
+    if (S.dirty || S.needsRestart) return toast(tr('Сначала сохраните и примените изменения.', 'Save and apply changes first.'), 'err');
+    if (!confirm(migrate
+      ? tr('Перейти на сертификат домена? Соединения прервутся. После перезапуска импортируйте новые ссылки на всех устройствах.', 'Switch to domain certificate? Active connections will drop. Reimport fresh links on all devices after restart.')
+      : tr('Обновить панель и системные компоненты до ' + tag + '? Панель и Caddy кратко перезапустятся. Пользователи и режим TLS сохранятся.', 'Update panel and system components to ' + tag + '? Panel and Caddy will restart briefly. Users and TLS mode are preserved.'))) return;
     showSystem({phase: 'starting', tag});
     try { await api('/api/system-update', 'POST', {action: migrate ? 'migrate' : 'update', tag, confirm: true}); }
     catch (e) { toast(e.message, 'err'); }
@@ -1369,14 +1375,16 @@ function buildUpdateCard() {
     const u = S.upd;
     if (!u) return;
     if (u.error) {
-      statusEl.append(h('div', { class: 'upd-box' }, h('span', { class: 'pill bad' }, 'Ошибка проверки'), h('div', { class: 'hint' }, u.error)));
+      statusEl.append(h('div', { class: 'upd-box' }, h('span', { class: 'pill bad' }, tr('Ошибка проверки', 'Check failed')), h('div', { class: 'hint' }, u.error)));
       return;
     }
     const safeUrl = u.url && u.url.startsWith('https://github.com/') ? u.url : '';
     const head = h('div', { class: 'upd-head' },
       h('span', { class: 'pill ' + (u.update_available ? 'warn' : 'ok') },
-        u.update_available ? `Доступна версия v${u.latest}` : `Установлена актуальная версия (v${u.current})`),
-      safeUrl ? h('a', { href: safeUrl, target: '_blank', rel: 'noopener noreferrer', style: 'font-size:12.5px' }, 'Описание релиза ↗') : null);
+        u.update_available
+          ? tr(`Доступна версия v${u.latest}`, `Update available: v${u.latest}`)
+          : tr(`Установлена актуальная версия (v${u.current})`, `Up to date (v${u.current})`)),
+      safeUrl ? h('a', { href: safeUrl, target: '_blank', rel: 'noopener noreferrer', style: 'font-size:12.5px' }, tr('Описание релиза ↗', 'Release notes ↗')) : null);
     const items = [head];
     if (u.notes && u.update_available) {
       items.push(h('pre', { class: 'upd-notes' }, u.notes));
@@ -1384,31 +1392,31 @@ function buildUpdateCard() {
     if (u.update_available) {
       if (u.can_apply) {
         const btn = h('button', { class: 'btn pri', onclick: async () => {
-          if (!info) return toast('Сначала проверьте состояние служб.', 'err');
+          if (!info) return toast(tr('Сначала проверьте состояние служб.', 'Check service status first.'), 'err');
           if (info.available) return startJob(false, u.tag);
-          if (!confirm(`Обновить Hy2 Panel с v${u.current} до v${u.latest}? Панель кратко перезапустится, конфиг Hysteria и настройки сохранятся.`)) return;
+          if (!confirm(tr(`Обновить Hy2 Panel с v${u.current} до v${u.latest}? Панель кратко перезапустится, конфиг Hysteria и настройки сохранятся.`, `Update Hy2 Panel from v${u.current} to v${u.latest}? The panel will restart briefly; Hysteria config and settings are preserved.`))) return;
           btn.disabled = true;
-          btn.textContent = 'Обновление…';
+          btn.textContent = tr('Обновление…', 'Updating…');
           try {
             const res = await api('/api/update', 'POST', { tag: u.tag });
-            toast(`Обновление до v${res.updated_to} установлено. Перезапуск панели…`);
+            toast(tr(`Обновление до v${res.updated_to} установлено. Перезапуск панели…`, `Updated to v${res.updated_to}. Restarting panel…`));
             await waitRestartAndReload(res.updated_to);
           } catch (e) {
             btn.disabled = false;
-            btn.textContent = `Обновить до v${u.latest}`;
+            btn.textContent = tr(`Обновить до v${u.latest}`, `Update to v${u.latest}`);
             toast(e.message, 'err');
           }
-        } }, `Обновить до v${u.latest}`);
+        } }, tr(`Обновить до v${u.latest}`, `Update to v${u.latest}`));
         items.push(h('div', { class: 'actions-end', style: 'margin-top:4px' }, btn));
       } else {
-        items.push(h('div', { class: 'hint' }, 'Каталог панели недоступен для записи. Обновите через терминал: sudo hy2-panel-update'));
+        items.push(h('div', { class: 'hint' }, tr('Каталог панели недоступен для записи. Обновите через терминал: sudo hy2-panel-update', 'Panel directory is not writable. Update via terminal: sudo hy2-panel-update')));
       }
     }
     statusEl.append(h('div', { class: 'upd-box' }, items));
   };
   const checkBtn = h('button', { class: 'btn', onclick: async () => {
     checkBtn.disabled = true;
-    checkBtn.textContent = 'Проверка…';
+    checkBtn.textContent = tr('Проверка…', 'Checking…');
     try {
       S.upd = await api('/api/update?force=1');
       paintStatus();
@@ -1416,11 +1424,14 @@ function buildUpdateCard() {
       toast(e.message, 'err');
     }
     checkBtn.disabled = pending;
-    checkBtn.textContent = 'Проверить обновления';
-  } }, 'Проверить обновления');
+    checkBtn.textContent = tr('Проверить обновления', 'Check for updates');
+  } }, tr('Проверить обновления', 'Check for updates'));
   box.append(
-    h('h3', {}, 'Обновление панели'),
-    h('p', { class: 'sub' }, `Текущая версия: v${S.version || '?'}. На штатной установке обновляются панель и её системные службы. Переход на сертификат домена подтверждается отдельно.`),
+    h('h3', {}, tr('Обновление панели', 'Panel Updates')),
+    h('p', { class: 'sub' }, tr(
+      `Текущая версия: v${S.version || '?'}. На штатной установке обновляются панель и её системные службы. Переход на сертификат домена подтверждается отдельно.`,
+      `Current version: v${S.version || '?'}. Standard deployments update both panel files and system services. Domain certificate migration requires separate confirmation.`
+    )),
     h('div', { class: 'row', style: 'flex-wrap:wrap' }, checkBtn, h('span', { class: 'spacer' })),
     statusEl, systemBox
   );

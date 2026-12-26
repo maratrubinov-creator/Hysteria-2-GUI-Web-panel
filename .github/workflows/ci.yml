@@ -25,8 +25,8 @@ jobs:
           open(sys.argv[1], 'w', encoding='utf-8').write(js)
           PY
           node --check "$tmp_js"
-          bash -n install.sh tools/release.sh tests/install-ubuntu.sh
-          shellcheck -S warning install.sh tools/release.sh tests/install-ubuntu.sh
+          bash -n install.sh tools/release.sh tools/port-hopping.sh tests/install-ubuntu.sh
+          shellcheck -S warning install.sh tools/release.sh tools/port-hopping.sh tests/install-ubuntu.sh
       - name: Тесты
         run: python3 -m unittest discover -s tests -v
       - name: Проверка выпуска в локальном Git без публикации

@@ -446,8 +446,28 @@ st, clr = call('/stats/clear', 'POST', {})
 assert st == 200 and clr.get('ok') is True and 'traffic' in clr, (st, clr)
 st, syn = call('/tls/sync', 'POST', {})
 assert st == 200 and syn.get('ok') is True and syn.get('tls', {}).get('mode') == 'domain', (st, syn)
+# Verify v0.9.0 user metadata, subscription URL over Caddy HTTPS, and enable/disable toggle
+st, um = call('/users/meta', 'POST', {'user': 'user2', 'note': 'ci-note', 'sub_action': 'enable'})
+assert st == 200 and um['users']['user2']['note'] == 'ci-note', (st, um)
+sub_tok = um['users']['user2']['sub_token']
+with opener.open(base + '/sub/' + sub_tok, timeout=10) as res:
+    import base64
+    assert res.status == 200 and res.getheader('Cache-Control') == 'no-store'
+    sub_uri = base64.b64decode(res.read().strip()).decode('utf-8')
+    assert 'panel.example.com:443' in sub_uri and 'insecure=' not in sub_uri and 'pinSHA256=' not in sub_uri
+st, td = call('/users/toggle', 'POST', {'user': 'user2', 'disabled': True, 'restart': True})
+assert st == 200 and td['users']['user2']['disabled'] is True and 'user2' not in td['config']['auth']['userpass']
+try:
+    opener.open(base + '/sub/' + sub_tok, timeout=10)
+    raise AssertionError('disabled subscription should return 404')
+except urllib.error.HTTPError as e:
+    assert e.code == 404
+st, te = call('/users/toggle', 'POST', {'user': 'user2', 'disabled': False, 'restart': True})
+assert st == 200 and te['users']['user2']['disabled'] is False and 'user2' in te['config']['auth']['userpass']
+call('/users/meta', 'POST', {'user': 'user2', 'sub_action': 'disable', 'note': ''})
 call('/logout', 'POST', {})
 PY
+bash "$OLDPWD/tools/port-hopping.sh" --help >/dev/null
 rm -rf /run/systemd/system/hy2-domain-tls.service.d
 systemctl daemon-reload
 echo "OK"

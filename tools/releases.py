@@ -30,17 +30,12 @@ def upload_checksums(tag, sha, dry=False):
     if dry:
         print('would upload SHA256SUMS for', tag)
         return
-    fd, tmp_path = tempfile.mkstemp(prefix='hy2-sums-')
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+    with tempfile.TemporaryDirectory(prefix='hy2-sums-') as td:
+        path = os.path.join(td, 'SHA256SUMS')
+        with open(path, 'w', encoding='utf-8') as f:
             f.write(sums)
-        run('gh', 'release', 'upload', tag, tmp_path + '#SHA256SUMS', '--clobber')
+        run('gh', 'release', 'upload', tag, path, '--clobber')
         print('uploaded SHA256SUMS', tag)
-    finally:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
 
 
 def run(*args, stdin=None):

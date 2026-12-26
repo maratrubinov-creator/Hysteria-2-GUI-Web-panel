@@ -358,6 +358,13 @@ pre{
 }
 .upd-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .upd-notes{max-height:220px;font-size:12px}
+.test-box{margin-top:14px}
+.test-list{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.test-row{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.4;color:var(--tx2)}
+.test-row b{color:var(--tx);font-weight:600;white-space:nowrap}
+.test-ic{flex:0 0 auto;font-weight:700;width:14px;text-align:center}
+.test-ic.ok{color:var(--ok)}
+.test-ic.bad{color:var(--bad)}
 
 .actions-end{display:flex;gap:8px;justify-content:flex-start;margin-top:14px;flex-wrap:wrap}
 
@@ -451,7 +458,7 @@ function cleanupMode(cfg, path, v) {
 const rnd = (n = 16) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); };
 
 /* ───────── состояние ───────── */
-const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, svc: {}, busy: false, upd: null };
+const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, needsRestart: false, svc: {}, busy: false, upd: null, testRes: null };
 const markDirty = () => { if (!S.dirty) { S.dirty = true; const d = $('#dirty'); if (d) d.hidden = false; } };
 
 /* ───────── схема параметров Hysteria 2 (сервер) ───────── */
@@ -593,9 +600,41 @@ function renderSection(sec) {
     if (!S.cfg.acme) extra.push(h('div', { class: 'f' }, h('label', {}, 'Самоподписанный сертификат'),
       h('div', { class: 'row' }, h('input', { type: 'text', id: 'cn', placeholder: 'CN / SAN, напр. bing.com', value: S.panel.sni || '' }),
         h('button', { class: 'btn', onclick: genCert }, 'Сгенерировать'))));
-    extra.push(h('div', { class: 'actions-end' }, h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, 'Сбросить к изначальным')));
+    const testBox = h('div', { class: 'test-box' });
+    renderTestResult(testBox);
+    extra.push(h('div', { class: 'actions-end' },
+      h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, 'Проверить подключение'),
+      h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, 'Сбросить к изначальным')));
+    extra.push(testBox);
   }
   return h('div', { class: 'card' }, h('h3', {}, sec.title), h('p', { class: 'sub' }, sec.desc || ''), fs.map(field), extra);
+}
+
+function renderTestResult(box) {
+  if (!box) return;
+  box.replaceChildren();
+  const r = S.testRes;
+  if (!r) return;
+  const rows = (r.checks || []).map(c =>
+    h('div', { class: 'test-row' },
+      h('span', { class: 'test-ic ' + (c.ok ? 'ok' : 'bad') }, c.ok ? '✓' : '✕'),
+      h('div', {}, h('b', {}, c.name + ': '), c.detail)));
+  box.append(h('div', { class: 'upd-box' },
+    h('div', { class: 'upd-head' },
+      h('span', { class: 'pill ' + (r.ok ? 'ok' : 'bad') }, r.ok ? 'Подключение работает' : 'Есть проблема'),
+      h('span', { class: 'hint', style: 'margin:0' }, r.summary || '')),
+    rows.length ? h('div', { class: 'test-list' }, rows) : null));
+}
+
+async function runHyTest(box, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Проверка…'; }
+  try {
+    const r = await api('/api/test', 'POST', {});
+    S.testRes = r;
+    renderTestResult(box);
+    toast(r.summary || (r.ok ? 'Подключение работает' : 'Проверка не пройдена'), r.ok ? 'ok' : 'err');
+  } catch (e) { toast(e.message, 'err'); }
+  if (btn) { btn.disabled = false; btn.textContent = 'Проверить подключение'; }
 }
 
 async function genCert() {
@@ -612,10 +651,12 @@ async function genCert() {
 
 async function resetHyConfig() {
   if (S.busy) return;
-  if (!confirm('Вернуть изначальные настройки подключения Hysteria 2 (:443, TLS без sniGuard, masquerade proxy, без obfs/QUIC/ACL/Sniff/Outbounds) и перезапустить службу? Пользователи и статистика сохранятся, текущий конфиг уйдёт в резервную копию.')) return;
+  if (!confirm('Вернуть изначальные настройки подключения Hysteria 2 (:443, TLS без sniGuard, masquerade proxy, без obfs/QUIC/ACL/Sniff/Outbounds), сверить pinSHA256 с сертификатом и перезапустить службу? Пользователи и статистика сохранятся, текущий конфиг уйдёт в резервную копию.')) return;
   S.busy = true;
   try {
     const r = await api('/api/config/reset', 'POST', { restart: true });
+    S.needsRestart = false;
+    S.testRes = null;
     await reload();
     renderBody();
     const a = r.restart;
@@ -670,6 +711,7 @@ async function copyUri(u) {
   try {
     const warns = [];
     if (S.dirty) warns.push('есть несохранённые изменения (ссылка по сохранённому конфигу)');
+    if (S.needsRestart) warns.push('конфиг сохранён без перезапуска службы — нажмите «Сохранить и применить»');
     const r = await api('/api/uri?user=' + encodeURIComponent(u));
     if (!r.uri) return toast('Не удалось собрать ссылку (нет в сохранённом конфиге)', 'err');
     if (!S.panel.public_host) warns.push('укажите адрес сервера в «Настройках» (сейчас YOUR_HOST)');
@@ -742,15 +784,18 @@ const fmtB = n => { n = Number(n) || 0; const u = ['Б', 'КБ', 'МБ', 'ГБ',
 async function viewOverview(m) {
   const svcBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Загрузка состояния службы…')); m.append(svcBox);
   const stBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Загрузка статистики…')); m.append(stBox);
+  const testBox = h('div', { class: 'test-box' });
   const paintSvc = s => { S.svc = s; svcBox.replaceChildren(h('h3', {}, 'Сервис Hysteria'),
     h('p', { class: 'sub' }, s.service + (s.version ? ' · ' + s.version : '')),
     h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
       h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad') }, s.active || '?'),
       h('span', { class: 'pill' }, 'автозапуск: ' + (s.enabled || '?')),
       h('span', { class: 'spacer' }),
+      h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, 'Проверить подключение'),
       ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: 'Старт', restart: 'Рестарт', stop: 'Стоп' }[a])),
       h('button', { class: 'btn', onclick: () => svcAct(s.enabled === 'enabled' ? 'disable' : 'enable', paintSvc) }, s.enabled === 'enabled' ? 'Откл. автозапуск' : 'Вкл. автозапуск'),
-      h('button', { class: 'btn', onclick: () => renderBody() }, 'Обновить'))); };
+      h('button', { class: 'btn', onclick: () => renderBody() }, 'Обновить')),
+    testBox); renderTestResult(testBox); };
   api('/api/service').then(paintSvc).catch(e => svcBox.textContent = e.message);
   api('/api/stats').then(r => {
     const tr = r.traffic || {}, on = r.online || {};
@@ -769,7 +814,12 @@ async function viewOverview(m) {
   }).catch(e => stBox.textContent = e.message);
 }
 async function svcAct(a, paint) {
-  try { const r = await api('/api/service', 'POST', { action: a }); paint(r); toast(r.code ? r.out : 'Готово', r.code ? 'err' : 'ok'); } catch (e) { toast(e.message, 'err'); }
+  try {
+    const r = await api('/api/service', 'POST', { action: a });
+    if ((a === 'restart' || a === 'start') && !r.code) S.needsRestart = false;
+    paint(r);
+    toast(r.code ? r.out : 'Готово', r.code ? 'err' : 'ok');
+  } catch (e) { toast(e.message, 'err'); }
 }
 
 async function viewYaml(m) {
@@ -791,8 +841,13 @@ function editRaw(m) {
   });
 }
 async function saveRaw(restart) {
-  try { const r = await api('/api/config', 'PUT', { raw: $('#rawta').value, restart }); await reload(); toast(restart ? 'Сохранено, сервис перезапущен: ' + (r.restart?.active || '') : 'Сохранено'); renderBody(); }
-  catch (e) { toast(e.message, 'err'); }
+  try {
+    const r = await api('/api/config', 'PUT', { raw: $('#rawta').value, restart });
+    S.needsRestart = !restart;
+    await reload();
+    toast(restart ? 'Сохранено, сервис перезапущен: ' + (r.restart?.active || '') : 'Сохранено без перезапуска. Нажмите «Сохранить и применить», чтобы изменения вступили в силу.');
+    renderBody();
+  } catch (e) { toast(e.message, 'err'); }
 }
 async function showBackups(m) {
   const prev = $('#backups-card', m); if (prev) prev.remove();
@@ -934,10 +989,10 @@ async function save(restart) {
   if (S.busy) return; S.busy = true;
   try {
     const r = await api('/api/config', 'PUT', { config: S.cfg, restart });
-    S.raw = r.raw; S.dirty = false; S.exists = true;
+    S.raw = r.raw; S.dirty = false; S.needsRestart = !restart; S.exists = true;
     const d = $('#dirty'); if (d) d.hidden = true;
     if (restart) { const a = r.restart; toast(a.code ? 'Ошибка рестарта: ' + a.out : 'Сохранено, сервис: ' + a.active, a.code ? 'err' : 'ok'); }
-    else toast('Сохранено. Чтобы применить — перезапустите сервис.');
+    else toast('Сохранено без перезапуска. Нажмите «Сохранить и применить», чтобы изменения вступили в силу.');
   } catch (e) { toast(e.message, 'err'); }
   S.busy = false;
 }

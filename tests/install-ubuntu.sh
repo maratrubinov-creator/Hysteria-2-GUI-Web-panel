@@ -220,14 +220,27 @@ if full:
     mod_cfg['acl'] = {'inline': ['reject(127.0.0.0/8)']}
     st, mdata = post('/config', 'PUT', {'config': mod_cfg, 'restart': True})
     assert st == 200 and mdata['restart']['active'] == 'active'
+    # Портим pin_sha256 — self-test должен поймать несоответствие
+    st, _ = post('/panel', 'POST', {'pin_sha256': '00' * 32, 'insecure': False})
+    assert st == 200
+    st, tdata = post('/test', 'POST', {})
+    assert st == 200 and tdata['ok'] is False and tdata['pin_match'] is False
+    # reset должен синхронизировать pin_sha256/insecure с реальным сертификатом
     st, rdata = post('/config/reset', 'POST', {'restart': True})
     assert st == 200 and rdata['restart']['active'] == 'active'
+    assert rdata['panel']['insecure'] is True
+    assert rdata['panel']['pin_sha256'].replace(':', '').lower() != '00' * 32
     rcfg = rdata['config']
     assert rcfg.get('listen') == ':443'
     assert 'sniGuard' not in (rcfg.get('tls') or {})
     assert 'sniff' not in rcfg and 'acl' not in rcfg
     assert 'user1' in rcfg['auth']['userpass'] and 'user2' in rcfg['auth']['userpass']
     assert rcfg.get('trafficStats', {}).get('listen')
+    # После reset self-test должен пройти и не раскрывать пароли
+    st, tdata = post('/test', 'POST', {})
+    assert st == 200 and tdata['ok'] is True and tdata['pin_match'] is True
+    assert isinstance(tdata.get('latency_ms'), int)
+    assert 'dummy-test-pass-123' not in json.dumps(tdata)
     st, _ = post('/logout', 'POST', {})
     assert st == 200
     try:

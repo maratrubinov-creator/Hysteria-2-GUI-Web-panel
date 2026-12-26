@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.6.4
+- `POST /api/config/reset` (**Reset to defaults**) now automatically syncs `pin_sha256` and `insecure=true` (and empty `sni`) from the real `tls.cert` file on disk and returns the updated `panel` object.
+- Added `POST /api/test` and a **Test connection** (*«Проверить подключение»*) button in *Overview* and *Main*: validates `config.yaml`, compares `pinSHA256` against the certificate file, checks `public_host`, verifies the `hysteria-server` service status, and runs a real local `hysteria client` handshake with secret-free diagnostics.
+- Saving config without restarting now tracks `needsRestart` and warns when copying a `hysteria2://` link.
+- Updated `README.md`, `README.en.md`, unit tests (`tests/test_api.py`, added `test_11_self_test_api`), and the Ubuntu E2E test (`tests/install-ubuntu.sh`).
+
 ## 0.6.3
 - Restored the original minimal Hysteria 2 default connection settings (as in `v0.3.0`) in `server.py` (`DEFAULT_HY_CONFIG`) and `install.sh`: `listen: :443`, `tls` (`cert`/`key` without `sniGuard`), `auth.userpass`, `masquerade: proxy`, `trafficStats` — without `tls.sniGuard`, `sniff`, or `acl`. Self-signed `hysteria2://` links with `insecure=1` and `pinSHA256` from `v0.6.2` are preserved.
 - Added `POST /api/config/reset` and a **Reset to defaults** (*«Сбросить к изначальным»*) button in *Main* and *YAML*: restores default connection settings while preserving existing users and `trafficStats`, backs up the previous config, and restarts the service (with automatic rollback on failure).

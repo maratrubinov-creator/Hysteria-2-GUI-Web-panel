@@ -1,17 +1,78 @@
+<div align="center">
+
 # Hy2 Panel
 
-[Русский](README.md) · **English**
+**Lightweight, hardened Fluent Design web panel for [Hysteria 2](https://v2.hysteria.network/) servers**
 
-[![Release](https://img.shields.io/github/v/release/maratrubinov-creator/Hysteria-2-GUI-Web-panel?label=release)](https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p>
+  <a href="README.md">Русский</a> · <strong>English</strong>
+</p>
 
-A modern **Fluent Design** web panel for a [Hysteria 2](https://v2.hysteria.network/) server: every server config parameter is edited through forms without hand-written YAML. Minimal dependencies — one `server.py` (PyYAML only) and one `index.html`.
+<p>
+  <a href="https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel/releases/latest"><img src="https://img.shields.io/github/v/release/maratrubinov-creator/Hysteria-2-GUI-Web-panel?style=flat-square&label=release&color=0078d4" alt="Release"></a>
+  <a href="https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/maratrubinov-creator/Hysteria-2-GUI-Web-panel/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.8%2B-3776ab?style=flat-square&logo=python&logoColor=white" alt="Python 3.8+">
+  <img src="https://img.shields.io/badge/deps-PyYAML%20only-2ea44f?style=flat-square" alt="PyYAML only">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License: MIT"></a>
+</p>
+
+<p>
+  <a href="#quick-install">Quick Install</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#updating--maintenance">Updating</a> ·
+  <a href="#security">Security</a>
+</p>
+
+<br>
+
+<img src="docs/screenshots/overview-dark.png" alt="Hy2 Panel — Overview (Dark Theme)" width="90%">
+
+</div>
+
+---
+
+## Why Hy2 Panel
+
+A single `server.py` (PyYAML only) and a single `index.html` — no bundlers, no Node.js, no database. Manage every Hysteria 2 setting, users, QR codes, subscriptions, encrypted backups, and TLS certificates from a responsive **Fluent Design** UI with dark & light themes and built-in **RU / EN** localization.
+
+- **Single trusted TLS out of the box:** Caddy obtains a Let's Encrypt certificate over TCP `443` and shares it with Hysteria 2 (UDP `443`) via `sync_tls.py` and `hy2-domain-tls.timer`. Generated links and configs require no `insecure` or `pinSHA256` flags in **v2rayN**, **v2rayNG**, **sing-box**, or the official **Hysteria 2 CLI**.
+- **Stealth access:** reachable only under a random secret path `https://<your-domain>/<key>/`; the root domain and all unmatched URLs serve the masquerade page from `/var/www/masq/index.html`.
+- **Production-ready hardening:** automatic restart rollback, systemd sandboxing, strict per-request CSP `nonce`, `SHA256SUMS` update verification, and real Ubuntu 24.04 E2E tests in GitHub Actions.
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/overview-dark.png" alt="Overview (Dark Theme)">
+      <br><sub><b>Overview (Dark)</b> — service status, domain TLS expiry, traffic metrics & session kick</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/users-light.png" alt="Users and QR (Light Theme)">
+      <br><sub><b>Users (Light)</b> — search, masked passwords, quotas, subscriptions & offline QR</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/logs-dark.png" alt="Logs (Dark Theme)">
+      <br><sub><b>Logs (Dark)</b> — multi-service switcher (Hysteria, TLS, Caddy, panel) & live filter</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings-light.png" alt="Panel Settings (Light Theme)">
+      <br><sub><b>Panel Settings (Light)</b> — updates, <code>.hy2bak</code> backups & Telegram alerts</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Quick Install
 
-Requirements: a clean **Debian / Ubuntu** server with `systemd`, a domain with an A-record pointing to the server IP, and open ports **TCP 80/443** (Caddy + Let's Encrypt) and **UDP 443** (Hysteria 2).
+Requirements: a clean **Debian / Ubuntu** server with `systemd`, a domain with an A-record pointing to the server IP (and AAAA if configured), and open ports **TCP 80/443** (Caddy + Let's Encrypt) and **UDP 443** (Hysteria 2).
 
 ```bash
 apt update && apt install -y git && git clone https://github.com/maratrubinov-creator/Hysteria-2-GUI-Web-panel.git && cd Hysteria-2-GUI-Web-panel && ./install.sh
@@ -19,79 +80,71 @@ apt update && apt install -y git && git clone https://github.com/maratrubinov-cr
 
 *(Prepend `sudo` to `apt` and `./install.sh` if not running as `root`.)*
 
-During setup, the installer asks for your domain, installs Hysteria 2 and Caddy, issues certificates, and prints:
+The installer prompts for your domain, sets up Hysteria 2 and Caddy, obtains a certificate, and prints:
 - **Panel URL:** `https://<your-domain>/<random-key>/`
 - **Admin password** (never logged to `journalctl`)
-- **First Hysteria 2 user:** `user1` (`hysteria2://` link available under Users)
+- **First user:** `user1` (`hysteria2://` link, QR code, and client configs under *Users*)
 
-> The root path (`https://<your-domain>/`) and all unmatched URLs serve the masquerade page from `/var/www/masq/index.html` (`Please wait` / `RETRYING CONNECTION`). While Caddy is running, do not enable Hysteria `masquerade.listenHTTP`/`listenHTTPS` on TCP 80/443.
+> The root path (`https://<your-domain>/`) and all unmatched URLs serve the masquerade page (`Please wait` / `RETRYING CONNECTION`). While Caddy is active, Hysteria `masquerade.listenHTTP`/`listenHTTPS` on TCP `80`/`443` is automatically rejected to prevent port conflicts.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    C[Hysteria 2 Clients<br/>v2rayN · v2rayNG · sing-box] -->|UDP 443| H[hysteria-server<br/>config.yaml]
+    A[Admin Browser] -->|TCP 443 · HTTPS h1/h2<br/>/secret-key/| P[Caddy<br/>Let's Encrypt]
+    S[Other Traffic] -->|TCP 443 · unmatched paths| P
+    P -->|proxies /key/*| W[hy2-panel<br/>127.0.0.1:8787]
+    P -->|all other URLs| M[/var/www/masq<br/>masquerade]
+    P -.->|hourly · sync_tls.py<br/>hy2-domain-tls.timer| H
+    W -->|loopback API<br/>127.0.0.1:9999| H
+```
 
 ---
 
 ## Features
 
-- **Fluent Design UI (RU / EN):** dark & light themes (`prefers-color-scheme`), built-in **RU / EN** language switch (persisted in browser), Mica/Acrylic surfaces, Fluent Toggle Switches, responsive layout, and balanced spacing across all screens (including the login screen).
-- **Encrypted backup & server migration:** export and restore `config.yaml`, link settings, and user metadata in an encrypted `.hy2bak` snapshot (`AES-256-CBC + PBKDF2-HMAC-SHA256 + HMAC-SHA256`) without overwriting the admin password or session secret.
-- **Optional Telegram alerts:** notifications for `hysteria-server` downtime, expiring TLS certificates, and `hy2-domain-tls.timer` failures (12h cooldown); the bot token is never returned via the API.
-- **Stealth domain access:** automatic HTTPS via Caddy (Let's Encrypt) with HTTP/3 disabled (`protocols h1 h2`, keeping UDP 443 free for Hysteria 2), random secret URL path key, and a masquerade page on all other URLs.
-- **Full Hysteria 2 control:** listen address, TLS/ACME (http, tls, dns), Salamander obfs, QUIC, bandwidth/BBR/Brutal, auth (`password`, `userpass`, `http`, `command`), DNS resolver, sniff, ACL, outbounds (`direct`, `socks5`, `http`), masquerade, traffic stats.
-- **Users, links, QR, config files & subscriptions:** search by username or note, generate passwords, disable/re-enable users while preserving passwords, optional **traffic quotas (GB)** and **expiration dates** with automatic enforcement, copy `hysteria2://` URIs (including `auth.type=password`), view offline **QR codes** (`GET /api/qr`), download client configs (`Hysteria 2 .yaml`, `v2rayN / v2rayNG .json`, `sing-box .json`), and share per-user **subscription URLs** (`/<key>/sub/<token>?format=base64|uri|hysteria|xray|singbox`) without `insecure` or `pinSHA256` on trusted domain certificates.
-- **Optional Port Hopping (`mport`):** configured in *Panel Settings* and emitted into URIs and all client config formats (omitted when empty); use `sudo ./tools/port-hopping.sh apply 20000-50000 443` to manage `nftables` / `iptables` redirect rules (`clear`, `status`).
-- **Monitoring, logs & session control:** *Overview* shows TLS certificate expiration, `hy2-domain-tls.timer` state, a manual **Sync TLS** action for domain certificates, a **5s auto-refresh** toggle, **Reset counters** for traffic stats, and a **Kick** action for active online users. *Logs* supports switching between `Hysteria 2`, `hy2-domain-tls`, `Caddy`, and `hy2-panel`, live line filtering, and one-click copy.
-- **Built-in updater:** check GitHub releases and update directly from *Panel Settings* or run `sudo hy2-panel-update` (tarball validation + automatic rollback on failure).
-- **Reliability:** YAML preview & manual editor, automatic cleanup of inactive mode sections, 30 rolling backups, automatic `config.yaml` rollback on failed restart, and `journalctl` log viewer.
-- **Certificates:** self-signed EC certificate generator with `subjectAltName` and `pinSHA256` (client links include colon-free hex `pinSHA256` without `insecure=1` for `v2rayNG` / `Xray-core` compatibility).
+| Area | Highlights |
+| --- | --- |
+| **Interface** | Fluent Design (automatic dark & light themes via `prefers-color-scheme`), **RU / EN** language toggle, responsive layout, compact sidebar |
+| **Overview** | Service status, TLS expiry & `hy2-domain-tls.timer` state, manual **Sync TLS**, **5s auto-refresh**, traffic counter reset, user session **Kick**, and self-test (`POST /api/test`) |
+| **Users** | Search by username/note, masked passwords with `👁` reveal toggle, password generator, disable/re-enable preserving passwords, **traffic quotas (GB)**, and **expiration dates** |
+| **Clients** | `hysteria2://` URIs (including `auth.type=password`), built-in offline **QR codes** (`GET /api/qr`), downloadable configs (`Hysteria 2 .yaml`, `v2rayN / v2rayNG .json`, `sing-box .json`), and **subscription URLs** (`/<key>/sub/<token>?format=base64\|uri\|hysteria\|xray\|singbox`) |
+| **Port Hopping** | Optional `mport` in *Panel Settings* (emitted into URIs and all client configs) + `tools/port-hopping.sh` helper for `nftables` / `iptables` |
+| **Hysteria 2** | Full form coverage without manual YAML: TLS/ACME, Salamander obfs, QUIC, BBR/Brutal, auth, DNS resolver, Sniff, ACL, Outbounds, masquerade, traffic stats |
+| **Logs & YAML** | `journalctl` viewer for **4 services** (`Hysteria 2`, `hy2-domain-tls`, `Caddy`, `hy2-panel`) with live filter & copy; YAML preview, raw editor, and 30 rolling backups |
+| **Backup & Alerts** | Encrypted **`.hy2bak`** server snapshots (`AES-256-CBC + PBKDF2 + HMAC-SHA256`) preserving admin credentials; optional **Telegram alerts** (downtime, expiring TLS, timer failure) |
+| **Updates** | One-click web updates or `sudo hy2-panel-update`, with `SHA256SUMS` verification and automatic rollback on failure |
 
 ---
 
 ## Default Hysteria 2 Settings
 
-Fresh installs share one domain. Point DNS (including any AAAA record) directly at the VPS. Caddy obtains a Let's Encrypt certificate over TCP. Hysteria uses UDP. Links use the domain as SNI without `insecure` or `pinSHA256`.
-
-From 0.6.5 or 0.7.0, snapshot the VPS, update to 0.7.1 or later and choose «Перейти на сертификат домена» in settings. CLI alternative: `sudo ./install.sh --domain-tls`. Requires the original `server.crt` and `server.key` paths, unchanged domain and default system Caddy storage. This restarts the service, preserves users and port, and backs up the old YAML. Reimport fresh links from Users on every device. Regular panel updates preserve existing TLS.
-
-Installation waits up to 180 seconds. The hourly `hy2-domain-tls.timer` checks the chain, hostname and key before switching. Failed checks leave the last pair active. Check `sudo journalctl -u hy2-domain-tls.service -u caddy -n 40`. Local tests cannot check external UDP.
-
 | Parameter | Default | Purpose |
 | --- | --- | --- |
 | `listen` | `:443` (UDP) | Standard HTTP/3 / QUIC port |
-| `tls` | `caddy-tls/current/chain.crt` + `server.key` | Let's Encrypt |
+| `tls` | `caddy-tls/current/chain.crt` + `server.key` | Shared trusted Let's Encrypt certificate from Caddy |
 | `auth.type` | `userpass` (`user1`) | Per-user credentials with a random password |
-| `masquerade` | `proxy` (`https://<SNI>`, `rewriteHost: true`) | Masks HTTP/3 requests on UDP 443 as a regular website |
+| `masquerade` | `proxy` (`https://<SNI>`, `rewriteHost: true`) | Masks HTTP/3 requests on UDP `443` as a regular website |
 | `trafficStats` | `127.0.0.1:9999` + random `secret` | Loopback-only traffic & online stats API |
 
-You can restore these defaults at any time using the **Reset to defaults** (*«Сбросить к изначальным»*) button in *Main* or *YAML* (`POST /api/config/reset`): existing users and `trafficStats` are preserved, for self-signed certificates `pinSHA256` is automatically synced with the real TLS certificate (with `insecure=false`), the current `config.yaml` is backed up, and the service restarts (with automatic rollback on failure).
-
-You can also run a quick diagnostics check via **Test connection** (*«Проверить подключение»*) in *Overview* or *Main* (`POST /api/test`): it checks `config.yaml`, the domain certificate or self-signed fingerprint, whether the server host is set, the service status, and a real local `hysteria client` handshake (without exposing passwords).
-
-By default, self-signed client links include only `pinSHA256` (64-char lowercase hex without colons) **without** `insecure=1`, which is required by `v2rayNG` / `Xray-core` (where `allowInsecure` was removed). If a client such as the official `hysteria` CLI or `sing-box` requires `insecure=1`, enable the `insecure` toggle in *Panel Settings*.
+- Restore defaults anytime using **Reset to defaults** in *Main* or *YAML* (`POST /api/config/reset`): users and `trafficStats` are preserved and the previous config is backed up.
+- When upgrading from `0.6.5` / `0.7.0`, update the panel first, then confirm **Switch to domain certificate** in *Panel Settings* (or run `sudo ./install.sh --domain-tls`) and reimport fresh links on all devices.
+- For legacy self-signed setups, links include colon-free hex `pinSHA256` without `insecure=1` for `v2rayNG` / `Xray-core` compatibility.
 
 ---
 
-## Updating the Panel
-
-On standard Caddy/systemd deployments, web updates starting from 0.7.1 install the panel, service, Caddy configuration, CLI and TLS synchronization components. Hysteria and Caddy binaries are unchanged. Custom deployments retain panel-only updates.
-
-From 0.6.5 or 0.7.0, first update the panel, then return to settings and confirm domain TLS separately. Upgrading to a new release updates both panel and system components automatically; use `sudo ./install.sh` over SSH if manual repair is ever needed. GitHub connectivity is required. Status persists across restarts. Installation errors trigger rollback of files and services. Incomplete recovery requires SSH or a snapshot.
-
-1. **Web UI:** go to *Panel Settings → Обновление панели* → **Check for updates** → **Update to vX.Y.Z**. The archive is validated, current files are backed up, and the panel restarts with automatic rollback if startup fails.
-2. **CLI helper:**
-   ```bash
-   sudo hy2-panel-update
-   # or a specific tag:
-   sudo hy2-panel-update --tag v0.6.0
-   ```
-3. **Git checkout:**
-   ```bash
-   cd Hysteria-2-GUI-Web-panel && git pull --ff-only && ./install.sh
-   ```
-
----
-
-## Maintenance Commands
+## Updating & Maintenance
 
 ```bash
-# Rotate the secret path key (old URL immediately serves the masquerade page)
+# CLI updater (or one-click in Panel Settings)
+sudo hy2-panel-update
+# or a specific tag:
+sudo hy2-panel-update --tag v1.0.1
+
+# Rotate the secret URL path key (old URL immediately serves the masquerade page)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path
 
 # Set a custom path key (8–64 chars: letters, digits, _ or -)
@@ -102,19 +155,25 @@ sudo ./install.sh --domain new-panel.example.com
 
 # Reset admin password (invalidates all active sessions)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
+
+# Manage Port Hopping redirect rules (nftables or iptables)
+sudo ./tools/port-hopping.sh apply 20000-50000 443
+sudo ./tools/port-hopping.sh status
+sudo ./tools/port-hopping.sh clear
 ```
 
-- **Custom masquerade page:** replace `/var/www/masq/index.html` — existing files are preserved across updates.
-- **Rollback on failure:** the installer restores replaced files and the state of `hy2-panel`, `hysteria-server`, and `caddy`. Keep an off-server backup as well.
+Failed installs or updates automatically restore replaced files and service states (`hy2-panel`, `hysteria-server`, `caddy`). Replace `/var/www/masq/index.html` to customize the masquerade page — updates preserve it.
 
----
+<details>
+<summary><strong>Installer flags & environment variables (<code>install.sh</code>)</strong></summary>
 
-## Installer Options (`install.sh`)
+<br>
 
 | Flag | Purpose |
 | --- | --- |
-| `--domain <domain>` / `--domain=<domain>` | Panel domain (prompted in TTY if omitted) |
-| `--path <key>` / `--path=<key>` | Custom URL path key (8–64 chars `[A-Za-z0-9_-]`) |
+| `--domain <domain>` | Panel domain (prompted in TTY if omitted) |
+| `--domain-tls` | Migrate existing Hysteria from `server.crt` to the domain certificate |
+| `--path <key>` | Custom URL path key (8–64 chars `[A-Za-z0-9_-]`) |
 | `--rotate-path` | Generate a new random URL path key |
 | `--reset-password` | Reset admin password and invalidate sessions |
 | `-h`, `--help` | Show help |
@@ -135,48 +194,53 @@ sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
 | `HY2_HOST` | domain or auto-detected | Public host for client links |
 | `HY2_INSTALLER_SHA256` | — | Optional SHA-256 check for `get.hy2.sh` |
 
----
+</details>
 
-## Server Layout
+<details>
+<summary><strong>Server layout</strong></summary>
+
+<br>
 
 | Path | Service / Purpose | Ports / Permissions |
 | --- | --- | --- |
-| `/opt/hy2-panel/` | `hy2-panel.service` (`server.py`, `index.html`) | `127.0.0.1:8787` (`--trust-proxy`) |
-| `/usr/local/bin/hy2-panel-update` | CLI updater helper | `0755` |
+| `/opt/hy2-panel/` | `hy2-panel.service` (`server.py`, `index.html`, `sync_tls.py`) | `127.0.0.1:8787` (`--trust-proxy`) |
+| `/usr/local/bin/hy2-panel-update` | CLI updater with `SHA256SUMS` verification | `0755` |
 | `/etc/hy2-panel/` | `panel.json`, `backups/` (30 copies), `update-backup/` | `0600` / `0700` |
-| `/etc/hysteria/` | `hysteria-server.service` (`config.yaml`, `caddy-tls/current/`) | UDP `443`, `127.0.0.1:9999`; `0640` (service group) |
-| `/etc/caddy/Caddyfile` | `caddy.service` (HTTPS proxy, HTTP/3 disabled) | TCP `80`, `443`; `0640` (Caddy group) |
+| `/etc/hysteria/` | `hysteria-server.service` (`config.yaml`, `caddy-tls/current/`) | UDP `443`, `127.0.0.1:9999`; `0640` |
+| `/etc/caddy/Caddyfile` | `caddy.service` (HTTPS proxy, `protocols h1 h2`) | TCP `80`, `443`; `0640` |
 | `/var/www/masq/index.html` | Masquerade page | `0644` |
+
+</details>
 
 ---
 
 ## Security
 
-- Domain HTTPS via Caddy (Let's Encrypt) + secret URL path key + masquerade page on unmatched URLs; `/etc/caddy/Caddyfile` is `0640`.
-- Systemd sandboxing on `hy2-panel.service`: `PrivateTmp=yes`, `ProtectHome=yes`, `ProtectSystem=strict`, `ReadWritePaths`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`.
-- `SHA256SUMS` checksum verification during web and CLI (`hy2-panel-update`) updates.
-- PBKDF2-SHA256 (200,000 iterations), signed `HttpOnly; SameSite=Strict; Secure; Path=/<key>/` cookie with server-side revocation on logout.
-- Rate limiting using the rightmost `X-Forwarded-For` IP from a trusted loopback proxy, `Content-Type` CSRF check, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and strict CSP with per-request `nonce` for `<script>` and `<style>`.
-- Conflict guard preventing `masquerade.listenHTTP`/`listenHTTPS` from binding TCP `80`/`443` while Caddy is active.
-- Atomic file writes without TOCTOU windows; loopback-only stats API without redirects or proxies; read-only `config_path`, `service`, and `binary` in the web UI.
+- **Isolation & stealth:** domain HTTPS via Caddy (Let's Encrypt) + random secret path key + masquerade page on unmatched URLs; `/etc/caddy/Caddyfile` is `0640`.
+- **Systemd sandboxing (`hy2-panel.service`):** `PrivateTmp=yes`, `ProtectHome=yes`, `ProtectSystem=strict`, `ReadWritePaths`, `ProtectKernelTunables/Modules/Logs`, `ProtectControlGroups`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`.
+- **Integrity & crypto:** `SHA256SUMS` verification for web and CLI updates; PBKDF2-SHA256 (200,000 iterations) for the admin password; `.hy2bak` snapshots encrypted with `AES-256-CBC` + `PBKDF2` + Encrypt-then-MAC `HMAC-SHA256`.
+- **Web hardening:** signed `HttpOnly; SameSite=Strict; Secure; Path=/<key>/` cookie with server-side revocation, rate limiting using the rightmost `X-Forwarded-For` IP, `Content-Type` CSRF check, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and strict per-request CSP `nonce`.
+- **SSRF & conflict guards:** loopback-only stats API without redirects or proxies; read-only `config_path`, `service`, and `binary` in the web UI; blocks `masquerade.listenHTTP`/`listenHTTPS` on TCP `80`/`443` while Caddy is active.
 
 ---
 
-## Manual Run & Development
+## Development & Checks
 
 ```bash
 python3 server.py --listen 127.0.0.1:8787 --data ./data --config ./config.yaml \
   [--service hysteria-server.service] [--binary hysteria] [--secure-cookie] [--trust-proxy]
 ```
 
-Checks:
-
 ```bash
 pip install "pyyaml>=6.0,<7"
 python3 -m py_compile server.py tools/releases.py
 python3 -m unittest discover -s tests -v
-bash -n install.sh tools/release.sh tests/install-ubuntu.sh
-shellcheck -S warning install.sh tools/release.sh tests/install-ubuntu.sh
+bash -n install.sh tools/release.sh tools/port-hopping.sh tests/install-ubuntu.sh
+shellcheck -S warning install.sh tools/release.sh tools/port-hopping.sh tests/install-ubuntu.sh
 ```
 
-Changelog: [CHANGELOG.en.md](CHANGELOG.en.md) · License: [MIT](LICENSE).
+---
+
+<div align="center">
+  <sub><a href="CHANGELOG.en.md">Changelog</a> · <a href="AGENTS.md">Contributor Notes</a> · <a href="LICENSE">MIT License</a></sub>
+</div>

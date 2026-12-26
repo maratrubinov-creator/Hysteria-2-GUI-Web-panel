@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.0.1
+- **Complete UI translation (RU / EN):** finished translating *Panel Updates* (`buildUpdateCard()`), *Overview*, *Users* (including QR, Config, and Settings cards), *Logs*, *YAML*, and traffic size units (`B/KB/MB/GB/TB`).
+- **Masked user passwords:** user password fields in *Users* are now masked by default (`type="password"`) with a `👁` reveal toggle button.
+- **Screenshots & redesigned READMEs:** added 4 secret-free Fluent Design screenshots (dark & light themes) under `docs/screenshots/`, and redesigned `README.md` and `README.en.md` with a hero section, badges, 2×2 gallery, Mermaid architecture diagram, and collapsible reference tables.
+
 ## 1.0.0
 - **UI localization (RU / EN):** added a language switcher on the login screen, sidebar footer, and *Panel Settings* (persisted in `localStorage`).
 - **Encrypted server backup (`.hy2bak`):** added `POST /api/backup/export` and `POST /api/backup/import` (`AES-256-CBC` via `openssl` + `PBKDF2-HMAC-SHA256` + Encrypt-then-MAC `HMAC-SHA256` verification before decryption). Exports/restores `config.yaml`, `public_host`, `port_hopping`, `sni`, and `users_meta` without overwriting the admin password or session secret.

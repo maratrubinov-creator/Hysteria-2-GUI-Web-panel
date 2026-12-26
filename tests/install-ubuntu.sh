@@ -125,6 +125,27 @@ def post(path, method, payload):
     r=urllib.request.Request(api+path,json.dumps(payload).encode(),{'Content-Type':'application/json','Cookie':cookie},method=method)
     with opener.open(r,timeout=30) as res:
         return res.status, json.load(res)
+if sys.argv[4] in ("migrate", "update", "rollback"):
+    import time
+    mode = sys.argv[4]
+    state = get('/system-update')
+    assert state['available']
+    assert state['migrate'] == (mode != "update")
+    tag = "v" + get("/session")["version"]
+    status, job = post("/system-update", "POST", {"action": "update" if mode == "update" else "migrate",
+                                                  "tag": tag, "confirm": True})
+    assert status == 202
+    for _ in range(100):
+        time.sleep(1)
+        try:
+            state = get("/system-update")
+        except (OSError, urllib.error.URLError):
+            continue
+        if state["phase"] not in ("starting", "downloading", "installing"):
+            break
+    assert state["phase"] == ("rolled_back" if mode == "rollback" else "success"), state["phase"]
+    assert state["managed"] == (mode != "rollback")
+    sys.exit(0)
 for path in ('/service','/stats','/config','/uri?user=user1','/logs?n=20','/update'):
     data=get(path)
     if path=='/service':
@@ -305,7 +326,28 @@ mkdir -p "$fixture"
 ln -s "$(dirname "$cert")" "$fixture/$HY2_PANEL_DOMAIN"
 # Keep the Caddy internal issuer, but exercise the public deployment branch and timer.
 sed -i '/echo "    tls {"/,/echo "    }"/c\      echo "    tls internal"' install.sh
-HY2_PANEL_TLS=acme bash install.sh --domain-tls >domain-install
+# Simulate a published archive locally and trust only the VM's temporary test CA.
+sed -i 's/^# hy2-panel-tls: internal$/# hy2-panel-tls: acme/' "$caddyfile"
+sed -i '2i export SSL_CERT_FILE=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt' install.sh
+sed -i '/^def download_release(tag):/a\    return Path("/root/hy2-test.tar.gz").read_bytes()' server.py
+install -m 644 server.py /opt/hy2-panel/server.py
+systemctl restart hy2-panel
+sleep 2
+cp install.sh working.sh
+sed -i '/^done_ok=1/i die "Simulated post-install failure"' install.sh
+test_archive() {
+  tar -czf /root/hy2-test.tar.gz --transform='s,^,source/,' server.py index.html sync_tls.py install.sh
+}
+test_archive
+cp "$cfg" before-migrate.yaml
+cp "$panel" before-migrate.json
+login reset "$new_url" rollback
+cmp "$cfg" before-migrate.yaml
+cmp "$panel" before-migrate.json
+cp working.sh install.sh
+test_archive
+login reset "$new_url" migrate
+login reset "$new_url" update
 systemctl is-active --quiet hy2-domain-tls.timer
 systemctl is-active --quiet hysteria-server
 /usr/bin/python3 - <<'PY'

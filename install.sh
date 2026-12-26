@@ -51,6 +51,10 @@ ROTATE_PATH=0
 migrate=0
 domain_tls=0
 timer_changed=0
+refresh_tls=0
+previous_slot=""
+timer_active=0
+timer_enabled=0
 expect_domain=0
 expect_path=0
 for arg in "$@"; do
@@ -166,6 +170,19 @@ if (( domain_tls )); then
   SNI="$DOMAIN"
 elif [[ -e "$UNIT_DIR/$timer" && $SKIP_CADDY == 0 && ( "$DOMAIN" != "$old_domain" || $PANEL_TLS != acme ) ]]; then
   die "Сначала перенесите сертификат Hysteria на новый домен"
+fi
+
+if [[ ${HY2_WEB_UPDATE:-0} == 1 ]]; then
+  [[ $fresh == 0 && $SKIP == 0 && $SKIP_CADDY == 0 && -n "$old_domain" && "$old_domain" == "$DOMAIN" && -s "$PANEL_DATA/panel.json" ]] ||
+    die "Требуется штатная установленная панель"
+  if [[ -f "$UNIT_DIR/$timer" ]]; then
+    [[ -s "$HERE/sync_tls.py" && -f "$UNIT_DIR/hy2-domain-tls.service" ]] || die "Неполный комплект TLS"
+    refresh_tls=1
+    previous_slot=$(readlink "$CONF_DIR/caddy-tls/current") || die "Нет текущего сертификата"
+    [[ "$previous_slot" == a || "$previous_slot" == b ]] || die "Нестандартный каталог TLS"
+    if systemctl is-active --quiet "$timer"; then timer_active=1; fi
+    if systemctl is-enabled --quiet "$timer"; then timer_enabled=1; fi
+  fi
 fi
 
 install_deps() {
@@ -339,6 +356,11 @@ rollback() {
       else rm -f -- "${files[n]}" || failed=1; fi
     done
     systemctl daemon-reload || failed=1
+    if (( refresh_tls && timer_changed )); then
+      ln -sfn "$previous_slot" "$CONF_DIR/caddy-tls/current" || failed=1
+      if (( timer_enabled )); then systemctl enable "$timer" || failed=1; fi
+      if (( timer_active )); then systemctl start "$timer" || failed=1; fi
+    fi
     if (( migrate && timer_changed && ha )); then systemctl restart "$hy" || failed=1; fi
     if (( panel_changed )); then
       if (( pe )); then systemctl enable "$panel" || failed=1; fi
@@ -626,7 +648,7 @@ HTML
   fi
 fi
 
-if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; then
+if [[ ${HY2_WEB_UPDATE:-0} != 1 ]] && command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; then
   if (( fresh )); then
     ufw allow "$PORT/udp" || echo "Предупреждение: не удалось добавить правило UFW для UDP $PORT" >&2
   fi
@@ -635,7 +657,13 @@ if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q 'Status: active'; 
     ufw allow 443/tcp || echo "Предупреждение: не удалось добавить правило UFW для TCP 443" >&2
   fi
 fi
-if (( domain_tls )); then
+if (( domain_tls || refresh_tls )); then
+  if (( refresh_tls )); then
+    timer_changed=1
+    systemctl stop "$timer"
+    systemctl stop hy2-domain-tls.service
+    previous_slot=$(readlink "$CONF_DIR/caddy-tls/current")
+  fi
   for f in "$DEST/sync_tls.py" "$UNIT_DIR/hy2-domain-tls.service" "$UNIT_DIR/$timer"; do backup "$f"; done
   install -m 644 "$HERE/sync_tls.py" "$DEST/sync_tls.py"
   cat >"$UNIT_DIR/hy2-domain-tls.service" <<EOF
@@ -667,15 +695,33 @@ EOF
   fi
   systemctl daemon-reload
   timer_changed=1
-  systemctl enable "$hy"
-  systemctl restart "$hy"
-  sleep 2
+  if (( ! refresh_tls )); then
+    systemctl enable "$hy"
+    systemctl restart "$hy"
+    sleep 2
+  fi
   active "$hy" || die "Hysteria не запустилась с сертификатом домена"
   if (( fresh )); then
     ss -H -lun "sport = :$PORT" | grep -q . || die "Hysteria не слушает UDP $PORT"
   fi
   systemctl enable --now "$timer"
+  active "$timer" || die "Таймер сертификата не запустился"
+  if [[ ${HY2_WEB_UPDATE:-0} == 1 ]]; then
+    (cd "$DEST" && /usr/bin/python3 -B - "$PANEL_DATA" <<'PY'
+from pathlib import Path
+import sys
+from server import Panel, test_hy_connection
+result = test_hy_connection(Panel(Path(sys.argv[1])))
+if not result["ok"] or result["latency_ms"] is None:
+    sys.exit("Не удалось подтвердить локальное TLS-подключение")
+PY
+    )
+  fi
   echo "Hysteria использует сертификат $DOMAIN. Импортируйте новые ссылки из панели."
+fi
+if [[ ${HY2_WEB_UPDATE:-0} == 1 ]]; then
+  wait_api "$url" || die "Панель не отвечает после обновления"
+  if ! active "$caddy_svc" || ! active "$hy"; then die "Не все службы запустились"; fi
 fi
 done_ok=1
 if [[ "$SKIP_CADDY" == 0 ]]; then

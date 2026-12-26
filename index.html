@@ -891,6 +891,79 @@ async function waitRestartAndReload(targetVer) {
 function buildUpdateCard() {
   const box = h('div', { id: 'upd-card', class: 'card' });
   const statusEl = h('div', {});
+  const systemBox = h('div', { 'aria-live': 'polite' });
+  let info = null, pending = false, retried = 0;
+  const phases = {
+    starting: 'Запускаем службу обновления…',
+    downloading: 'Загружаем и проверяем файлы релиза…',
+    installing: 'Обновляем компоненты и проверяем службы. Панель может временно отключиться.',
+    success: 'Компоненты обновлены. Службы проверены.',
+    launch_failed: 'Не удалось запустить службу обновления. Изменения не внесены.',
+    download_failed: 'Не удалось загрузить или проверить релиз. Проверьте доступ к GitHub и повторите попытку.',
+    preflight_failed: 'Установщик остановился до внесения изменений. Проверьте настройки служб.',
+    rolled_back: 'Обновление не прошло проверку. Предыдущие настройки восстановлены.',
+    rollback_failed: 'Автоматический откат не завершён. Требуется проверка сервера через SSH.',
+    interrupted: 'Обновление прервано. Проверьте состояние служб перед повторной попыткой.'
+  };
+  function showSystem(j) {
+    info = j;
+    pending = ['starting','downloading','installing'].includes(j.phase);
+    checkBtn.disabled = pending;
+    systemBox.replaceChildren();
+    if (pending) statusEl.replaceChildren();
+    if (j.phase !== 'idle') {
+      const success = j.phase === 'success';
+      const msg = success && j.migrate ? 'Сертификат домена подключён. Импортируйте новые ссылки из раздела «Пользователи» на всех устройствах.' : phases[j.phase];
+      systemBox.append(h('div', { class: 'upd-box' },
+        h('span', { class: 'pill ' + (pending ? 'warn' : success ? 'ok' : 'bad') }, j.tag || 'Обновление'),
+        h('div', { class: 'hint' }, msg)));
+    }
+    if (!pending && !j.available) systemBox.append(h('div', {class:'hint'}, 'Для этой установки доступно только обновление файлов панели.'));
+    if (pending || !j.available) return;
+    if (j.migrate) {
+      systemBox.append(h('div', { class: 'upd-box' },
+        h('strong', {}, 'Сертификат домена для Hysteria 2'),
+        h('div', { class: 'hint' }, 'Используется прежний сертификат. Пользователи и пароли сохранятся. После перехода замените ссылки на всех устройствах.'),
+        h('button', { class: 'btn pri', onclick: () => startJob(true, 'v' + S.version) }, 'Перейти на сертификат домена')));
+    } else if (j.managed) {
+      systemBox.append(h('div', { class: 'hint' }, 'Hysteria использует сертификат домена.'),
+        h('button', { class: 'btn', onclick: () => startJob(false, 'v' + S.version) }, 'Обновить системные компоненты'));
+    }
+  }
+  async function poll() {
+    if (!box.isConnected) return;
+    try {
+      const j = await api('/api/system-update');
+      const wasPending = pending;
+      retried = 0;
+      showSystem(j);
+      if (!pending) {
+        if (wasPending && j.phase === 'success') {
+          if (j.tag !== 'v' + S.version) { location.reload(); return; }
+          if (!S.dirty) { await reload(); await renderBody(); }
+        }
+        return;
+      }
+    } catch (e) {
+      if (!box.isConnected) return;
+      if (++retried > 100 || !pending) {
+        systemBox.replaceChildren(h('div', { class: 'hint' }, 'Не удалось получить состояние служб.'),
+          h('button', { class: 'btn', onclick: () => { retried = 0; poll(); } }, 'Проверить состояние'));
+        return;
+      }
+    }
+    setTimeout(poll, 2500);
+  }
+  async function startJob(migrate, tag) {
+    if (pending) return;
+    if (S.dirty || S.needsRestart) return toast('Сначала сохраните и примените изменения.', 'err');
+    if (!confirm(migrate ? 'Перейти на сертификат домена? Соединения прервутся. После перезапуска импортируйте новые ссылки на всех устройствах.' :
+      'Обновить панель и системные компоненты до ' + tag + '? Панель и Caddy кратко перезапустятся. Пользователи и режим TLS сохранятся.')) return;
+    showSystem({phase: 'starting', tag});
+    try { await api('/api/system-update', 'POST', {action: migrate ? 'migrate' : 'update', tag, confirm: true}); }
+    catch (e) { toast(e.message, 'err'); }
+    await poll();
+  }
   const paintStatus = () => {
     statusEl.replaceChildren();
     const u = S.upd;
@@ -911,6 +984,8 @@ function buildUpdateCard() {
     if (u.update_available) {
       if (u.can_apply) {
         const btn = h('button', { class: 'btn pri', onclick: async () => {
+          if (!info) return toast('Сначала проверьте состояние служб.', 'err');
+          if (info.available) return startJob(false, u.tag);
           if (!confirm(`Обновить Hy2 Panel с v${u.current} до v${u.latest}? Панель кратко перезапустится, конфиг Hysteria и настройки сохранятся.`)) return;
           btn.disabled = true;
           btn.textContent = 'Обновление…';
@@ -940,15 +1015,16 @@ function buildUpdateCard() {
     } catch (e) {
       toast(e.message, 'err');
     }
-    checkBtn.disabled = false;
+    checkBtn.disabled = pending;
     checkBtn.textContent = 'Проверить обновления';
   } }, 'Проверить обновления');
   box.append(
     h('h3', {}, 'Обновление панели'),
-    h('p', { class: 'sub' }, `Текущая версия: v${S.version || '?'}. Обновляются только файлы панели (с автоматическим откатом при сбое). В терминале также доступна команда: sudo hy2-panel-update`),
+    h('p', { class: 'sub' }, `Текущая версия: v${S.version || '?'}. На штатной установке обновляются панель и её системные службы. Переход на сертификат домена подтверждается отдельно.`),
     h('div', { class: 'row', style: 'flex-wrap:wrap' }, checkBtn, h('span', { class: 'spacer' })),
-    statusEl
+    statusEl, systemBox
   );
+  setTimeout(poll, 0);
   paintStatus();
   return box;
 }

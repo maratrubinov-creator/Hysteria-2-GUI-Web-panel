@@ -203,12 +203,13 @@ class Api(unittest.TestCase):
         self.assertEqual(d["panel"]["service"], "hysteria-server.service")
         self.assertEqual(d["panel"]["binary"], "hysteria")
 
-        # IPv6 в скобках + pinSHA256 без insecure=1
+        # IPv6 в скобках + insecure=1 и pinSHA256 без двоеточий (требуется для самоподписанных сертификатов)
         uri = self.call("/api/uri?user=alice")[1]["uri"]
         self.assertTrue(uri.startswith("hysteria2://alice:s3cr%3Aet@[2001:db8::1]:443/"))
         self.assertIn("obfs-password=p%20w", uri)
-        self.assertIn("pinSHA256=", uri)
-        self.assertNotIn("insecure=1", uri)
+        self.assertIn("insecure=1", uri)
+        self.assertIn("pinSHA256=aabbccddeeff00112233445566778899", uri)
+        self.assertNotIn("%3A", uri.split("?", 1)[1])
 
         # Невалидный public_host / sni / pin -> 422
         self.assertEqual(self.call("/api/panel", "POST", {"public_host": "bad/host"})[0], 422)

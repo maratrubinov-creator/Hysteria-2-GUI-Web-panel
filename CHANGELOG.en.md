@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.6.2
+- Fixed `hysteria2://` links for self-signed certificates: links now always include `insecure=1` together with colon-free lowercase hex `pinSHA256` (no `%3A`). Hysteria 2 clients treat `pinSHA256` as an additional pin check and still fail CA verification without `insecure=1`.
+- `install.sh` and the self-signed certificate generator (`POST /api/selfsigned` / `index.html`) now set `insecure=true` alongside `pin_sha256`. ACME links still omit both parameters.
+- Added a real `hysteria client` handshake check to `tests/install-ubuntu.sh`, verifying the generated URI connects and appears as `online['user1'] >= 1` in `/api/stats`.
+
 ## 0.6.1
 - Fixed the stuck "unsaved changes" badge: `.dirty { display: inline-flex }` overrode the browser's `[hidden]` rule, leaving the badge visible after saving. Added `[hidden] { display: none !important }`.
 - Reduced wide empty side margins on large displays: removed `max-width: 980px` from `main` so the header and cards span the content pane cleanly with compact `24px` horizontal padding (`14px` on mobile).

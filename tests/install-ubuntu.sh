@@ -144,10 +144,59 @@ for path in ('/service','/stats','/config','/uri?user=user1','/logs?n=20','/upda
     elif path=='/uri?user=user1':
         uri = data['uri'] or ''
         assert uri.startswith('hysteria2://') and '@example.com:443/' in uri
-        assert 'sni=bing.com' in uri and 'pinSHA256=' in uri and 'insecure=1' not in uri
+        query = urllib.parse.urlparse(uri).query
+        assert 'sni=bing.com' in query and 'insecure=1' in query and 'pinSHA256=' in query
+        assert '%3A' not in query
+        user1_uri = uri
     elif path=='/logs?n=20':
         assert isinstance(data.get('logs'), str)
 if full:
+    # Реальная проверка подключения клиента Hysteria 2 по сгенерированной ссылке (без вывода URI/пароля)
+    import socket, subprocess, tempfile, time, yaml
+    u = urllib.parse.urlparse(user1_uri)
+    qs = urllib.parse.parse_qs(u.query)
+    auth = f"{urllib.parse.unquote(u.username)}:{urllib.parse.unquote(u.password)}"
+    cli_cfg = {
+        'server': f"127.0.0.1:{u.port or 443}",
+        'auth': auth,
+        'tls': {
+            'sni': qs['sni'][0],
+            'insecure': qs.get('insecure', ['0'])[0] == '1',
+            'pinSHA256': qs['pinSHA256'][0],
+        },
+        'socks5': {'listen': '127.0.0.1:10808'},
+    }
+    with tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=True) as cf:
+        yaml.safe_dump(cli_cfg, cf, sort_keys=False)
+        cf.flush()
+        proc = subprocess.Popen(
+            ['/usr/local/bin/hysteria', 'client', '-c', cf.name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            connected = False
+            for _ in range(12):
+                if proc.poll() is not None:
+                    out = proc.stdout.read() or ''
+                    # Не печатаем пароль/URI, только диагностический текст ошибки подключения
+                    raise AssertionError(f'hysteria client exited early ({proc.returncode}): {out[-600:]}')
+                on = get('/stats').get('online') or {}
+                if not on.get('error') and on.get('user1', 0) >= 1:
+                    connected = True
+                    break
+                time.sleep(0.5)
+            assert connected, 'hysteria client did not appear in /api/stats online'
+            with socket.create_connection(('127.0.0.1', 10808), timeout=3):
+                pass
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(5)
     st, pdata = post('/panel', 'POST', {
         'config_path': '/etc/passwd',
         'service': 'sshd.service',

@@ -31,6 +31,7 @@ main{padding:0 22px 40px;max-width:900px;width:100%}
 @media(max-width:760px){.app{grid-template-columns:1fr}nav{position:static;height:auto;display:flex;flex-wrap:wrap}.f{grid-template-columns:1fr}.f label{padding-top:0}}
 input[type=text],input[type=number],input[type=password],select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
 input:focus,select:focus,textarea:focus{outline:0;border-color:var(--acc)}
+input:disabled{opacity:.65;cursor:not-allowed}
 textarea{min-height:84px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
 .row{display:flex;gap:6px}.row>*{flex:1}.row>.btn{flex:0 0 auto}
 .sw{display:inline-flex;align-items:center;gap:8px;padding-top:6px;cursor:pointer}
@@ -88,6 +89,28 @@ function setP(o, p, v) {
   const last = ks[ks.length - 1];
   if (v === undefined || v === '' || v === false || (Array.isArray(v) && !v.length)) delete cur[last]; else cur[last] = v;
 }
+function cleanupMode(cfg, path, v) {
+  if (path === 'obfs.type') {
+    if (v !== 'salamander' && cfg.obfs) delete cfg.obfs.salamander;
+    if (!v) delete cfg.obfs;
+  } else if (path === 'auth.type' && cfg.auth) {
+    ['password', 'userpass', 'http', 'command'].forEach(k => { if (k !== v) delete cfg.auth[k]; });
+    if (v === 'userpass' && !cfg.auth.userpass) cfg.auth.userpass = {};
+  } else if (path === 'resolver.type') {
+    if (cfg.resolver) ['udp', 'tcp', 'tls', 'https'].forEach(k => { if (k !== v) delete cfg.resolver[k]; });
+    if (!v) delete cfg.resolver;
+  } else if (path === 'masquerade.type' && cfg.masquerade) {
+    ['proxy', 'file', 'string'].forEach(k => { if (k !== v) delete cfg.masquerade[k]; });
+  } else if (path === 'acme.type' && cfg.acme) {
+    ['http', 'tls', 'dns'].forEach(k => { if (k !== v) delete cfg.acme[k]; });
+  } else if (path === 'sniff.enable' && !v) {
+    delete cfg.sniff;
+  } else if (path === 'ignoreClientBandwidth' && v) {
+    delete cfg.bandwidth;
+  } else if ((path === 'bandwidth.up' || path === 'bandwidth.down') && v) {
+    delete cfg.ignoreClientBandwidth;
+  }
+}
 const rnd = (n = 16) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); };
 
 /* ───────── состояние ───────── */
@@ -95,7 +118,6 @@ const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel:
 const markDirty = () => { if (!S.dirty) { S.dirty = true; const d = $('#dirty'); if (d) d.hidden = false; } };
 
 /* ───────── схема параметров Hysteria 2 (сервер) ───────── */
-const T = (v) => (c) => getP(c, 'tls') !== undefined || v !== 'acme';
 const authIs = (t) => (c) => (getP(c, 'auth.type') || '') === t;
 const SECTIONS = [
   { id: 'main', title: 'Основное', desc: 'Адрес прослушивания и сертификат.', fields: [
@@ -191,11 +213,15 @@ const SECTIONS = [
 /* ───────── рендер полей ───────── */
 function field(f) {
   const cfg = S.cfg, val = getP(cfg, f.p);
-  const set = (v, rr) => { setP(cfg, f.p, v); markDirty(); if (rr || f.rr) renderBody(); };
+  const set = (v, rr) => { setP(cfg, f.p, v); cleanupMode(cfg, f.p, v); markDirty(); if (rr || f.rr) renderBody(); };
   let inp;
   switch (f.t) {
     case 'text': inp = h('input', { type: 'text', value: val ?? '', placeholder: f.ph || '', oninput: e => set(e.target.value.trim()) }); break;
-    case 'number': inp = h('input', { type: 'number', value: val ?? '', placeholder: f.ph || '', oninput: e => set(e.target.value === '' ? undefined : Number(e.target.value)) }); break;
+    case 'number': inp = h('input', { type: 'number', value: val ?? '', placeholder: f.ph || '', oninput: e => {
+      if (e.target.value === '') return set(undefined);
+      const n = Number(e.target.value);
+      if (Number.isFinite(n)) set(n);
+    } }); break;
     case 'secret': {
       const i = h('input', { type: 'password', value: val ?? '', oninput: e => set(e.target.value) });
       inp = h('div', { class: 'row' }, i,
@@ -226,27 +252,34 @@ function renderSection(sec) {
   if (sec.custom === 'outbounds') return renderOutbounds();
   const fs = sec.fields.filter(f => !f.show || f.show(S.cfg));
   const extra = [];
-  if (sec.id === 'main') extra.push(h('div', { class: 'f' }, h('label', {}, 'Самоподписанный сертификат'),
-    h('div', { class: 'row' }, h('input', { type: 'text', id: 'cn', placeholder: 'CN, напр. bing.com', value: S.panel.sni || '' }),
+  if (sec.id === 'main' && !S.cfg.acme) extra.push(h('div', { class: 'f' }, h('label', {}, 'Самоподписанный сертификат'),
+    h('div', { class: 'row' }, h('input', { type: 'text', id: 'cn', placeholder: 'CN / SAN, напр. bing.com', value: S.panel.sni || '' }),
       h('button', { class: 'btn', onclick: genCert }, 'Сгенерировать'))));
   return h('div', { class: 'card' }, h('h3', {}, sec.title), h('p', { class: 'sub' }, sec.desc || ''), fs.map(field), extra);
 }
 
 async function genCert() {
   const cn = $('#cn').value.trim() || 'bing.com';
-  if (!confirm(`Создать самоподписанный сертификат (CN=${cn}) по путям из tls.cert / tls.key? Существующие файлы будут перезаписаны.`)) return;
+  if (!confirm(`Создать самоподписанный сертификат (CN/SAN=${cn}) по путям из tls.cert / tls.key? Существующие файлы будут перезаписаны.`)) return;
   try {
-    const r = await api('/api/selfsigned', 'POST', { cn });
+    const r = await api('/api/selfsigned', 'POST', { cn, cert: getP(S.cfg, 'tls.cert') || '', key: getP(S.cfg, 'tls.key') || '' });
     setP(S.cfg, 'tls.cert', r.cert); setP(S.cfg, 'tls.key', r.key);
-    await api('/api/panel', 'POST', { sni: cn, insecure: true, pin_sha256: r.pin_sha256 });
-    S.panel.sni = cn; S.panel.pin_sha256 = r.pin_sha256; S.panel.insecure = true;
-    markDirty(); renderBody(); toast('Сертификат создан. Отпечаток SHA-256 сохранён для ссылок.');
+    await api('/api/panel', 'POST', { sni: cn, insecure: false, pin_sha256: r.pin_sha256 });
+    S.panel.sni = cn; S.panel.pin_sha256 = r.pin_sha256; S.panel.insecure = false;
+    markDirty(); renderBody(); toast('Сертификат создан. Отпечаток SHA-256 сохранён (insecure отключён).');
   } catch (e) { toast(e.message, 'err'); }
 }
 
 /* ───────── Пользователи ───────── */
 function renderUsers() {
   const a = S.cfg.auth || {};
+  if (a.type === 'password')
+    return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
+      h('p', { class: 'sub' }, 'Сейчас используется общий пароль (auth.type=password). Можно скопировать единую ссылку или переключиться на userpass.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn pri', onclick: () => copyUri('') }, 'Скопировать ссылку'),
+        h('button', { class: 'btn', onclick: () => { S.cfg.auth = { type: 'userpass', userpass: {} }; markDirty(); renderBody(); } }, 'Переключить на userpass'),
+        h('span', {})));
   if (a.type !== 'userpass')
     return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
       h('p', { class: 'sub' }, 'Список пользователей работает только при типе авторизации «userpass». Сейчас: ' + (a.type || 'не задан') + '.'),
@@ -266,20 +299,30 @@ function renderUsers() {
         h('button', { class: 'btn sm', onclick: () => copyUri(cur) }, 'Ссылка'), ' ',
         h('button', { class: 'btn sm bad', onclick: () => { if (confirm('Удалить пользователя ' + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
   });
-  const nn = h('input', { type: 'text', placeholder: 'новый пользователь' });
+  const addUser = () => {
+    const n = nn.value.trim();
+    if (!n) return toast('Введите имя пользователя', 'err');
+    if (n in users) return toast('Пользователь уже существует', 'err');
+    users[n] = rnd(20); markDirty(); renderBody();
+  };
+  const nn = h('input', { type: 'text', placeholder: 'новый пользователь', onkeydown: e => e.key === 'Enter' && addUser() });
   return h('div', { class: 'card' }, h('h3', {}, 'Пользователи'),
     h('p', { class: 'sub' }, 'userpass: имя → пароль. «Ссылка» копирует hysteria2:// URI (используются адрес сервера и SNI из «Настроек»; ссылка строится по сохранённому конфигу — сначала сохраните).'),
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Имя'), h('th', {}, 'Пароль'), h('th', {}, ''))), tbody),
     h('div', { class: 'row', style: 'margin-top:12px' }, nn,
-      h('button', { class: 'btn pri', onclick: () => { const n = nn.value.trim(); if (!n || n in users) return; users[n] = rnd(20); markDirty(); renderBody(); } }, 'Добавить')));
+      h('button', { class: 'btn pri', onclick: addUser }, 'Добавить')));
 }
 async function copyUri(u) {
   try {
-    if (S.dirty) toast('Есть несохранённые изменения — ссылка строится по сохранённому конфигу', 'err');
+    const warns = [];
+    if (S.dirty) warns.push('есть несохранённые изменения (ссылка по сохранённому конфигу)');
     const r = await api('/api/uri?user=' + encodeURIComponent(u));
     if (!r.uri) return toast('Не удалось собрать ссылку (нет в сохранённом конфиге)', 'err');
-    try { await navigator.clipboard.writeText(r.uri); toast('Скопировано'); } catch (e) { prompt('Ссылка:', r.uri); }
-    if (!S.panel.public_host) toast('Укажите адрес сервера в «Настройках» — сейчас в ссылке YOUR_HOST', 'err');
+    if (!S.panel.public_host) warns.push('укажите адрес сервера в «Настройках» (сейчас YOUR_HOST)');
+    let copied = false;
+    try { await navigator.clipboard.writeText(r.uri); copied = true; } catch (e) { prompt('Ссылка:', r.uri); }
+    const msg = (copied ? 'Скопировано' : 'Ссылка сформирована') + (warns.length ? '. Внимание: ' + warns.join('; ') : '');
+    toast(msg, warns.length ? 'err' : 'ok');
   } catch (e) { toast(e.message, 'err'); }
 }
 
@@ -289,9 +332,16 @@ function renderOutbounds() {
   const mk = (o, i) => {
     const ty = o.type || 'direct';
     const sub = (k, label, type, ph, opts) => {
-      o[ty] = o[ty] || {};
-      const v = o[ty][k];
-      const upd = x => { if (x === '' || x === undefined || x === false) delete o[ty][k]; else o[ty][k] = x; markDirty(); };
+      const v = o[ty]?.[k];
+      const upd = x => {
+        if (x === '' || x === undefined || x === false) {
+          if (o[ty]) { delete o[ty][k]; if (!Object.keys(o[ty]).length) delete o[ty]; }
+        } else {
+          o[ty] = o[ty] || {};
+          o[ty][k] = x;
+        }
+        markDirty();
+      };
       let el;
       if (type === 'bool') el = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!v, onchange: e => upd(e.target.checked) }), 'вкл');
       else if (type === 'select') el = h('select', { onchange: e => upd(e.target.value) }, opts.map(x => h('option', { value: x, selected: (v || '') === x }, x || '— по умолчанию —')));
@@ -304,7 +354,7 @@ function renderOutbounds() {
     return h('div', { class: 'item' },
       h('div', { class: 'row' },
         h('input', { type: 'text', value: o.name || '', placeholder: 'имя (напр. direct, warp)', oninput: e => { o.name = e.target.value.trim(); markDirty(); } }),
-        h('select', { onchange: e => { const old = o.type; delete o[old]; o.type = e.target.value; markDirty(); renderBody(); } },
+        h('select', { onchange: e => { const old = o.type || 'direct'; delete o[old]; o.type = e.target.value; markDirty(); renderBody(); } },
           ['direct', 'socks5', 'http'].map(x => h('option', { value: x, selected: x === ty }, x))),
         h('button', { class: 'btn bad', onclick: () => { list.splice(i, 1); markDirty(); renderBody(); } }, '✕')),
       body);
@@ -344,17 +394,20 @@ async function viewOverview(m) {
       h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad'), style: 'flex:0 0 auto' }, s.active || '?'),
       h('span', { class: 'pill', style: 'flex:0 0 auto' }, 'автозапуск: ' + (s.enabled || '?')), h('span', {}),
       ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: 'Старт', restart: 'Рестарт', stop: 'Стоп' }[a])),
-      h('button', { class: 'btn', onclick: () => svcAct(s.enabled === 'enabled' ? 'disable' : 'enable', paintSvc) }, s.enabled === 'enabled' ? 'Откл. автозапуск' : 'Вкл. автозапуск'))); };
+      h('button', { class: 'btn', onclick: () => svcAct(s.enabled === 'enabled' ? 'disable' : 'enable', paintSvc) }, s.enabled === 'enabled' ? 'Откл. автозапуск' : 'Вкл. автозапуск'),
+      h('button', { class: 'btn', onclick: () => renderBody() }, 'Обновить'))); };
   api('/api/service').then(paintSvc).catch(e => svcBox.textContent = e.message);
   api('/api/stats').then(r => {
     const tr = r.traffic || {}, on = r.online || {};
     if (tr.error) { stBox.replaceChildren(h('h3', {}, 'Трафик и онлайн'), h('p', { class: 'sub' }, tr.error)); return; }
-    const users = Object.keys(tr);
-    const tx = users.reduce((a, k) => a + (tr[k].tx || 0), 0), rx = users.reduce((a, k) => a + (tr[k].rx || 0), 0);
+    const onOk = !on.error;
+    const users = [...new Set([...Object.keys(tr), ...(onOk ? Object.keys(on) : [])])];
+    const tx = Object.keys(tr).reduce((a, k) => a + (tr[k]?.tx || 0), 0), rx = Object.keys(tr).reduce((a, k) => a + (tr[k]?.rx || 0), 0);
     stBox.replaceChildren(h('h3', {}, 'Трафик и онлайн'),
-      h('div', { class: 'grid3' }, h('div', {}, 'Онлайн', h('b', {}, Object.keys(on).length)), h('div', {}, '↑ отдано клиентам', h('b', {}, fmtB(tx))), h('div', {}, '↓ получено', h('b', {}, fmtB(rx)))),
+      onOk ? null : h('p', { class: 'sub', style: 'color:var(--bad)' }, on.error),
+      h('div', { class: 'grid3' }, h('div', {}, 'Онлайн', h('b', {}, onOk ? Object.keys(on).length : '—')), h('div', {}, '↑ отдано клиентам', h('b', {}, fmtB(tx))), h('div', {}, '↓ получено', h('b', {}, fmtB(rx)))),
       users.length ? h('table', { style: 'margin-top:12px' }, h('thead', {}, h('tr', {}, ['Пользователь', 'Онлайн (устройств)', '↑', '↓'].map(x => h('th', {}, x)))),
-        h('tbody', {}, users.map(k => h('tr', {}, h('td', {}, k), h('td', {}, on[k] || 0), h('td', {}, fmtB(tr[k].tx)), h('td', {}, fmtB(tr[k].rx)))))) : null);
+        h('tbody', {}, users.map(k => h('tr', {}, h('td', {}, k), h('td', {}, onOk ? (on[k] || 0) : '—'), h('td', {}, fmtB(tr[k]?.tx)), h('td', {}, fmtB(tr[k]?.rx)))))) : null);
   }).catch(e => stBox.textContent = e.message);
 }
 async function svcAct(a, paint) {
@@ -372,7 +425,7 @@ function editRaw(m) {
   api('/api/preview', 'POST', { config: S.cfg }).then(r => {
     m.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Ручное редактирование YAML'),
       h('p', { class: 'sub' }, 'Будет записан ровно этот текст (после проверки синтаксиса).'),
-      h('textarea', { id: 'rawta', rows: 28, spellcheck: false }, r.raw),
+      h('textarea', { id: 'rawta', rows: 28, spellcheck: false, oninput: markDirty }, r.raw),
       h('div', { class: 'row', style: 'margin-top:10px' },
         h('button', { class: 'btn pri', onclick: () => saveRaw(false) }, 'Сохранить'),
         h('button', { class: 'btn', onclick: () => saveRaw(true) }, 'Сохранить и перезапустить'), h('span', {}))));
@@ -383,14 +436,15 @@ async function saveRaw(restart) {
   catch (e) { toast(e.message, 'err'); }
 }
 async function showBackups(m) {
+  const prev = $('#backups-card', m); if (prev) prev.remove();
   const r = await api('/api/backups');
-  m.append(h('div', { class: 'card' }, h('h3', {}, 'Резервные копии'), h('p', { class: 'sub' }, 'Копия делается при каждом сохранении (хранится последние 30).'),
+  m.append(h('div', { id: 'backups-card', class: 'card' }, h('h3', {}, 'Резервные копии'), h('p', { class: 'sub' }, 'Копия делается при каждом сохранении (хранится последние 30).'),
     r.backups.length ? r.backups.map(n => h('div', { class: 'row', style: 'margin-bottom:6px' }, h('span', {}, n),
       h('button', { class: 'btn sm', onclick: async () => { const b = await api('/api/backup?name=' + encodeURIComponent(n)); editRawWith(m, b.raw); } }, 'Открыть'))) : 'Пусто'));
 }
 function editRawWith(m, raw) {
   m.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Копия конфига'), h('p', { class: 'sub' }, 'Проверьте и сохраните, чтобы восстановить.'),
-    h('textarea', { id: 'rawta', rows: 28, spellcheck: false }, raw),
+    h('textarea', { id: 'rawta', rows: 28, spellcheck: false, oninput: markDirty }, raw),
     h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn pri', onclick: () => saveRaw(false) }, 'Восстановить'), h('span', {}))));
 }
 
@@ -403,14 +457,29 @@ async function viewLogs(m) {
 }
 
 async function viewSettings(m) {
-  const p = S.panel, inpf = (k, l, ph, hint) => { const i = h('input', { type: 'text', value: p[k] ?? '', placeholder: ph || '', oninput: e => p[k] = e.target.value }); return h('div', { class: 'f' }, h('label', {}, l), h('div', {}, i, hint ? h('div', { class: 'hint' }, hint) : null)); };
-  const insec = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!p.insecure, onchange: e => p.insecure = e.target.checked }), 'Добавлять insecure=1 (для самоподписанного сертификата без pin)');
+  const draft = { ...S.panel };
+  const inpf = (k, l, ph, hint, disabled = false) => {
+    const i = h('input', { type: 'text', value: draft[k] ?? '', placeholder: ph || '', disabled, oninput: e => { draft[k] = e.target.value; } });
+    return h('div', { class: 'f' }, h('label', {}, l), h('div', {}, i, hint ? h('div', { class: 'hint' }, hint) : null));
+  };
+  const insec = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), 'Добавлять insecure=1 (используется только если pinSHA256 пуст и нет ACME)');
+  const roHint = 'Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.';
   m.append(h('div', { class: 'card' }, h('h3', {}, 'Панель'), h('p', { class: 'sub' }, 'Пути и параметры для генерации клиентских ссылок.'),
     inpf('public_host', 'Адрес сервера', 'vpn.example.com или IP', 'Попадает в hysteria2://…@ХОСТ:порт'),
     inpf('sni', 'SNI для клиентов', 'bing.com'), inpf('pin_sha256', 'pinSHA256', 'AA:BB:…', 'Отпечаток сертификата (заполняется при генерации).'),
     h('div', { class: 'f' }, h('label', {}, 'insecure'), h('div', {}, insec)),
-    inpf('config_path', 'Путь к config.yaml', '/etc/hysteria/config.yaml'), inpf('service', 'systemd-сервис', 'hysteria-server.service'), inpf('binary', 'Бинарник hysteria', 'hysteria'),
-    h('button', { class: 'btn pri', onclick: async () => { try { await api('/api/panel', 'POST', p); toast('Сохранено'); await reload(); } catch (e) { toast(e.message, 'err'); } } }, 'Сохранить настройки')));
+    inpf('config_path', 'Путь к config.yaml', '/etc/hysteria/config.yaml', roHint, true),
+    inpf('service', 'systemd-сервис', 'hysteria-server.service', roHint, true),
+    inpf('binary', 'Бинарник hysteria', 'hysteria', roHint, true),
+    h('button', { class: 'btn pri', onclick: async () => {
+      try {
+        const payload = { public_host: draft.public_host, sni: draft.sni, pin_sha256: draft.pin_sha256, insecure: !!draft.insecure };
+        const r = await api('/api/panel', 'POST', payload);
+        S.panel = r.panel;
+        toast('Сохранено');
+        renderBody();
+      } catch (e) { toast(e.message, 'err'); }
+    } }, 'Сохранить настройки')));
   const o = h('input', { type: 'password', placeholder: 'текущий пароль' }), n = h('input', { type: 'password', placeholder: 'новый пароль (≥ 8 символов)' });
   m.append(h('div', { class: 'card' }, h('h3', {}, 'Пароль администратора'), h('div', { class: 'row' }, o, n,
     h('button', { class: 'btn', onclick: async () => { try { await api('/api/password', 'POST', { old: o.value, new: n.value }); toast('Пароль изменён, войдите заново'); S.authed = false; render(); } catch (e) { toast(e.message, 'err'); } } }, 'Сменить'))));
@@ -445,7 +514,10 @@ function render() {
     if (t.id === 'yaml' || t.id === 'overview') nav.append(h('div', { class: 'sep' }));
     nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { S.tab = t.id; render(); } }, t.t));
   });
-  nav.append(h('div', { class: 'sep' }), h('a', { onclick: async () => { await api('/api/logout', 'POST'); S.authed = false; render(); } }, 'Выйти'));
+  nav.append(h('div', { class: 'sep' }), h('a', { onclick: async () => {
+    if (S.dirty && !confirm('Есть несохранённые изменения. Выйти?')) return;
+    await api('/api/logout', 'POST'); S.authed = false; S.dirty = false; render();
+  } }, 'Выйти'));
   const title = TABS.find(t => t.id === S.tab).t;
   const showSave = CFG_TABS.has(S.tab);
   root.append(h('div', { class: 'app' }, nav, h('main', {},

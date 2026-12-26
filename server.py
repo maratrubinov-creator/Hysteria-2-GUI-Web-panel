@@ -8,12 +8,16 @@ import argparse
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -22,11 +26,27 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+try:
+    import grp
+    import pwd
+except ImportError:  # Windows
+    grp = None
+    pwd = None
+
 import yaml
 
 HERE = Path(__file__).resolve().parent
 VERSION = "0.3.0"
 SESSION_TTL = 12 * 3600
+MAX_BODY = 2_000_000
+LOCK_FAIL_TTL = 900
+LOCK_FAIL_MAX_IPS = 256
+
+UNIT_RE = re.compile(r"^[A-Za-z0-9_.@-]+$")
+CN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
+HOST_RE = re.compile(r"^[A-Za-z0-9.\[\]:-]+$")
+PIN_RE = re.compile(r"^[0-9A-Fa-f:]{16,128}$")
+BACKUP_RE = re.compile(r"^config-\d{8}-\d{6}(?:-\d+)?\.yaml$")
 
 DEFAULT_PANEL = {
     "config_path": "/etc/hysteria/config.yaml",
@@ -45,51 +65,151 @@ DEFAULT_HY_CONFIG = {
 }
 
 
+class _TooLargeError(Exception):
+    pass
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirects disabled", headers, fp)
+
+
+def _valid_unit(svc: str) -> bool:
+    return bool(svc) and not svc.startswith("-") and bool(UNIT_RE.match(svc))
+
+
+def _valid_cn_or_ip(value: str) -> bool:
+    if not value:
+        return False
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return bool(CN_RE.match(value))
+
+
+def _valid_public_host(value: str) -> bool:
+    if not value or not HOST_RE.match(value):
+        return False
+    stripped = value.strip("[]")
+    try:
+        ipaddress.ip_address(stripped)
+        return True
+    except ValueError:
+        return bool(CN_RE.match(value))
+
+
+def _atomic_write(path: Path, content: str, mode: int, group: str = None):
+    """Атомарная запись файла с созданием в режиме 0600 (без окна TOCTOU)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        try:
+            os.chmod(tmp_name, mode)
+        except OSError:
+            pass
+        if group:
+            share_with_hysteria(tmp_name, group=group)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 # ───────────────────────── хранилище настроек панели ─────────────────────────
 class Panel:
     def __init__(self, data_dir: Path):
         self.dir = data_dir
         self.file = data_dir / "panel.json"
-        self.lock_fail = {}  # ip -> (count, until)
+        self._lock = threading.RLock()
+        self.lock_fail = {}  # ip -> (count, until, last_seen)
+        self.revoked = {}  # nonce -> exp
+        self.secure_cookie = False
+        self.trust_proxy = False
         self.data = dict(DEFAULT_PANEL)
         self.first_password = None
         self.load()
 
     def load(self):
-        self.dir.mkdir(parents=True, exist_ok=True)
-        if self.file.exists():
-            self.data.update(json.loads(self.file.read_text("utf-8")))
-        changed = False
-        if not self.data["secret"]:
-            self.data["secret"] = secrets.token_hex(32)
-            changed = True
-        if not self.data["password_hash"]:
-            self.first_password = secrets.token_urlsafe(12)
-            self.data["password_hash"] = hash_password(self.first_password)
-            changed = True
-        if changed:
-            self.save()
+        with self._lock:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            if self.file.exists():
+                self.data.update(json.loads(self.file.read_text("utf-8")))
+            changed = False
+            if not self.data["secret"]:
+                self.data["secret"] = secrets.token_hex(32)
+                changed = True
+            if not self.data["password_hash"]:
+                self.first_password = secrets.token_urlsafe(12)
+                self.data["password_hash"] = hash_password(self.first_password)
+                changed = True
+            if changed:
+                self.save()
 
     def save(self):
-        tmp = self.file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), "utf-8")
-        os.chmod(tmp, 0o600)
-        tmp.replace(self.file)
+        with self._lock:
+            _atomic_write(self.file, json.dumps(self.data, indent=2, ensure_ascii=False), 0o600)
+
+    def _prune_revoked(self, now: float):
+        expired = [k for k, exp in self.revoked.items() if exp <= now]
+        for k in expired:
+            self.revoked.pop(k, None)
+
+    def _parse_token(self, token: str):
+        exp_s, nonce, sig = token.split(".")
+        good = hmac.new(self.data["secret"].encode(), f"{exp_s}.{nonce}".encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, good):
+            return None
+        return int(exp_s), nonce
 
     # --- сессии: HMAC-подписанный токен "exp.nonce.sig"
     def make_token(self):
-        exp = str(int(time.time()) + SESSION_TTL)
-        body = exp + "." + secrets.token_hex(8)
-        sig = hmac.new(self.data["secret"].encode(), body.encode(), hashlib.sha256).hexdigest()
-        return body + "." + sig
+        with self._lock:
+            exp = str(int(time.time()) + SESSION_TTL)
+            body = exp + "." + secrets.token_hex(8)
+            sig = hmac.new(self.data["secret"].encode(), body.encode(), hashlib.sha256).hexdigest()
+            return body + "." + sig
 
     def check_token(self, token):
         try:
-            exp, nonce, sig = token.split(".")
-            good = hmac.new(self.data["secret"].encode(), f"{exp}.{nonce}".encode(), hashlib.sha256).hexdigest()
-            return hmac.compare_digest(sig, good) and int(exp) > time.time()
+            with self._lock:
+                parsed = self._parse_token(token)
+                if not parsed:
+                    return False
+                exp, nonce = parsed
+                now = time.time()
+                self._prune_revoked(now)
+                return exp > now and nonce not in self.revoked
         except Exception:
             return False
+
+    def revoke_token(self, token):
+        try:
+            with self._lock:
+                parsed = self._parse_token(token)
+                if not parsed:
+                    return
+                exp, nonce = parsed
+                now = time.time()
+                self._prune_revoked(now)
+                if exp > now:
+                    self.revoked[nonce] = exp
+        except Exception:
+            pass
+
+    def prune_lock_fail(self, now: float):
+        stale = [ip for ip, (_, until, last) in self.lock_fail.items() if now - last > LOCK_FAIL_TTL and until <= now]
+        for ip in stale:
+            self.lock_fail.pop(ip, None)
+        if len(self.lock_fail) > LOCK_FAIL_MAX_IPS:
+            ordered = sorted(self.lock_fail.items(), key=lambda kv: kv[1][2])
+            for ip, _ in ordered[: len(self.lock_fail) - LOCK_FAIL_MAX_IPS]:
+                self.lock_fail.pop(ip, None)
 
 
 def hash_password(pw: str) -> str:
@@ -127,7 +247,7 @@ def read_hy_config(panel: Panel):
 
 
 def clean(obj):
-    """Убирает пустые значения из конфига, чтобы YAML был чистым."""
+    """Убирает пустые значения из конфига, сохраняя 0 и False."""
     if isinstance(obj, dict):
         out = {}
         for k, v in obj.items():
@@ -145,59 +265,177 @@ def dump_yaml(cfg) -> str:
     return yaml.safe_dump(clean(cfg), sort_keys=False, allow_unicode=True, default_flow_style=False)
 
 
+def _is_nonempty_str(val) -> bool:
+    return isinstance(val, str) and bool(val.strip())
+
+
 def validate(raw: str):
-    """Проверка: валидный YAML + (если есть бинарник) нет ошибок структуры."""
+    """Проверка: валидный YAML и структурная корректность параметров Hysteria 2."""
     try:
         obj = yaml.safe_load(raw)
     except yaml.YAMLError as e:
         return False, f"YAML: {e}"
     if not isinstance(obj, dict):
         return False, "Корень конфига должен быть словарём"
-    if "listen" in obj and not isinstance(obj["listen"], str):
-        return False, "listen должен быть строкой, например ':443'"
+    if "listen" in obj and not _is_nonempty_str(obj["listen"]):
+        return False, "listen должен быть непустой строкой, например ':443'"
     a = obj.get("auth")
-    if not a or "type" not in a:
+    if not isinstance(a, dict) or not _is_nonempty_str(a.get("type")):
         return False, "Не задан auth.type"
-    if a["type"] == "password" and not a.get("password"):
+    atype = a["type"]
+    if atype not in ("password", "userpass", "http", "command"):
+        return False, f"Неизвестный auth.type: {atype}"
+    if atype == "password" and not _is_nonempty_str(a.get("password")):
         return False, "auth.type=password, но password пуст"
-    if a["type"] == "userpass" and not a.get("userpass"):
-        return False, "auth.type=userpass, но список пользователей пуст"
-    if not obj.get("tls") and not obj.get("acme"):
+    if atype == "userpass":
+        up = a.get("userpass")
+        if not isinstance(up, dict) or not up:
+            return False, "auth.type=userpass, но список пользователей пуст"
+        for u, pw in up.items():
+            if not isinstance(u, str) or not u.strip() or not isinstance(pw, str) or not pw:
+                return False, "Все имена и пароли в auth.userpass должны быть непустыми строками"
+    if atype == "http":
+        http_cfg = a.get("http")
+        if not isinstance(http_cfg, dict) or not _is_nonempty_str(http_cfg.get("url")):
+            return False, "auth.type=http, но auth.http.url не задан"
+    if atype == "command" and not _is_nonempty_str(a.get("command")):
+        return False, "auth.type=command, но auth.command не задан"
+
+    has_tls = "tls" in obj and obj["tls"] is not None
+    has_acme = "acme" in obj and obj["acme"] is not None
+    if not has_tls and not has_acme:
         return False, "Нужен либо tls (cert/key), либо acme"
+    if has_tls and has_acme:
+        return False, "Нельзя задавать одновременно tls и acme"
+    if has_tls:
+        tls = obj["tls"]
+        if not isinstance(tls, dict) or not _is_nonempty_str(tls.get("cert")) or not _is_nonempty_str(tls.get("key")):
+            return False, "В tls должны быть заданы непустые cert и key"
+    if has_acme:
+        acme = obj["acme"]
+        domains = acme.get("domains") if isinstance(acme, dict) else None
+        if not isinstance(domains, list) or not domains or not all(_is_nonempty_str(d) for d in domains):
+            return False, "В acme должен быть непустой список domains"
+
+    if obj.get("ignoreClientBandwidth") and obj.get("bandwidth"):
+        return False, "Нельзя использовать ignoreClientBandwidth вместе с bandwidth"
+
+    if "obfs" in obj and obj["obfs"] is not None:
+        obfs = obj["obfs"]
+        if not isinstance(obfs, dict):
+            return False, "obfs должен быть словарём"
+        if obfs:
+            if obfs.get("type") != "salamander":
+                return False, "obfs.type должен быть salamander"
+            sal = obfs.get("salamander")
+            if not isinstance(sal, dict) or not _is_nonempty_str(sal.get("password")):
+                return False, "obfs.type=salamander, но password пуст"
+
+    if "outbounds" in obj and obj["outbounds"] is not None:
+        obs = obj["outbounds"]
+        if not isinstance(obs, list):
+            return False, "outbounds должен быть списком"
+        for item in obs:
+            if not isinstance(item, dict) or not _is_nonempty_str(item.get("name")):
+                return False, "Каждый outbound должен иметь непустое поле name"
+            if item.get("type") not in ("direct", "socks5", "http"):
+                return False, f"Неверный type у outbound '{item.get('name')}'"
+
     return True, "ok"
 
 
-def share_with_hysteria(path):
-    """Служба hysteria-server работает от пользователя hysteria: даём ему группу на файл (если он есть)."""
+def service_group(panel: Panel) -> str:
+    """Определяет группу службы Hysteria через systemd, с откатом к 'hysteria'."""
+    svc = panel.data.get("service", "")
+    if _valid_unit(svc):
+        code, out = run(["systemctl", "show", "-p", "Group", "--value", "--", svc])
+        if code == 0 and out.strip():
+            return out.strip().splitlines()[0].strip()
+        code, user = run(["systemctl", "show", "-p", "User", "--value", "--", svc])
+        if code == 0 and user.strip() and pwd is not None and grp is not None:
+            try:
+                pw = pwd.getpwnam(user.strip().splitlines()[0].strip())
+                return grp.getgrgid(pw.pw_gid).gr_name
+            except (KeyError, OSError):
+                pass
+    return "hysteria"
+
+
+def share_with_hysteria(path, group=None):
+    """Служба hysteria-server работает от пользователя hysteria: даём ей группу на файл (если он есть)."""
     try:
-        shutil.chown(str(path), group="hysteria")
-    except (LookupError, PermissionError, OSError):
+        shutil.chown(str(path), group=group or "hysteria")
+    except (LookupError, PermissionError, OSError, AttributeError):
         pass
 
 
 def write_hy_config(panel: Panel, raw: str):
-    path = Path(panel.data["config_path"])
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        bdir = panel.dir / "backups"
-        bdir.mkdir(exist_ok=True)
-        shutil.copy2(path, bdir / f"config-{time.strftime('%Y%m%d-%H%M%S')}.yaml")
-        for old in sorted(bdir.glob("config-*.yaml"))[:-30]:
-            old.unlink(missing_ok=True)
-    tmp = path.with_suffix(".yaml.tmp")
-    tmp.write_text(raw, "utf-8")
-    os.chmod(tmp, 0o640)
-    share_with_hysteria(tmp)
-    tmp.replace(path)
+    with panel._lock:
+        path = Path(panel.data["config_path"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            bdir = panel.dir / "backups"
+            bdir.mkdir(exist_ok=True)
+            try:
+                os.chmod(bdir, 0o700)
+            except OSError:
+                pass
+            base = f"config-{time.strftime('%Y%m%d-%H%M%S')}"
+            idx = 0
+            backup_path = bdir / f"{base}-{idx:03d}.yaml"
+            while backup_path.exists():
+                idx += 1
+                backup_path = bdir / f"{base}-{idx:03d}.yaml"
+            _atomic_write(backup_path, path.read_text("utf-8"), 0o600)
+            for old in sorted(bdir.glob("config-*.yaml"))[:-30]:
+                old.unlink(missing_ok=True)
+        _atomic_write(path, raw, 0o640, group=service_group(panel))
 
 
 def service_status(panel: Panel):
     svc = panel.data["service"]
-    _, active = run(["systemctl", "is-active", svc])
-    _, enabled = run(["systemctl", "is-enabled", svc])
+    if not _valid_unit(svc):
+        return {"active": "unknown", "enabled": "unknown", "version": "", "service": svc, "error": "bad service name"}
+    _, active = run(["systemctl", "is-active", "--", svc])
+    _, enabled = run(["systemctl", "is-enabled", "--", svc])
     _, ver = run([panel.data["binary"], "version"])
     version = next((l.split(":", 1)[1].strip() for l in ver.splitlines() if l.lower().startswith("version")), ver[:80])
     return {"active": active, "enabled": enabled, "version": version, "service": svc}
+
+
+def _parse_loopback_listen(listen: str):
+    """Разрешает только loopback-адрес host:port для trafficStats (защита от SSRF)."""
+    if not isinstance(listen, str):
+        return None
+    s = listen.strip()
+    if not s or any(ch in s for ch in ("/", "?", "#", "@", " ", "\t", "\r", "\n")):
+        return None
+    if s.startswith("["):
+        m = re.match(r"^\[([^\]]+)\]:(\d{1,5})$", s)
+        if not m:
+            return None
+        host_s, port_s = m.group(1), m.group(2)
+    else:
+        if s.count(":") != 1:
+            return None
+        host_s, port_s = s.rsplit(":", 1)
+    try:
+        port = int(port_s)
+    except ValueError:
+        return None
+    if not (1 <= port <= 65535):
+        return None
+    if host_s in ("", "0.0.0.0", "localhost"):
+        return f"127.0.0.1:{port}"
+    if host_s == "::":
+        return f"[::1]:{port}"
+    try:
+        ip = ipaddress.ip_address(host_s)
+    except ValueError:
+        return None
+    if not ip.is_loopback:
+        return None
+    return f"[{ip}]:{port}" if ip.version == 6 else f"{ip}:{port}"
 
 
 def stats_call(panel: Panel, path: str):
@@ -206,13 +444,15 @@ def stats_call(panel: Panel, path: str):
     listen = ts.get("listen")
     if not listen:
         return {"error": "trafficStats.listen не задан — включите его в разделе «Статистика»"}
-    host = listen if not listen.startswith(":") else "127.0.0.1" + listen
-    host = host.replace("0.0.0.0", "127.0.0.1").replace("[::]", "127.0.0.1")
+    host = _parse_loopback_listen(str(listen))
+    if not host:
+        return {"error": "trafficStats.listen должен указывать на локальный адрес (127.0.0.1 или ::1)"}
     req = urllib.request.Request(f"http://{host}{path}")
     if ts.get("secret"):
-        req.add_header("Authorization", ts["secret"])
+        req.add_header("Authorization", str(ts["secret"]))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
     try:
-        with urllib.request.urlopen(req, timeout=4) as r:
+        with opener.open(req, timeout=4) as r:
             return json.loads(r.read().decode() or "{}")
     except (urllib.error.URLError, OSError, ValueError) as e:
         return {"error": f"API статистики недоступен: {e}"}
@@ -230,9 +470,16 @@ def build_uri(panel: Panel, user: str):
         cred = urllib.parse.quote(str(a.get("password", "")), safe="")
     else:
         return None
-    host = panel.data["public_host"] or "YOUR_HOST"
+    host = (panel.data.get("public_host") or "YOUR_HOST").strip()
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+        if ip.version == 6:
+            host = f"[{ip}]"
+    except ValueError:
+        pass
     listen = str(cfg.get("listen", ":443"))
-    port = listen.rsplit(":", 1)[-1] or "443"
+    port_raw = listen.rsplit(":", 1)[-1]
+    port = port_raw if port_raw.isdigit() and 1 <= int(port_raw) <= 65535 else "443"
     q = {}
     obfs = cfg.get("obfs") or {}
     if obfs.get("type") == "salamander":
@@ -240,62 +487,128 @@ def build_uri(panel: Panel, user: str):
         q["obfs-password"] = (obfs.get("salamander") or {}).get("password", "")
     if panel.data.get("sni"):
         q["sni"] = panel.data["sni"]
-    if panel.data.get("insecure"):
-        q["insecure"] = "1"
-    if panel.data.get("pin_sha256"):
-        q["pinSHA256"] = panel.data["pin_sha256"]
+    if not cfg.get("acme"):
+        pin = (panel.data.get("pin_sha256") or "").strip()
+        if pin:
+            q["pinSHA256"] = pin
+        elif panel.data.get("insecure"):
+            q["insecure"] = "1"
     qs = urllib.parse.urlencode(q, quote_via=urllib.parse.quote)
     name = urllib.parse.quote(user or "hy2", safe="")
     return f"hysteria2://{cred}@{host}:{port}/" + (f"?{qs}" if qs else "") + f"#{name}"
 
 
-def gen_selfsigned(panel: Panel, cn: str):
+def gen_selfsigned(panel: Panel, cn: str, cert_path: str = None, key_path: str = None):
+    cn = (cn or "").strip()
+    if not _valid_cn_or_ip(cn):
+        raise ValueError("Некорректный CN (ожидается домен или IP-адрес)")
+    try:
+        ipaddress.ip_address(cn)
+        san = f"IP:{cn}"
+    except ValueError:
+        san = f"DNS:{cn}"
+
     cfg, _, _ = read_hy_config(panel)
     tls = cfg.get("tls") or {}
-    cert = tls.get("cert") or "/etc/hysteria/server.crt"
-    key = tls.get("key") or "/etc/hysteria/server.key"
-    Path(cert).parent.mkdir(parents=True, exist_ok=True)
-    code, out = run(["openssl", "req", "-x509", "-nodes", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
-                     "-keyout", key, "-out", cert, "-subj", f"/CN={cn}", "-days", "3650"], 30)
-    if code:
-        return {"error": out}
-    code, fp = run(["openssl", "x509", "-noout", "-fingerprint", "-sha256", "-in", cert])
-    pin = fp.split("=", 1)[-1].strip() if code == 0 else ""
-    os.chmod(key, 0o640)
-    share_with_hysteria(key)
-    os.chmod(cert, 0o644)
-    return {"cert": cert, "key": key, "pin_sha256": pin}
+    cfg_dir = Path(panel.data["config_path"]).resolve().parent
+    cert = Path((cert_path or "").strip() or tls.get("cert") or str(cfg_dir / "server.crt")).resolve()
+    key = Path((key_path or "").strip() or tls.get("key") or str(cfg_dir / "server.key")).resolve()
+
+    if cfg_dir not in cert.parents or cfg_dir not in key.parents:
+        raise ValueError("Путь сертификата и ключа должен находиться в каталоге конфигурации")
+
+    with panel._lock:
+        with tempfile.TemporaryDirectory(prefix="hy2-cert-") as td:
+            try:
+                os.chmod(td, 0o700)
+            except OSError:
+                pass
+            tmp_key = Path(td) / "server.key"
+            tmp_cert = Path(td) / "server.crt"
+            code, out = run(
+                [
+                    "openssl", "req", "-x509", "-nodes", "-newkey", "ec",
+                    "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                    "-keyout", str(tmp_key), "-out", str(tmp_cert),
+                    "-subj", f"/CN={cn}",
+                    "-addext", f"subjectAltName={san}",
+                    "-days", "3650",
+                ],
+                30,
+            )
+            if code:
+                return {"error": out}
+            code, fp = run(["openssl", "x509", "-noout", "-fingerprint", "-sha256", "-in", str(tmp_cert)])
+            if code:
+                return {"error": fp}
+            pin = fp.split("=", 1)[-1].strip()
+            _atomic_write(key, tmp_key.read_text("utf-8"), 0o640, group=service_group(panel))
+            _atomic_write(cert, tmp_cert.read_text("utf-8"), 0o644)
+    return {"cert": str(cert), "key": str(key), "pin_sha256": pin}
 
 
 # ───────────────────────── HTTP ─────────────────────────
+class PanelHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+
+
 class Handler(BaseHTTPRequestHandler):
     panel: Panel = None
     server_version = "Hy2Panel"
+    timeout = 15
 
     def log_message(self, fmt, *a):
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % a))
 
     # --- утилиты
+    def _security_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+
+    def _cookie_attrs(self):
+        xff_proto = self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+        secure = self.panel.secure_cookie or (
+            self.panel.trust_proxy and self.client_address[0] in ("127.0.0.1", "::1") and xff_proto == "https"
+        )
+        return "; HttpOnly; SameSite=Strict; Path=/" + ("; Secure" if secure else "")
+
+    def _client_ip(self):
+        peer = self.client_address[0]
+        if self.panel.trust_proxy and peer in ("127.0.0.1", "::1"):
+            xff = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            if xff:
+                return xff
+        return peer
+
     def send_json(self, obj, status=200, headers=None):
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self._security_headers()
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
     def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        if n > 2_000_000:
-            raise ValueError("too large")
+        raw_len = self.headers.get("Content-Length") or "0"
+        n = int(raw_len)
+        if n < 0:
+            raise ValueError("negative content-length")
+        if n > MAX_BODY:
+            raise _TooLargeError("too large")
         return json.loads(self.rfile.read(n) or b"{}")
 
-    def authed(self):
+    def _session_token(self):
         c = SimpleCookie(self.headers.get("Cookie", ""))
-        return "hy2s" in c and self.panel.check_token(c["hy2s"].value)
+        return c["hy2s"].value if "hy2s" in c else None
+
+    def authed(self):
+        tok = self._session_token()
+        return bool(tok) and self.panel.check_token(tok)
 
     # --- маршруты
     def do_GET(self):
@@ -306,7 +619,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; img-src 'self' data:")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+            )
+            self._security_headers()
             self.end_headers()
             self.wfile.write(data)
             return
@@ -324,8 +641,14 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/service":
             return self.send_json(service_status(p))
         if u.path == "/api/logs":
-            n = max(10, min(int(q.get("n", ["200"])[0]), 2000))
-            _, out = run(["journalctl", "-u", p.data["service"], "-n", str(n), "--no-pager", "-o", "short-iso"], 15)
+            try:
+                n = max(10, min(int(q.get("n", ["200"])[0]), 2000))
+            except ValueError:
+                return self.send_json({"error": "bad n"}, 400)
+            svc = p.data["service"]
+            if not _valid_unit(svc):
+                return self.send_json({"error": "bad service name"}, 400)
+            _, out = run(["journalctl", "-u", svc, "-n", str(n), "--no-pager", "-o", "short-iso"], 15)
             return self.send_json({"logs": out})
         if u.path == "/api/stats":
             return self.send_json({
@@ -340,9 +663,11 @@ class Handler(BaseHTTPRequestHandler):
             names = sorted((x.name for x in bdir.glob("config-*.yaml")), reverse=True) if bdir.exists() else []
             return self.send_json({"backups": names})
         if u.path == "/api/backup":
-            name = os.path.basename(q.get("name", [""])[0])
-            f = p.dir / "backups" / name
-            if not f.exists():
+            raw_name = q.get("name", [""])[0]
+            if not raw_name or not BACKUP_RE.match(raw_name):
+                return self.send_json({"error": "bad backup name"}, 400)
+            f = p.dir / "backups" / raw_name
+            if not f.is_file():
                 return self.send_json({"error": "not found"}, 404)
             return self.send_json({"raw": f.read_text("utf-8")})
         return self.send_json({"error": "not found"}, 404)
@@ -361,25 +686,38 @@ class Handler(BaseHTTPRequestHandler):
         p = self.panel
         try:
             data = self.body()
+        except _TooLargeError:
+            return self.send_json({"error": "payload too large"}, 413)
         except Exception:
             return self.send_json({"error": "bad json"}, 400)
+        if not isinstance(data, dict):
+            return self.send_json({"error": "expected json object"}, 400)
 
         if path == "/api/login":
-            ip = self.client_address[0]
-            cnt, until = p.lock_fail.get(ip, (0, 0))
-            if until > time.time():
-                return self.send_json({"error": "Слишком много попыток, подождите минуту"}, 429)
+            ip = self._client_ip()
+            now = time.time()
+            with p._lock:
+                p.prune_lock_fail(now)
+                cnt, until, _ = p.lock_fail.get(ip, (0, 0, now))
+                if until > now:
+                    return self.send_json({"error": "Слишком много попыток, подождите минуту"}, 429)
             if verify_password(str(data.get("password", "")), p.data["password_hash"]):
-                p.lock_fail.pop(ip, None)
-                cookie = f"hy2s={p.make_token()}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_TTL}"
+                with p._lock:
+                    p.lock_fail.pop(ip, None)
+                cookie = f"hy2s={p.make_token()}{self._cookie_attrs()}; Max-Age={SESSION_TTL}"
                 return self.send_json({"ok": True}, headers={"Set-Cookie": cookie})
-            cnt += 1
-            p.lock_fail[ip] = (cnt, time.time() + 60 if cnt >= 5 else 0)
+            with p._lock:
+                cnt, until, _ = p.lock_fail.get(ip, (0, 0, now))
+                cnt += 1
+                p.lock_fail[ip] = (cnt, now + 60 if cnt >= 5 else 0, now)
             time.sleep(0.6)
             return self.send_json({"error": "Неверный пароль"}, 403)
 
         if path == "/api/logout":
-            return self.send_json({"ok": True}, headers={"Set-Cookie": "hy2s=; Max-Age=0; Path=/"})
+            tok = self._session_token()
+            if tok:
+                p.revoke_token(tok)
+            return self.send_json({"ok": True}, headers={"Set-Cookie": f"hy2s={self._cookie_attrs()}; Max-Age=0"})
 
         if not self.authed():
             return self.send_json({"error": "unauthorized"}, 401)
@@ -388,15 +726,45 @@ class Handler(BaseHTTPRequestHandler):
             raw = data.get("raw")
             if raw is None:
                 raw = dump_yaml(data.get("config") or {})
+            elif not isinstance(raw, str):
+                return self.send_json({"error": "raw должен быть строкой"}, 400)
             ok, msg = validate(raw)
             if not ok:
                 return self.send_json({"error": msg}, 422)
+            cfg_path = Path(p.data["config_path"])
+            prev_raw = cfg_path.read_text("utf-8") if (data.get("restart") and cfg_path.exists()) else None
             write_hy_config(p, raw)
             res = {"ok": True, "raw": raw}
             if data.get("restart"):
-                code, out = run(["systemctl", "restart", p.data["service"]], 30)
+                svc = p.data["service"]
+                if not _valid_unit(svc):
+                    return self.send_json({"error": "bad service name"}, 400)
+                code, out = run(["systemctl", "restart", "--", svc], 30)
                 time.sleep(1.2)
-                res["restart"] = {"code": code, "out": out, **service_status(p)}
+                st = service_status(p)
+                if code != 0 or st.get("active") != "active":
+                    if prev_raw is not None:
+                        _atomic_write(cfg_path, prev_raw, 0o640, group=service_group(p))
+                        run(["systemctl", "restart", "--", svc], 30)
+                        time.sleep(0.8)
+                        st_rb = service_status(p)
+                        return self.send_json(
+                            {
+                                "error": f"Служба не запустилась ({st.get('active')}), конфиг откачен: {out}",
+                                "rolled_back": True,
+                                "restart": {"code": code, "out": out, **st_rb},
+                            },
+                            500,
+                        )
+                    return self.send_json(
+                        {
+                            "error": f"Служба не запустилась ({st.get('active')}): {out}",
+                            "rolled_back": False,
+                            "restart": {"code": code, "out": out, **st},
+                        },
+                        500,
+                    )
+                res["restart"] = {"code": code, "out": out, **st}
             return self.send_json(res)
 
         if path == "/api/preview":
@@ -406,17 +774,35 @@ class Handler(BaseHTTPRequestHandler):
             act = data.get("action")
             if act not in ("start", "stop", "restart", "enable", "disable"):
                 return self.send_json({"error": "bad action"}, 400)
-            code, out = run(["systemctl", act, p.data["service"]], 30)
+            svc = p.data["service"]
+            if not _valid_unit(svc):
+                return self.send_json({"error": "bad service name"}, 400)
+            code, out = run(["systemctl", act, "--", svc], 30)
             time.sleep(0.8)
             return self.send_json({"code": code, "out": out, **service_status(p)})
 
         if path == "/api/panel":
-            for k in ("config_path", "service", "binary", "public_host", "sni", "pin_sha256"):
-                if k in data:
-                    p.data[k] = str(data[k]).strip()
+            updates = {}
+            if "public_host" in data:
+                v = str(data["public_host"]).strip()
+                if v and not _valid_public_host(v):
+                    return self.send_json({"error": "Некорректный адрес сервера (public_host)"}, 422)
+                updates["public_host"] = v
+            if "sni" in data:
+                v = str(data["sni"]).strip()
+                if v and not _valid_cn_or_ip(v):
+                    return self.send_json({"error": "Некорректный SNI"}, 422)
+                updates["sni"] = v
+            if "pin_sha256" in data:
+                v = str(data["pin_sha256"]).strip()
+                if v and not PIN_RE.match(v):
+                    return self.send_json({"error": "Некорректный формат pinSHA256"}, 422)
+                updates["pin_sha256"] = v
             if "insecure" in data:
-                p.data["insecure"] = bool(data["insecure"])
-            p.save()
+                updates["insecure"] = bool(data["insecure"])
+            with p._lock:
+                p.data.update(updates)
+                p.save()
             return self.send_json({"ok": True, "panel": public_panel(p)})
 
         if path == "/api/password":
@@ -425,16 +811,28 @@ class Handler(BaseHTTPRequestHandler):
             new = str(data.get("new", ""))
             if len(new) < 8:
                 return self.send_json({"error": "Минимум 8 символов"}, 422)
-            p.data["password_hash"] = hash_password(new)
-            p.data["secret"] = secrets.token_hex(32)  # разлогинит все сессии
-            p.save()
-            return self.send_json({"ok": True}, headers={"Set-Cookie": "hy2s=; Max-Age=0; Path=/"})
+            with p._lock:
+                p.data["password_hash"] = hash_password(new)
+                p.data["secret"] = secrets.token_hex(32)  # разлогинит все сессии
+                p.revoked.clear()
+                p.save()
+            return self.send_json({"ok": True}, headers={"Set-Cookie": f"hy2s={self._cookie_attrs()}; Max-Age=0"})
 
         if path == "/api/selfsigned":
-            res = gen_selfsigned(p, str(data.get("cn") or "bing.com"))
+            try:
+                res = gen_selfsigned(
+                    p,
+                    str(data.get("cn") or "bing.com"),
+                    cert_path=str(data.get("cert") or ""),
+                    key_path=str(data.get("key") or ""),
+                )
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 422)
             if "pin_sha256" in res:
-                p.data["pin_sha256"] = res["pin_sha256"]
-                p.save()
+                with p._lock:
+                    p.data["pin_sha256"] = res["pin_sha256"]
+                    p.data["insecure"] = False
+                    p.save()
             return self.send_json(res, 200 if "error" not in res else 500)
 
         return self.send_json({"error": "not found"}, 404)
@@ -449,14 +847,31 @@ def main():
     ap.add_argument("--listen", default=os.environ.get("HY2_PANEL_LISTEN", "127.0.0.1:8787"))
     ap.add_argument("--data", default=os.environ.get("HY2_PANEL_DATA", "/etc/hy2-panel"))
     ap.add_argument("--config", help="путь к config.yaml Hysteria (переопределяет сохранённый)")
+    ap.add_argument("--service", help="имя systemd-службы Hysteria (переопределяет сохранённое)")
+    ap.add_argument("--binary", help="путь или имя бинарника Hysteria (переопределяет сохранённое)")
+    ap.add_argument("--secure-cookie", action="store_true", help="всегда выставлять флаг Secure на cookie сессии")
+    ap.add_argument("--trust-proxy", action="store_true", help="доверять X-Forwarded-For/Proto с loopback-прокси")
     a = ap.parse_args()
 
     host, _, port = a.listen.rpartition(":")
-    srv = ThreadingHTTPServer((host or "127.0.0.1", int(port)), Handler)
+    srv = PanelHTTPServer((host or "127.0.0.1", int(port)), Handler)
     panel = Panel(Path(a.data))
+    changed = False
     if a.config:
         panel.data["config_path"] = a.config
+        changed = True
+    if a.service:
+        if not _valid_unit(a.service):
+            sys.exit(f"Некорректное имя службы: {a.service}")
+        panel.data["service"] = a.service
+        changed = True
+    if a.binary:
+        panel.data["binary"] = a.binary
+        changed = True
+    if changed:
         panel.save()
+    panel.secure_cookie = a.secure_cookie
+    panel.trust_proxy = a.trust_proxy
     Handler.panel = panel
     if panel.first_password:
         print("=" * 60)

@@ -1,4 +1,4 @@
-# Проверка на каждый пуш: синтаксис Python и JS, тесты API.
+# Проверка на каждый пуш: синтаксис Python, JS, bash (shellcheck), тесты API.
 name: ci
 on:
   push:
@@ -12,17 +12,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Зависимости
-        run: pip install pyyaml
-      - name: Python и JS
+        run: pip install "pyyaml>=6.0,<7"
+      - name: Python, JS и shellcheck
         run: |
+          set -euo pipefail
           python3 -m py_compile server.py tools/releases.py
-          python3 - <<'PY'
-          import re
+          tmp_js=$(mktemp)
+          trap 'rm -f "$tmp_js"' EXIT
+          python3 - "$tmp_js" <<'PY'
+          import re, sys
           js = re.search(r'<script>(.*)</script>', open('index.html', encoding='utf-8').read(), re.S).group(1)
-          open('/tmp/app.js', 'w', encoding='utf-8').write(js)
+          open(sys.argv[1], 'w', encoding='utf-8').write(js)
           PY
-          node --check /tmp/app.js
-          bash -n install.sh
+          node --check "$tmp_js"
+          bash -n install.sh tools/release.sh tests/install-ubuntu.sh
+          shellcheck -S warning install.sh tools/release.sh tests/install-ubuntu.sh
       - name: Тесты
         run: python3 -m unittest discover -s tests -v
       - name: Проверка выпуска в локальном Git без публикации

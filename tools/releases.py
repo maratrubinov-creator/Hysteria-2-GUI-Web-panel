@@ -11,7 +11,7 @@ HEAD = re.compile(r'^## ([0-9]+(?:\.[0-9]+)+)\s*$', re.M)
 
 
 def run(*args, stdin=None):
-    return subprocess.run(args, check=True, capture_output=True, text=True, input=stdin).stdout
+    return subprocess.run(args, check=True, capture_output=True, text=True, encoding='utf-8', input=stdin).stdout
 
 
 def order(v):
@@ -28,7 +28,7 @@ def commits(wanted):
     """The last commit of main that carried each version at the top of the changelog."""
     found = {}
     for sha in run('git', 'log', '--first-parent', '--reverse', '--format=%H', 'HEAD').split():
-        text = subprocess.run(['git', 'show', sha + ':CHANGELOG.md'], capture_output=True, text=True).stdout
+        text = subprocess.run(['git', 'show', sha + ':CHANGELOG.md'], capture_output=True, text=True, encoding='utf-8').stdout
         top = HEAD.search(re.sub(r'<!--.*?-->', '', text, flags=re.S))
         if top and top[1] in wanted:
             found[top[1]] = sha

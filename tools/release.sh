@@ -14,13 +14,14 @@ grep -q "^VERSION = \"$V\"$" server.py || { echo "server.py: VERSION долже�
 [ "$(grep -m1 '^## ' CHANGELOG.md)" = "## $V" ] || { echo "CHANGELOG.md: первым должен идти раздел ## $V"; exit 1; }
 [ "$(grep -m1 '^## ' CHANGELOG.en.md)" = "## $V" ] || { echo "CHANGELOG.en.md: первым должен идти раздел ## $V"; exit 1; }
 python3 -m py_compile server.py tools/releases.py
-python3 - <<'PY'
-import re, subprocess, sys
+tmp_js=$(mktemp)
+trap 'rm -f "$tmp_js"' EXIT
+python3 - "$tmp_js" <<'PY'
+import re, sys
 js = re.search(r'<script>(.*)</script>', open('index.html', encoding='utf-8').read(), re.S).group(1)
-open('/tmp/_hy2_app.js', 'w', encoding='utf-8').write(js)
-if subprocess.call(['node', '--check', '/tmp/_hy2_app.js']) not in (0,):
-    sys.exit('index.html: ошибка в JS')
+open(sys.argv[1], 'w', encoding='utf-8').write(js)
 PY
+node --check "$tmp_js" || { echo "index.html: ошибка в JS"; exit 1; }
 python3 -m unittest discover -s tests
 find . -name __pycache__ -prune -exec rm -rf {} +
 git add -u

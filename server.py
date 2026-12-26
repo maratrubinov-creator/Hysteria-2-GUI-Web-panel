@@ -39,7 +39,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.6.2"
+VERSION = "0.6.3"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -67,19 +67,9 @@ DEFAULT_PANEL = {
 
 DEFAULT_HY_CONFIG = {
     "listen": ":443",
-    "tls": {"cert": "/etc/hysteria/server.crt", "key": "/etc/hysteria/server.key", "sniGuard": "dns-san"},
+    "tls": {"cert": "/etc/hysteria/server.crt", "key": "/etc/hysteria/server.key"},
     "auth": {"type": "userpass", "userpass": {}},
-    "sniff": {"enable": True, "timeout": "2s"},
-    "acl": {
-        "inline": [
-            "reject(127.0.0.0/8)",
-            "reject(::1/128)",
-            "reject(169.254.0.0/16)",
-            "reject(fe80::/10)",
-        ]
-    },
     "masquerade": {"type": "proxy", "proxy": {"url": "https://www.bing.com", "rewriteHost": True}},
-    "trafficStats": {"listen": "127.0.0.1:9999"},
 }
 
 
@@ -264,6 +254,46 @@ def read_hy_config(panel: Panel):
         return DEFAULT_HY_CONFIG, yaml.safe_dump(DEFAULT_HY_CONFIG, sort_keys=False, allow_unicode=True), False
     raw = path.read_text("utf-8")
     return (yaml.safe_load(raw) or {}), raw, True
+
+
+def build_default_hy_config(panel: Panel) -> dict:
+    """Формирует изначальный конфиг Hysteria 2 (как в v0.3.0), сохраняя пользователей и статистику."""
+    cur, _, _ = read_hy_config(panel)
+    if not isinstance(cur, dict):
+        cur = {}
+    cfg_dir = Path(panel.data["config_path"]).parent
+    tls = cur.get("tls") if isinstance(cur.get("tls"), dict) else {}
+    cert = tls["cert"].strip() if _is_nonempty_str(tls.get("cert")) else str(cfg_dir / "server.crt")
+    key = tls["key"].strip() if _is_nonempty_str(tls.get("key")) else str(cfg_dir / "server.key")
+
+    auth = cur.get("auth") if isinstance(cur.get("auth"), dict) else {}
+    up = auth.get("userpass") if auth.get("type") == "userpass" and isinstance(auth.get("userpass"), dict) else {}
+    users = {u.strip(): pw for u, pw in up.items() if _is_nonempty_str(u) and isinstance(pw, str) and pw}
+    if not users:
+        users = {"user1": secrets.token_urlsafe(15)}
+
+    sni = (panel.data.get("sni") or "").strip() or "bing.com"
+    try:
+        ipaddress.ip_address(sni)
+        masq_host = "www.bing.com"
+    except ValueError:
+        masq_host = sni if (sni.startswith("www.") or sni.count(".") >= 2) else f"www.{sni}"
+
+    ts = cur.get("trafficStats") if isinstance(cur.get("trafficStats"), dict) else {}
+    if _is_nonempty_str(ts.get("listen")):
+        traffic_stats = {"listen": ts["listen"].strip()}
+        if _is_nonempty_str(ts.get("secret")):
+            traffic_stats["secret"] = ts["secret"]
+    else:
+        traffic_stats = {"listen": "127.0.0.1:9999", "secret": secrets.token_urlsafe(15)}
+
+    return {
+        "listen": ":443",
+        "tls": {"cert": cert, "key": key},
+        "auth": {"type": "userpass", "userpass": users},
+        "masquerade": {"type": "proxy", "proxy": {"url": f"https://{masq_host}", "rewriteHost": True}},
+        "trafficStats": traffic_stats,
+    }
 
 
 def clean(obj):
@@ -882,6 +912,49 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(check_update(p, force=force))
         return self.send_json({"error": "not found"}, 404)
 
+    def _apply_config(self, raw: str, restart: bool, extra=None):
+        p = self.panel
+        ok, msg = validate(raw)
+        if not ok:
+            return self.send_json({"error": msg}, 422)
+        cfg_path = Path(p.data["config_path"])
+        prev_raw = cfg_path.read_text("utf-8") if (restart and cfg_path.exists()) else None
+        write_hy_config(p, raw)
+        res = {"ok": True, "raw": raw}
+        if extra:
+            res.update(extra)
+        if restart:
+            svc = p.data["service"]
+            if not _valid_unit(svc):
+                return self.send_json({"error": "bad service name"}, 400)
+            code, out = run(["systemctl", "restart", "--", svc], 30)
+            time.sleep(1.2)
+            st = service_status(p)
+            if code != 0 or st.get("active") != "active":
+                if prev_raw is not None:
+                    _atomic_write(cfg_path, prev_raw, 0o640, group=service_group(p))
+                    run(["systemctl", "restart", "--", svc], 30)
+                    time.sleep(0.8)
+                    st_rb = service_status(p)
+                    return self.send_json(
+                        {
+                            "error": f"Служба не запустилась ({st.get('active')}), конфиг откачен: {out}",
+                            "rolled_back": True,
+                            "restart": {"code": code, "out": out, **st_rb},
+                        },
+                        500,
+                    )
+                return self.send_json(
+                    {
+                        "error": f"Служба не запустилась ({st.get('active')}): {out}",
+                        "rolled_back": False,
+                        "restart": {"code": code, "out": out, **st},
+                    },
+                    500,
+                )
+            res["restart"] = {"code": code, "out": out, **st}
+        return self.send_json(res)
+
     def do_POST(self):
         self.mutate("POST")
 
@@ -938,44 +1011,12 @@ class Handler(BaseHTTPRequestHandler):
                 raw = dump_yaml(data.get("config") or {})
             elif not isinstance(raw, str):
                 return self.send_json({"error": "raw должен быть строкой"}, 400)
-            ok, msg = validate(raw)
-            if not ok:
-                return self.send_json({"error": msg}, 422)
-            cfg_path = Path(p.data["config_path"])
-            prev_raw = cfg_path.read_text("utf-8") if (data.get("restart") and cfg_path.exists()) else None
-            write_hy_config(p, raw)
-            res = {"ok": True, "raw": raw}
-            if data.get("restart"):
-                svc = p.data["service"]
-                if not _valid_unit(svc):
-                    return self.send_json({"error": "bad service name"}, 400)
-                code, out = run(["systemctl", "restart", "--", svc], 30)
-                time.sleep(1.2)
-                st = service_status(p)
-                if code != 0 or st.get("active") != "active":
-                    if prev_raw is not None:
-                        _atomic_write(cfg_path, prev_raw, 0o640, group=service_group(p))
-                        run(["systemctl", "restart", "--", svc], 30)
-                        time.sleep(0.8)
-                        st_rb = service_status(p)
-                        return self.send_json(
-                            {
-                                "error": f"Служба не запустилась ({st.get('active')}), конфиг откачен: {out}",
-                                "rolled_back": True,
-                                "restart": {"code": code, "out": out, **st_rb},
-                            },
-                            500,
-                        )
-                    return self.send_json(
-                        {
-                            "error": f"Служба не запустилась ({st.get('active')}): {out}",
-                            "rolled_back": False,
-                            "restart": {"code": code, "out": out, **st},
-                        },
-                        500,
-                    )
-                res["restart"] = {"code": code, "out": out, **st}
-            return self.send_json(res)
+            return self._apply_config(raw, bool(data.get("restart")))
+
+        if path == "/api/config/reset" and method == "POST":
+            new_cfg = build_default_hy_config(p)
+            raw = dump_yaml(new_cfg)
+            return self._apply_config(raw, bool(data.get("restart")), extra={"config": new_cfg})
 
         if path == "/api/preview":
             return self.send_json({"raw": dump_yaml(data.get("config") or {})})

@@ -137,10 +137,10 @@ for path in ('/service','/stats','/config','/uri?user=user1','/logs?n=20','/upda
         assert data['exists'] and 'user1' in data['config']['auth']['userpass']
         orig_panel = data['panel']
         orig_cfg = data['config']
-        assert orig_cfg.get('tls', {}).get('sniGuard') == 'dns-san'
-        assert orig_cfg.get('sniff', {}).get('enable') is True
-        acl_rules = orig_cfg.get('acl', {}).get('inline', [])
-        assert 'reject(127.0.0.0/8)' in acl_rules and 'reject(169.254.0.0/16)' in acl_rules
+        assert orig_cfg.get('listen') == ':443'
+        assert 'sniGuard' not in (orig_cfg.get('tls') or {})
+        assert 'sniff' not in orig_cfg
+        assert 'acl' not in orig_cfg
     elif path=='/uri?user=user1':
         uri = data['uri'] or ''
         assert uri.startswith('hysteria2://') and '@example.com:443/' in uri
@@ -214,6 +214,20 @@ if full:
     assert bnames
     braw = get('/backup?name=' + bnames[0])['raw']
     assert 'user1' in braw and 'user2' not in braw
+    mod_cfg = json.loads(json.dumps(new_cfg))
+    mod_cfg['tls']['sniGuard'] = 'strict'
+    mod_cfg['sniff'] = {'enable': True, 'timeout': '2s'}
+    mod_cfg['acl'] = {'inline': ['reject(127.0.0.0/8)']}
+    st, mdata = post('/config', 'PUT', {'config': mod_cfg, 'restart': True})
+    assert st == 200 and mdata['restart']['active'] == 'active'
+    st, rdata = post('/config/reset', 'POST', {'restart': True})
+    assert st == 200 and rdata['restart']['active'] == 'active'
+    rcfg = rdata['config']
+    assert rcfg.get('listen') == ':443'
+    assert 'sniGuard' not in (rcfg.get('tls') or {})
+    assert 'sniff' not in rcfg and 'acl' not in rcfg
+    assert 'user1' in rcfg['auth']['userpass'] and 'user2' in rcfg['auth']['userpass']
+    assert rcfg.get('trafficStats', {}).get('listen')
     st, _ = post('/logout', 'POST', {})
     assert st == 200
     try:

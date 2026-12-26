@@ -2,6 +2,11 @@
 
 **Русский** · [English](CHANGELOG.en.md)
 
+## 0.6.3
+- Возвращены изначальные минимальные настройки подключения Hysteria 2 (как в `v0.3.0`) в `server.py` (`DEFAULT_HY_CONFIG`) и `install.sh`: `listen: :443`, `tls` (`cert`/`key` без `sniGuard`), `auth.userpass`, `masquerade: proxy`, `trafficStats` — без `tls.sniGuard`, `sniff` и `acl`. Генерация ссылок `hysteria2://` с `insecure=1` и `pinSHA256` из `v0.6.2` сохранена.
+- Добавлен эндпоинт `POST /api/config/reset` и кнопка **«Сбросить к изначальным»** в разделах «Основное» и «YAML»: восстанавливают изначальные настройки подключения, сохраняя пользователей и `trafficStats`, создают резервную копию прежнего конфига и перезапускают службу (с автооткатом при сбое).
+- Обновлены `README.md`, `README.en.md`, unit-тесты (`tests/test_api.py`, добавлен `test_10_reset_config_to_defaults`) и E2E-тест (`tests/install-ubuntu.sh`).
+
 ## 0.6.2
 - Исправлены ссылки `hysteria2://` для самоподписанного сертификата: теперь всегда передаются `insecure=1` вместе с `pinSHA256` (в формате hex без двоеточий вместо `%3A`). В клиентах Hysteria 2 `pinSHA256` является дополнительной проверкой и не отключает системную проверку CA без `insecure=1`, из-за чего подключение не проходило.
 - В `install.sh` и генераторе сертификата (`POST /api/selfsigned` / `index.html`) также выставляется `insecure=true` вместе с `pin_sha256`. Для ACME по-прежнему оба параметра не добавляются.

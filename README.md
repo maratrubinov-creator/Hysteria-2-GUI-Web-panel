@@ -42,17 +42,17 @@ apt update && apt install -y git && git clone https://github.com/maratrubinov-cr
 
 ## Настройки Hysteria 2 по умолчанию
 
-При чистой установке (и в шаблоне панели) формируется безопасный и рабочий конфиг без внешних зависимостей:
+При чистой установке (и в шаблоне панели) формируется изначальный минимальный конфиг (как в v0.3.0) без лишних ограничений:
 
 | Параметр | Значение | Зачем |
 | --- | --- | --- |
 | `listen` | `:443` (UDP) | Стандартный порт HTTP/3 / QUIC |
-| `tls.sniGuard` | `dns-san` | Проверяет соответствие SNI сертификату (`subjectAltName=DNS:<SNI>`) |
+| `tls` | `server.crt` / `server.key` (без `sniGuard`) | Самоподписанный EC-сертификат с `subjectAltName=DNS:<SNI>` |
 | `auth.type` | `userpass` (`user1`) | Отдельные учётные записи со случайным паролем |
-| `sniff` | `enable: true`, `timeout: 2s` | Определяет домены в TLS/HTTP/QUIC для работы правил ACL |
-| `acl.inline` | `reject(127.0.0.0/8)`, `reject(::1/128)`, `reject(169.254.0.0/16)`, `reject(fe80::/10)` | Закрывает VPN-клиентам доступ к панели (`127.0.0.1:8787`), API статистики (`127.0.0.1:9999`) и облачной metadata (`169.254.169.254`) |
 | `masquerade` | `proxy` (`https://www.<SNI>`, `rewriteHost: true`) | Маскирует HTTP/3-запросы на UDP 443 под обычный сайт |
 | `trafficStats` | `127.0.0.1:9999` + случайный `secret` | Включает статистику трафика и онлайна только на loopback |
+
+Вернуть эти настройки в любой момент можно кнопкой **«Сбросить к изначальным»** в разделах *Основное* или *YAML* (`POST /api/config/reset`): пользователи и настройки `trafficStats` сохраняются, текущий `config.yaml` уходит в резервную копию, а служба перезапускается (с автооткатом при сбое).
 
 В клиентские ссылки при самоподписанном сертификате подставляются `insecure=1` и `pinSHA256` (hex без двоеточий) — это обязательно для работы во всех клиентах Hysteria 2 (`hysteria`, `v2rayN`/`v2rayNG`, `Hiddify`, `sing-box` и др.).
 
@@ -143,7 +143,6 @@ sudo env HY2_SKIP_SERVER=1 ./install.sh --reset-password
 - PBKDF2-SHA256 (200 000 итераций), подписанная cookie `HttpOnly; SameSite=Strict; Secure; Path=/<ключ>/` с серверным отзывом при выходе.
 - Rate limit по правому IP из `X-Forwarded-For` от доверенного loopback-прокси, CSRF-проверка `Content-Type`, заголовки `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, CSP.
 - Атомарная запись файлов без окна TOCTOU; loopback-only API статистики без редиректов и прокси; поля `config_path`, `service`, `binary` в веб-интерфейсе только для чтения.
-- ACL по умолчанию закрывает VPN-клиентам доступ к loopback и link-local адресам сервера.
 
 ---
 

@@ -382,15 +382,8 @@ base, port, sni, stats_port = sys.argv[1:]
 masq_host = sni if sni.startswith('www.') or sni.count('.') >= 2 else 'www.' + sni
 print(yaml.safe_dump({
     'listen': ':' + port,
-    'tls': {'cert': base+'/server.crt', 'key': base+'/server.key', 'sniGuard': 'dns-san'},
+    'tls': {'cert': base+'/server.crt', 'key': base+'/server.key'},
     'auth': {'type': 'userpass', 'userpass': {'user1': secrets.token_urlsafe(15)}},
-    'sniff': {'enable': True, 'timeout': '2s', 'rewriteDomain': False},
-    'acl': {'inline': [
-        'reject(127.0.0.0/8)',
-        'reject(::1/128)',
-        'reject(169.254.0.0/16)',
-        'reject(fe80::/10)',
-    ]},
     'masquerade': {'type': 'proxy', 'proxy': {'url': 'https://'+masq_host, 'rewriteHost': True}},
     'trafficStats': {'listen': '127.0.0.1:'+stats_port, 'secret': secrets.token_urlsafe(15)}
 }, sort_keys=False))

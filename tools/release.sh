@@ -14,7 +14,7 @@ grep -q "^VERSION = \"$V\"$" server.py || { echo "server.py: VERSION долже�
 [ "$(grep -m1 '^## ' CHANGELOG.md)" = "## $V" ] || { echo "CHANGELOG.md: первым должен идти раздел ## $V"; exit 1; }
 [ "$(grep -m1 '^## ' CHANGELOG.en.md)" = "## $V" ] || { echo "CHANGELOG.en.md: первым должен идти раздел ## $V"; exit 1; }
 python3 -m py_compile server.py tools/releases.py
-tmp_js=$(mktemp)
+tmp_js=$(mktemp --suffix=.js)
 trap 'rm -f "$tmp_js"' EXIT
 python3 - "$tmp_js" <<'PY'
 import re, sys

@@ -780,6 +780,103 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call("/api/panel", "POST", {"port_hopping": ""}, cookie=ck)[0], 200)
         self.assertNotIn("mport=", self.call("/api/uri?user=alice", cookie=ck)[1]["uri"])
 
+    def test_14_logs_units_stats_clear_and_tls_sync(self):
+        ck = self.cookie or self.login()
+
+        # Проверка allowlist для /api/logs?unit=...
+        expected_units = {
+            "hysteria": "hysteria-server.service",
+            "tls": "hy2-domain-tls.service",
+            "caddy": "caddy.service",
+            "panel": "hy2-panel.service",
+        }
+        for key, svc in expected_units.items():
+            st, d, _ = self.call(f"/api/logs?unit={key}&n=10", cookie=ck)
+            self.assertEqual(st, 200, key)
+            self.assertEqual(d.get("unit"), key)
+            self.assertEqual(d.get("service"), svc)
+            self.assertIsInstance(d.get("logs"), str)
+        for bad in ("sshd.service", "../etc", "unknown"):
+            self.assertEqual(self.call(f"/api/logs?unit={bad}", cookie=ck)[0], 400, bad)
+
+        # managed_tls в /api/config
+        managed = str(self.cfg.parent / "caddy-tls" / "current" / "chain.crt")
+        dom_cfg = {
+            "listen": ":443",
+            "tls": {"cert": managed, "key": str(self.cfg.parent / "caddy-tls" / "current" / "server.key")},
+            "auth": {"type": "userpass", "userpass": {"alice": "p1"}},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": dom_cfg}, cookie=ck)[0], 200)
+        self.assertTrue(self.call("/api/config", cookie=ck)[1]["managed_tls"])
+
+        acme_cfg = {
+            "listen": ":443",
+            "acme": {"domains": ["panel.example.com"]},
+            "auth": {"type": "password", "password": "pw1"},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": acme_cfg}, cookie=ck)[0], 200)
+        self.assertFalse(self.call("/api/config", cookie=ck)[1]["managed_tls"])
+
+        ss_cfg = {
+            "listen": ":443",
+            "tls": {"cert": str(self.cfg.parent / "server.crt"), "key": str(self.cfg.parent / "server.key")},
+            "auth": {"type": "userpass", "userpass": {"alice": "p1"}},
+            "trafficStats": {"listen": "169.254.169.254:80", "secret": "s"},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": ss_cfg}, cookie=ck)[0], 200)
+        self.assertFalse(self.call("/api/config", cookie=ck)[1]["managed_tls"])
+
+        # /api/tls/sync: авторизация, Content-Type и отказ для не-доменного сертификата
+        self.assertEqual(self.call("/api/tls/sync", "POST", {}, auth=False)[0], 401)
+        self.assertEqual(self.call("/api/tls/sync", "POST", {}, auth=False, ctype="text/plain")[0], 415)
+        self.assertEqual(self.call("/api/tls/sync", "POST", {}, cookie=ck)[0], 422)
+
+        # /api/stats/clear: авторизация, Content-Type, SSRF-блок
+        self.assertEqual(self.call("/api/stats/clear", "POST", {}, auth=False)[0], 401)
+        self.assertEqual(self.call("/api/stats/clear", "POST", {}, auth=False, ctype="text/plain")[0], 415)
+        st, cd, _ = self.call("/api/stats/clear", "POST", {}, cookie=ck)
+        self.assertEqual(st, 502)
+        self.assertIn("локальный адрес", cd["error"])
+
+        # /api/stats/clear против локального mock-сервера trafficStats
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        seen = {}
+
+        class MockStats(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *a):
+                pass
+
+            def do_GET(self):
+                seen["path"] = self.path
+                seen["auth"] = self.headers.get("Authorization")
+                body = json.dumps({"alice": {"tx": 120, "rx": 45}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = HTTPServer(("127.0.0.1", 0), MockStats)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            mock_cfg = {
+                "listen": ":443",
+                "tls": {"cert": str(self.cfg.parent / "server.crt"), "key": str(self.cfg.parent / "server.key")},
+                "auth": {"type": "userpass", "userpass": {"alice": "p1"}},
+                "trafficStats": {"listen": f"127.0.0.1:{srv.server_port}", "secret": "mock-secret"},
+            }
+            self.assertEqual(self.call("/api/config", "PUT", {"config": mock_cfg}, cookie=ck)[0], 200)
+            st, res, _ = self.call("/api/stats/clear", "POST", {}, cookie=ck)
+            self.assertEqual(st, 200)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["traffic"], {"alice": {"tx": 120, "rx": 45}})
+            self.assertEqual(seen["path"], "/traffic?clear=1")
+            self.assertEqual(seen["auth"], "mock-secret")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

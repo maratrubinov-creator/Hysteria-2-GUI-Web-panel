@@ -260,6 +260,8 @@ textarea{min-height:92px;resize:vertical;font-family:var(--mono);font-size:12.5p
 .sw input[type=checkbox]:checked{background:var(--acc);border-color:var(--acc)}
 .sw input[type=checkbox]:checked::after{transform:translateX(20px);background:var(--acc-tx)}
 .sw input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sw input[type=checkbox]:disabled{opacity:.5;cursor:not-allowed}
+.sw.disabled{opacity:.7;cursor:not-allowed}
 
 /* ───────── статусные метки и таблицы ───────── */
 .pill{
@@ -464,7 +466,13 @@ function cleanupMode(cfg, path, v) {
 const rnd = (n = 16) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); };
 
 /* ───────── состояние ───────── */
-const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, needsRestart: false, svc: {}, busy: false, upd: null, testRes: null };
+const S = { version: '', authed: null, tab: 'overview', cfg: {}, raw: '', panel: {}, exists: true, dirty: false, needsRestart: false, svc: {}, busy: false, upd: null, testRes: null, managedTls: false, autoRefresh: false };
+let overviewTimer = null;
+function stopOverviewTimer() { if (overviewTimer) { clearInterval(overviewTimer); overviewTimer = null; } }
+function isManagedTls() {
+  const cert = String(getP(S.cfg, 'tls.cert') || '').replace(/\\/g, '/');
+  return !S.cfg.acme && (cert.endsWith('/caddy-tls/current/chain.crt') || (S.managedTls && !cert));
+}
 const markDirty = () => { if (!S.dirty) { S.dirty = true; const d = $('#dirty'); if (d) d.hidden = false; } };
 
 /* ───────── схема параметров Hysteria 2 (сервер) ───────── */
@@ -603,9 +611,16 @@ function renderSection(sec) {
   const fs = sec.fields.filter(f => !f.show || f.show(S.cfg));
   const extra = [];
   if (sec.id === 'main') {
-    if (!S.cfg.acme) extra.push(h('div', { class: 'f' }, h('label', {}, 'Самоподписанный сертификат'),
-      h('div', { class: 'row' }, h('input', { type: 'text', id: 'cn', placeholder: 'CN / SAN, напр. bing.com', value: S.panel.sni || '' }),
-        h('button', { class: 'btn', onclick: genCert }, 'Сгенерировать'))));
+    if (!S.cfg.acme) {
+      if (isManagedTls()) {
+        extra.push(h('div', { class: 'f' }, h('label', {}, 'Сертификат домена'),
+          h('div', { class: 'hint', style: 'margin:0;padding-top:8px' }, 'Управляется Caddy (Let’s Encrypt) и таймером hy2-domain-tls.timer. Самоподписанный сертификат не требуется.')));
+      } else {
+        extra.push(h('div', { class: 'f' }, h('label', {}, 'Самоподписанный сертификат'),
+          h('div', { class: 'row' }, h('input', { type: 'text', id: 'cn', placeholder: 'CN / SAN, напр. bing.com', value: S.panel.sni || '' }),
+            h('button', { class: 'btn', onclick: genCert }, 'Сгенерировать'))));
+      }
+    }
     const testBox = h('div', { class: 'test-box' });
     renderTestResult(testBox);
     extra.push(h('div', { class: 'actions-end' },
@@ -657,7 +672,10 @@ async function genCert() {
 
 async function resetHyConfig() {
   if (S.busy) return;
-  if (!confirm('Вернуть изначальные настройки подключения Hysteria 2 (:443, TLS без sniGuard, masquerade proxy, без obfs/QUIC/ACL/Sniff/Outbounds), сверить pinSHA256 с сертификатом и перезапустить службу? Пользователи и статистика сохранятся, текущий конфиг уйдёт в резервную копию.')) return;
+  const msg = isManagedTls()
+    ? 'Вернуть изначальные настройки подключения Hysteria 2 (:443, сертификат домена, masquerade proxy, без obfs/QUIC/ACL/Sniff/Outbounds) и перезапустить службу? Пользователи и статистика сохранятся, текущий конфиг уйдёт в резервную копию.'
+    : 'Вернуть изначальные настройки подключения Hysteria 2 (:443, TLS без sniGuard, masquerade proxy, без obfs/QUIC/ACL/Sniff/Outbounds), сверить pinSHA256 с сертификатом и перезапустить службу? Пользователи и статистика сохранятся, текущий конфиг уйдёт в резервную копию.';
+  if (!confirm(msg)) return;
   S.busy = true;
   try {
     const r = await api('/api/config/reset', 'POST', { restart: true });
@@ -869,6 +887,7 @@ const TABS = [{ id: 'overview', t: 'Обзор' }, ...SECTIONS.map(s => ({ id: s
 const CFG_TABS = new Set([...SECTIONS.map(s => s.id), 'yaml']);
 
 async function renderBody() {
+  stopOverviewTimer();
   const m = $('#body'); if (!m) return;
   const keepY = window.scrollY;
   m.replaceChildren();
@@ -902,7 +921,7 @@ async function viewOverview(m) {
     }
     return h('span', { class: 'pill warn', title: t.expires_at ? ('Истекает: ' + t.expires_at) : '' }, 'Самоподписанный TLS' + (t.days_left != null ? ` · ${t.days_left} дн.` : ''));
   };
-  const paintSvc = s => { S.svc = s; svcBox.replaceChildren(h('h3', {}, 'Сервис Hysteria'),
+  const paintSvc = s => { S.svc = s; const isDom = s.tls && s.tls.mode === 'domain'; svcBox.replaceChildren(h('h3', {}, 'Сервис Hysteria'),
     h('p', { class: 'sub' }, s.service + (s.version ? ' · ' + s.version : '')),
     h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
       h('span', { class: 'pill ' + (s.active === 'active' ? 'ok' : 'bad') }, s.active || '?'),
@@ -910,24 +929,48 @@ async function viewOverview(m) {
       tlsPill(s),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, 'Проверить подключение'),
+      isDom ? h('button', { class: 'btn', type: 'button', onclick: e => syncDomainTls(e.currentTarget, paintSvc) }, 'Синхронизировать TLS') : null,
       ...['start', 'restart', 'stop'].map(a => h('button', { class: 'btn', onclick: () => svcAct(a, paintSvc) }, { start: 'Старт', restart: 'Рестарт', stop: 'Стоп' }[a])),
       h('button', { class: 'btn', onclick: () => svcAct(s.enabled === 'enabled' ? 'disable' : 'enable', paintSvc) }, s.enabled === 'enabled' ? 'Откл. автозапуск' : 'Вкл. автозапуск'),
       h('button', { class: 'btn', onclick: () => renderBody() }, 'Обновить')),
     testBox); renderTestResult(testBox); };
   api('/api/service').then(paintSvc).catch(e => svcBox.textContent = e.message);
-  api('/api/stats').then(r => {
+  const startTimer = () => {
+    stopOverviewTimer();
+    if (!S.autoRefresh) return;
+    overviewTimer = setInterval(() => {
+      if (!stBox.isConnected) { stopOverviewTimer(); return; }
+      if (!document.hidden) loadStats();
+    }, 5000);
+  };
+  const loadStats = () => api('/api/stats').then(r => {
+    if (!stBox.isConnected) return;
     const tr = r.traffic || {}, on = r.online || {};
-    if (tr.error) { stBox.replaceChildren(h('h3', {}, 'Трафик и онлайн'), h('p', { class: 'sub' }, tr.error)); return; }
+    const autoSw = h('label', { class: 'sw', style: 'padding-top:0' },
+      h('input', { type: 'checkbox', checked: !!S.autoRefresh, onchange: e => { S.autoRefresh = e.target.checked; startTimer(); } }),
+      'Автообновление (5 с)');
+    const clearBtn = !tr.error ? h('button', { class: 'btn sm bad', type: 'button', onclick: async () => {
+      if (!confirm('Сбросить накопленные счётчики трафика?')) return;
+      try { await api('/api/stats/clear', 'POST', {}); toast('Счётчики трафика сброшены'); loadStats(); }
+      catch (e) { toast(e.message, 'err'); }
+    } }, 'Сбросить счётчики') : null;
+    const head = h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap;margin-bottom:12px' },
+      h('h3', { style: 'margin:0' }, 'Трафик и онлайн'),
+      h('span', { class: 'spacer' }),
+      autoSw,
+      clearBtn);
+    if (tr.error) { stBox.replaceChildren(head, h('p', { class: 'sub' }, tr.error)); return; }
     const onOk = !on.error;
     const users = [...new Set([...Object.keys(tr), ...(onOk ? Object.keys(on) : [])])];
     const tx = Object.keys(tr).reduce((a, k) => a + (tr[k]?.tx || 0), 0), rx = Object.keys(tr).reduce((a, k) => a + (tr[k]?.rx || 0), 0);
-    stBox.replaceChildren(h('h3', {}, 'Трафик и онлайн'),
-      onOk ? null : h('p', { class: 'sub', style: 'color:var(--bad)' }, on.error),
-      h('div', { class: 'grid3' },
-        h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, 'Онлайн'), h('b', {}, onOk ? Object.keys(on).length : '—')),
-        h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, '↑ Отдано клиентам'), h('b', {}, fmtB(tx))),
-        h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, '↓ Получено'), h('b', {}, fmtB(rx)))),
-      users.length ? h('table', { style: 'margin-top:16px' }, h('thead', {}, h('tr', {}, ['Пользователь', 'Онлайн (устройств)', '↑', '↓', ''].map(x => h('th', {}, x)))),
+    const items = [head];
+    if (!onOk) items.push(h('p', { class: 'sub', style: 'color:var(--bad)' }, on.error));
+    items.push(h('div', { class: 'grid3' },
+      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, 'Онлайн'), h('b', {}, onOk ? Object.keys(on).length : '—')),
+      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, '↑ Отдано клиентам'), h('b', {}, fmtB(tx))),
+      h('div', { class: 'metric' }, h('div', { class: 'm-lbl' }, '↓ Получено'), h('b', {}, fmtB(rx)))));
+    if (users.length) {
+      items.push(h('table', { style: 'margin-top:16px' }, h('thead', {}, h('tr', {}, ['Пользователь', 'Онлайн (устройств)', '↑', '↓', ''].map(x => h('th', {}, x)))),
         h('tbody', {}, users.map(k => h('tr', {},
           h('td', {}, k),
           h('td', {}, onOk ? (on[k] || 0) : '—'),
@@ -936,8 +979,23 @@ async function viewOverview(m) {
           h('td', { style: 'text-align:right;white-space:nowrap' },
             onOk && (on[k] || 0) > 0
               ? h('button', { class: 'btn sm bad', type: 'button', onclick: () => kickUser(k) }, 'Кик')
-              : null))))) : null);
-  }).catch(e => stBox.textContent = e.message);
+              : null))))));
+    }
+    stBox.replaceChildren(...items);
+  }).catch(e => { if (stBox.isConnected) stBox.textContent = e.message; });
+  loadStats();
+  startTimer();
+}
+async function syncDomainTls(btn, paint) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Синхронизация…'; }
+  try {
+    const r = await api('/api/tls/sync', 'POST', {});
+    paint(r);
+    toast(r.ok ? 'Сертификат домена синхронизирован' : (r.out || 'Ошибка синхронизации TLS'), r.ok ? 'ok' : 'err');
+  } catch (e) {
+    toast(e.message, 'err');
+    if (btn) { btn.disabled = false; btn.textContent = 'Синхронизировать TLS'; }
+  }
 }
 async function kickUser(u) {
   if (!confirm('Отключить все активные сессии пользователя ' + u + '?')) return;
@@ -997,10 +1055,44 @@ function editRawWith(m, raw) {
 }
 
 async function viewLogs(m) {
-  const pre = h('pre', {}, 'Загрузка…'); const n = h('select', { style: 'flex:0 0 180px' }, [100, 200, 500, 1000].map(x => h('option', { value: x, selected: x === 200 }, 'последние ' + x)));
-  const load = async () => { try { pre.textContent = (await api('/api/logs?n=' + n.value)).logs || '(пусто)'; pre.scrollTop = pre.scrollHeight; } catch (e) { pre.textContent = e.message; } };
+  const pre = h('pre', {}, 'Загрузка…');
+  let rawLogs = '';
+  const unitSel = h('select', { style: 'flex:0 1 280px;min-width:220px' }, [
+    ['hysteria', 'Hysteria 2'],
+    ['tls', 'Синхронизация TLS (hy2-domain-tls)'],
+    ['caddy', 'Caddy (HTTPS)'],
+    ['panel', 'Веб-панель (hy2-panel)'],
+  ].map(([val, lbl]) => h('option', { value: val }, lbl)));
+  const n = h('select', { style: 'flex:0 0 155px' }, [100, 200, 500, 1000].map(x => h('option', { value: x, selected: x === 200 }, 'последние ' + x)));
+  const filt = h('input', { type: 'text', placeholder: 'Фильтр строк…', style: 'min-width:160px;flex:1 1 180px' });
+  const countEl = h('span', { class: 'hint', style: 'margin:0;white-space:nowrap' }, '');
+  const applyFilter = () => {
+    const q = filt.value.trim().toLowerCase();
+    if (!rawLogs) { pre.textContent = '(пусто)'; countEl.textContent = ''; return; }
+    if (!q) { pre.textContent = rawLogs; countEl.textContent = ''; pre.scrollTop = pre.scrollHeight; return; }
+    const lines = rawLogs.split('\n');
+    const hit = lines.filter(l => l.toLowerCase().includes(q));
+    pre.textContent = hit.length ? hit.join('\n') : '(совпадений нет)';
+    countEl.textContent = `${hit.length} из ${lines.length}`;
+  };
+  const load = async () => {
+    pre.textContent = 'Загрузка…';
+    try {
+      const r = await api('/api/logs?unit=' + encodeURIComponent(unitSel.value) + '&n=' + encodeURIComponent(n.value));
+      rawLogs = r.logs || '';
+      applyFilter();
+    } catch (e) { rawLogs = ''; countEl.textContent = ''; pre.textContent = e.message; }
+  };
+  unitSel.onchange = load;
   n.onchange = load;
-  m.append(h('div', { class: 'card' }, h('h3', {}, 'Логи (journalctl)'), h('div', { class: 'row', style: 'margin:12px 0;flex-wrap:wrap' }, n, h('button', { class: 'btn', onclick: load }, 'Обновить'), h('span', { class: 'spacer' })), pre));
+  filt.oninput = applyFilter;
+  const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    try { await navigator.clipboard.writeText(pre.textContent || ''); toast('Логи скопированы'); }
+    catch (e) { toast('Не удалось скопировать в буфер', 'err'); }
+  } }, 'Скопировать');
+  m.append(h('div', { class: 'card' }, h('h3', {}, 'Логи (journalctl)'),
+    h('div', { class: 'row', style: 'margin:12px 0;flex-wrap:wrap' }, unitSel, n, filt, countEl,
+      h('button', { class: 'btn', type: 'button', onclick: load }, 'Обновить'), copyBtn), pre));
   load();
 }
 
@@ -1173,23 +1265,36 @@ function buildUpdateCard() {
 
 async function viewSettings(m) {
   const draft = { ...S.panel };
-  const inpf = (k, l, ph, hint, disabled = false) => {
-    const i = h('input', { type: 'text', value: draft[k] ?? '', placeholder: ph || '', disabled, oninput: e => { draft[k] = e.target.value; } });
+  const managed = isManagedTls();
+  const inpf = (k, l, ph, hint, disabled = false, forceVal = undefined) => {
+    const val = forceVal !== undefined ? forceVal : (draft[k] ?? '');
+    const i = h('input', { type: 'text', value: val, placeholder: ph || '', disabled, oninput: e => { draft[k] = e.target.value; } });
     return h('div', { class: 'f' }, h('label', {}, l), h('div', {}, i, hint ? h('div', { class: 'hint' }, hint) : null));
   };
-  const insec = h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), 'Добавлять insecure=1 в ссылку (по умолчанию выключено — для v2rayNG / Xray-core с pinSHA256 должно быть выключено; включите только если клиент вроде hysteria CLI или sing-box требует insecure=1)');
+  const insec = managed
+    ? h('label', { class: 'sw disabled' }, h('input', { type: 'checkbox', checked: false, disabled: true }), 'Отключено для доверенного сертификата домена (совместимо с v2rayN / v2rayNG)')
+    : h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), 'Добавлять insecure=1 в ссылку (по умолчанию выключено — для v2rayNG / Xray-core с pinSHA256 должно быть выключено; включите только если клиент вроде hysteria CLI или sing-box требует insecure=1)');
   const roHint = 'Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.';
   m.append(h('div', { class: 'card' }, h('h3', {}, 'Панель'), h('p', { class: 'sub' }, 'Пути и параметры для генерации клиентских ссылок.'),
     inpf('public_host', 'Адрес сервера', 'vpn.example.com или IP', 'Попадает в hysteria2://…@ХОСТ:порт'),
     inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', 'Опционально. Диапазон UDP-портов для клиентов (на сервере настройте DNAT на порт Hysteria, напр. iptables -t nat -A PREROUTING -p udp --dport 20000:50000 -j REDIRECT --to-ports 443).'),
-    inpf('sni', 'SNI для клиентов', 'bing.com'), inpf('pin_sha256', 'pinSHA256', 'AA:BB:…', 'Отпечаток сертификата (заполняется при генерации).'),
+    inpf('sni', 'SNI для клиентов', 'panel.example.com'),
+    managed
+      ? inpf('pin_sha256', 'pinSHA256', '', 'Отключено: используется доверенный сертификат домена (Let’s Encrypt).', true, '')
+      : inpf('pin_sha256', 'pinSHA256', 'AA:BB:…', 'Отпечаток сертификата (заполняется при генерации).'),
     h('div', { class: 'f' }, h('label', {}, 'insecure'), h('div', {}, insec)),
     inpf('config_path', 'Путь к config.yaml', '/etc/hysteria/config.yaml', roHint, true),
     inpf('service', 'systemd-сервис', 'hysteria-server.service', roHint, true),
     inpf('binary', 'Бинарник hysteria', 'hysteria', roHint, true),
     h('div', { class: 'actions-end' }, h('button', { class: 'btn pri', onclick: async () => {
       try {
-        const payload = { public_host: draft.public_host, port_hopping: draft.port_hopping, sni: draft.sni, pin_sha256: draft.pin_sha256, insecure: !!draft.insecure };
+        const payload = {
+          public_host: draft.public_host,
+          port_hopping: draft.port_hopping,
+          sni: draft.sni,
+          pin_sha256: managed ? '' : draft.pin_sha256,
+          insecure: managed ? false : !!draft.insecure,
+        };
         const r = await api('/api/panel', 'POST', payload);
         S.panel = r.panel;
         toast('Сохранено');
@@ -1215,7 +1320,7 @@ async function save(restart) {
   } catch (e) { toast(e.message, 'err'); }
   S.busy = false;
 }
-async function reload() { const r = await api('/api/config'); S.cfg = r.config; S.raw = r.raw; S.panel = r.panel; S.exists = r.exists; S.dirty = false; const d = $('#dirty'); if (d) d.hidden = true; }
+async function reload() { const r = await api('/api/config'); S.cfg = r.config; S.raw = r.raw; S.panel = r.panel; S.exists = r.exists; S.managedTls = Boolean(r.managed_tls); S.dirty = false; const d = $('#dirty'); if (d) d.hidden = true; }
 
 /* ───────── каркас ───────── */
 function render() {
@@ -1246,12 +1351,13 @@ function render() {
         S.version ? h('span', { class: 'ver' }, 'v' + S.version) : null)));
   TABS.forEach((t) => {
     if (t.id === 'yaml') nav.append(h('div', { class: 'sep' }));
-    nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { S.tab = t.id; render(); } }, t.t));
+    nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { stopOverviewTimer(); S.tab = t.id; render(); } }, t.t));
   });
   nav.append(h('div', { class: 'nav-foot' },
     h('div', { class: 'sep' }),
     h('a', { class: 'nav-logout', onclick: async () => {
       if (S.dirty && !confirm('Есть несохранённые изменения. Выйти?')) return;
+      stopOverviewTimer();
       await api('/api/logout', 'POST'); S.authed = false; S.dirty = false; render();
     } }, 'Выйти')));
   const title = TABS.find(t => t.id === S.tab).t;

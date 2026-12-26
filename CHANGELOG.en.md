@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 0.7.6
+- **Simplified updater UI:** removed the redundant **Update system components** (*«Обновить системные компоненты»*) button from *Panel Settings*. Upgrading to a new release still updates both the panel and all system components automatically, and legacy domain-TLS migration (*«Перейти на сертификат домена»*) remains available. Use `sudo ./install.sh` over SSH if manual repair is ever needed.
+- Updated `README.md` and `README.en.md`.
+
 ## 0.7.5
 - **Multi-service logs & live filter:** `GET /api/logs?unit=hysteria|tls|caddy|panel&n=...` with a strict server-side allowlist; *Logs* now adds a service selector (`Hysteria 2`, `hy2-domain-tls`, `Caddy`, `hy2-panel`), live substring filter with match count, and a Copy button.
 - **Overview auto-refresh & traffic reset:** added a **5s auto-refresh** toggle (automatically stopped on tab switch and skipped when hidden), plus loopback-only `POST /api/stats/clear` and a **Reset counters** button.

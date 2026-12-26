@@ -70,7 +70,7 @@ By default, self-signed client links include only `pinSHA256` (64-char lowercase
 
 On standard Caddy/systemd deployments, web updates starting from 0.7.1 install the panel, service, Caddy configuration, CLI and TLS synchronization components. Hysteria and Caddy binaries are unchanged. Custom deployments retain panel-only updates.
 
-From 0.6.5 or 0.7.0, first update the panel, then return to settings and confirm domain TLS separately. «Обновить системные компоненты» reapplies the installed release on managed TLS setups. GitHub connectivity is required. Status persists across restarts. Installation errors trigger rollback of files and services. Incomplete recovery requires SSH or a snapshot.
+From 0.6.5 or 0.7.0, first update the panel, then return to settings and confirm domain TLS separately. Upgrading to a new release updates both panel and system components automatically; use `sudo ./install.sh` over SSH if manual repair is ever needed. GitHub connectivity is required. Status persists across restarts. Installation errors trigger rollback of files and services. Incomplete recovery requires SSH or a snapshot.
 
 1. **Web UI:** go to *Panel Settings → Обновление панели* → **Check for updates** → **Update to vX.Y.Z**. The archive is validated, current files are backed up, and the panel restarts with automatic rollback if startup fails.
 2. **CLI helper:**

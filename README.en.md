@@ -36,7 +36,7 @@ During setup, the installer asks for your domain, installs Hysteria 2 and Caddy,
 - **Users & links:** create users, generate passwords, copy `hysteria2://` URIs (including `auth.type=password`).
 - **Built-in updater:** check GitHub releases and update directly from *Panel Settings* or run `sudo hy2-panel-update` (tarball validation + automatic rollback on failure).
 - **Reliability:** YAML preview & manual editor, automatic cleanup of inactive mode sections, 30 rolling backups, automatic `config.yaml` rollback on failed restart, and `journalctl` log viewer.
-- **Certificates:** self-signed EC certificate generator with `subjectAltName` and `pinSHA256` (client links include `insecure=1` and colon-free hex `pinSHA256`).
+- **Certificates:** self-signed EC certificate generator with `subjectAltName` and `pinSHA256` (client links include colon-free hex `pinSHA256` without `insecure=1` for `v2rayNG` / `Xray-core` compatibility).
 
 ---
 
@@ -52,11 +52,11 @@ Fresh installations (and the panel's template) use the original minimal config (
 | `masquerade` | `proxy` (`https://www.<SNI>`, `rewriteHost: true`) | Masks HTTP/3 requests on UDP 443 as a regular website |
 | `trafficStats` | `127.0.0.1:9999` + random `secret` | Loopback-only traffic & online stats API |
 
-You can restore these defaults at any time using the **Reset to defaults** (*«Сбросить к изначальным»*) button in *Main* or *YAML* (`POST /api/config/reset`): existing users and `trafficStats` are preserved, `pinSHA256` and `insecure` are automatically synced with the real TLS certificate, the current `config.yaml` is backed up, and the service restarts (with automatic rollback on failure).
+You can restore these defaults at any time using the **Reset to defaults** (*«Сбросить к изначальным»*) button in *Main* or *YAML* (`POST /api/config/reset`): existing users and `trafficStats` are preserved, `pinSHA256` is automatically synced with the real TLS certificate (with `insecure=false`), the current `config.yaml` is backed up, and the service restarts (with automatic rollback on failure).
 
 You can also run a quick diagnostics check via **Test connection** (*«Проверить подключение»*) in *Overview* or *Main* (`POST /api/test`): it checks `config.yaml`, whether `pinSHA256` matches the certificate file, whether the server host is set, the service status, and a real local `hysteria client` handshake (without exposing passwords).
 
-Self-signed client links include both `insecure=1` and colon-free hex `pinSHA256`, which is required by Hysteria 2 clients (`hysteria`, `v2rayN`/`v2rayNG`, `Hiddify`, `sing-box`, etc.).
+By default, self-signed client links include only `pinSHA256` (64-char lowercase hex without colons) **without** `insecure=1`, which is required by `v2rayNG` / `Xray-core` (where `allowInsecure` was removed). If a client such as the official `hysteria` CLI or `sing-box` requires `insecure=1`, enable the `insecure` toggle in *Panel Settings*.
 
 ---
 

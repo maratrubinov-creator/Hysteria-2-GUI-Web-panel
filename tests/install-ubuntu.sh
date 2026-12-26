@@ -145,7 +145,7 @@ for path in ('/service','/stats','/config','/uri?user=user1','/logs?n=20','/upda
         uri = data['uri'] or ''
         assert uri.startswith('hysteria2://') and '@example.com:443/' in uri
         query = urllib.parse.urlparse(uri).query
-        assert 'sni=bing.com' in query and 'insecure=1' in query and 'pinSHA256=' in query
+        assert 'sni=bing.com' in query and 'pinSHA256=' in query and 'insecure=' not in query
         assert '%3A' not in query
         user1_uri = uri
     elif path=='/logs?n=20':
@@ -161,7 +161,8 @@ if full:
         'auth': auth,
         'tls': {
             'sni': qs['sni'][0],
-            'insecure': qs.get('insecure', ['0'])[0] == '1',
+            # Go hysteria client requires insecure: true in YAML alongside pinSHA256 for self-signed certs
+            'insecure': True,
             'pinSHA256': qs['pinSHA256'][0],
         },
         'socks5': {'listen': '127.0.0.1:10808'},
@@ -221,14 +222,14 @@ if full:
     st, mdata = post('/config', 'PUT', {'config': mod_cfg, 'restart': True})
     assert st == 200 and mdata['restart']['active'] == 'active'
     # Портим pin_sha256 — self-test должен поймать несоответствие
-    st, _ = post('/panel', 'POST', {'pin_sha256': '00' * 32, 'insecure': False})
+    st, _ = post('/panel', 'POST', {'pin_sha256': '00' * 32, 'insecure': True})
     assert st == 200
     st, tdata = post('/test', 'POST', {})
     assert st == 200 and tdata['ok'] is False and tdata['pin_match'] is False
-    # reset должен синхронизировать pin_sha256/insecure с реальным сертификатом
+    # reset должен синхронизировать pin_sha256 с реальным сертификатом и выключить insecure
     st, rdata = post('/config/reset', 'POST', {'restart': True})
     assert st == 200 and rdata['restart']['active'] == 'active'
-    assert rdata['panel']['insecure'] is True
+    assert rdata['panel']['insecure'] is False
     assert rdata['panel']['pin_sha256'].replace(':', '').lower() != '00' * 32
     rcfg = rdata['config']
     assert rcfg.get('listen') == ':443'

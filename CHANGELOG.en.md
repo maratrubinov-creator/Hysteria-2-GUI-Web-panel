@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.7.0
+- **Distinct layout-level design systems:** added a desktop-only global `.shell-bar` (`> 780px`, hidden on mobile to prevent double headers) while keeping the default **Fluent 2 Design** visually unchanged:
+  - **Carbon Design System:** jet-black `#161616` global header, strict `0px` corners, flat KPI tiles with `2px` gaps, light `#ffffff` / `#f4f4f4` surfaces (`#161616` / `#262626` dark), light-weight display heading, and shaded table headers.
+  - **Fluent Design (M365):** Microsoft Blue `#0078d4` (`#0b4a7d` dark) top bar, accent-tinted sidebar icons, crisp `2px` flat cards, and a unified hairline-divided KPI strip.
+  - **Atlassian Design System:** **horizontal top navigation** without a left sidebar (underlined active tab), centered `1240px` workspace, uppercase `3px` lozenge badges, and `#1868db` accent.
+  - **Fluent 2 Design** *(default)* — unchanged.
+- **Interface density toggle (Normal / Compact):** added in *Panel Settings* (persisted in `localStorage` `hy2_density`) and in the **`Ctrl+K`** command palette. Defaults to **Normal**.
+
 ## 1.6.1
 - **Auto-save and apply for users:** adding, renaming, editing or regenerating passwords (`🎲`), deleting, and bulk-importing users under *Users* now automatically save `config.yaml` and restart `hysteria-server` (`PUT /api/config` with `restart: true`). Includes concurrency guarding (`S.busy`), protection against deleting the last active user, and UI state rollback on save failure.
 

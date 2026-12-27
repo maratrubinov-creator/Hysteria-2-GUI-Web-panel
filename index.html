@@ -177,135 +177,135 @@
   color-scheme:light;
 }
 
-/* ───────── Design System: Fluent Design (Acrylic / Mica) ───────── */
+/* ───────── Design System: Fluent Design (Classic M365 / Fluent) ───────── */
 :root[data-ds="fluent1"][data-mode="light"]{
   --font:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
   --mono:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
-  --bg:#f3f3f6;
-  --bg-img:radial-gradient(ellipse 68% 55% at 12% 8%,rgba(0,103,192,.11),transparent 70%),radial-gradient(ellipse 60% 50% at 88% 92%,rgba(98,100,220,.09),transparent 70%);
-  --blur:blur(20px) saturate(140%);
-  --nav-bg:rgba(249,249,252,.78);
-  --nav-hover:rgba(255,255,255,.92);
-  --nav-on-bg:rgba(0,103,192,.10);
-  --nav-on-tx:#1a1a1f;
-  --nav-rail-inset:7px;
-  --nav-rail-r:3px;
-  --card:rgba(255,255,255,.80);
+  --bg:#ffffff;
+  --bg-img:none;
+  --blur:none;
+  --nav-bg:#faf9f8;
+  --nav-hover:#f3f2f1;
+  --nav-on-bg:#edebe9;
+  --nav-on-tx:#201f1e;
+  --nav-rail-inset:4px;
+  --nav-rail-r:0px;
+  --card:#ffffff;
   --card-solid:#ffffff;
-  --card-subtle:rgba(255,255,255,.55);
-  --card-top-border:rgba(255,255,255,.92);
-  --sticky-bg:rgba(249,249,252,.78);
-  --input-bg:rgba(255,255,255,.82);
+  --card-subtle:#faf9f8;
+  --card-top-border:#edebe9;
+  --sticky-bg:#faf9f8;
+  --input-bg:#ffffff;
   --input-hover:#ffffff;
   --input-focus:#ffffff;
-  --input-border:rgba(0,0,0,.10);
-  --stroke:rgba(0,0,0,.075);
-  --stroke-strong:rgba(0,0,0,.12);
-  --stroke-input-b:rgba(0,0,0,.22);
-  --tx:#1a1a1f;
-  --tx2:#3d3d45;
-  --mut:#60606b;
-  --acc:#0067c0;
-  --acc-btn:#0067c0;
-  --acc-hover:#1072c6;
-  --acc-press:#005299;
+  --input-border:#8a8886;
+  --stroke:#edebe9;
+  --stroke-strong:#d2d0ce;
+  --stroke-input-b:#8a8886;
+  --tx:#323130;
+  --tx2:#605e5c;
+  --mut:#605e5c;
+  --acc:#0078d4;
+  --acc-btn:#0078d4;
+  --acc-hover:#106ebe;
+  --acc-press:#005a9e;
   --acc-tx:#ffffff;
-  --acc-soft:rgba(0,103,192,.10);
-  --brand-mark-bg:linear-gradient(135deg,#0067c0,#8a6cff);
-  --btn-bg:rgba(255,255,255,.82);
-  --btn-border:rgba(0,0,0,.10);
-  --focus-ring:0 0 0 1px #0067c0 inset,0 -2px 0 0 #0067c0 inset;
-  --ok:#0f7b0f;
-  --ok-bg:rgba(15,123,15,.10);
-  --ok-tx:#0f7b0f;
-  --ok-border:rgba(15,123,15,.22);
-  --bad:#c42b1c;
-  --bad-bg:rgba(196,43,28,.09);
-  --bad-border:rgba(196,43,28,.25);
-  --warn:#9d5d00;
-  --warn-bg:rgba(157,93,0,.10);
-  --warn-tx:#824d00;
-  --warn-border:rgba(157,93,0,.24);
-  --info-bg:rgba(0,103,192,.08);
-  --info-tx:#004e92;
-  --info-border:rgba(0,103,192,.22);
+  --acc-soft:#deecf9;
+  --brand-mark-bg:rgba(255,255,255,.18);
+  --btn-bg:#ffffff;
+  --btn-border:#8a8886;
+  --focus-ring:0 0 0 1px #0078d4 inset;
+  --ok:#107c10;
+  --ok-bg:#dff6dd;
+  --ok-tx:#107c10;
+  --ok-border:#9fd89f;
+  --bad:#a4262c;
+  --bad-bg:#fde7e9;
+  --bad-border:#f1bbbc;
+  --warn:#835b00;
+  --warn-bg:#fff4ce;
+  --warn-tx:#795300;
+  --warn-border:#f0d27a;
+  --info-bg:#deecf9;
+  --info-tx:#004578;
+  --info-border:#b4d6fa;
   --log-bg:#1e1e24;
   --log-tx:#e4e4eb;
   --log-dim:#8a8a98;
   --log-ok:#6ccb5f;
   --log-info:#60cdff;
   --log-warn:#fce100;
-  --shadow:0 6px 20px rgba(0,0,0,.07),0 1px 3px rgba(0,0,0,.05);
-  --shadow-lg:0 14px 36px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.06);
-  --radius-card:8px;
-  --radius-ctrl:5px;
+  --shadow:none;
+  --shadow-lg:0 8px 24px rgba(0,0,0,.14);
+  --radius-card:2px;
+  --radius-ctrl:2px;
   --radius-pill:9999px;
-  --radius-mark:7px;
+  --radius-mark:2px;
   color-scheme:light;
 }
 :root[data-ds="fluent1"][data-mode="dark"]{
   --font:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
   --mono:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
-  --bg:#1b1b1d;
-  --bg-img:radial-gradient(ellipse 68% 55% at 12% 8%,rgba(76,194,255,.12),transparent 70%),radial-gradient(ellipse 60% 50% at 88% 92%,rgba(130,90,255,.09),transparent 70%);
-  --blur:blur(20px) saturate(140%);
-  --nav-bg:rgba(36,36,40,.76);
-  --nav-hover:rgba(255,255,255,.085);
-  --nav-on-bg:rgba(96,205,255,.14);
-  --nav-on-tx:#f5f5f7;
-  --nav-rail-inset:7px;
-  --nav-rail-r:3px;
-  --card:rgba(42,42,46,.74);
-  --card-solid:#2a2a2e;
-  --card-subtle:rgba(255,255,255,.04);
-  --card-top-border:rgba(255,255,255,.14);
-  --sticky-bg:rgba(36,36,40,.78);
-  --input-bg:rgba(255,255,255,.055);
-  --input-hover:rgba(255,255,255,.085);
-  --input-focus:rgba(24,24,28,.95);
-  --input-border:rgba(255,255,255,.09);
-  --stroke:rgba(255,255,255,.08);
-  --stroke-strong:rgba(255,255,255,.12);
-  --stroke-input-b:rgba(255,255,255,.22);
-  --tx:#f5f5f7;
-  --tx2:#c8c8cf;
-  --mut:#9b9ba6;
-  --acc:#60cdff;
-  --acc-btn:#60cdff;
-  --acc-hover:#73d4ff;
-  --acc-press:#4cc2ff;
-  --acc-tx:#0a1922;
-  --acc-soft:rgba(96,205,255,.14);
-  --brand-mark-bg:linear-gradient(135deg,#60cdff,#8a6cff);
-  --btn-bg:rgba(255,255,255,.06);
-  --btn-border:rgba(255,255,255,.10);
-  --focus-ring:0 0 0 1px #60cdff inset,0 -2px 0 0 #60cdff inset;
+  --bg:#1b1a19;
+  --bg-img:none;
+  --blur:none;
+  --nav-bg:#201f1e;
+  --nav-hover:#292827;
+  --nav-on-bg:#323130;
+  --nav-on-tx:#f3f2f1;
+  --nav-rail-inset:4px;
+  --nav-rail-r:0px;
+  --card:#252423;
+  --card-solid:#252423;
+  --card-subtle:#201f1e;
+  --card-top-border:#3b3a39;
+  --sticky-bg:#201f1e;
+  --input-bg:#1b1a19;
+  --input-hover:#201f1e;
+  --input-focus:#1b1a19;
+  --input-border:#605e5c;
+  --stroke:#3b3a39;
+  --stroke-strong:#484644;
+  --stroke-input-b:#8a8886;
+  --tx:#f3f2f1;
+  --tx2:#d2d0ce;
+  --mut:#a19f9d;
+  --acc:#4aa3f5;
+  --acc-btn:#0078d4;
+  --acc-hover:#106ebe;
+  --acc-press:#005a9e;
+  --acc-tx:#ffffff;
+  --acc-soft:#0f2940;
+  --brand-mark-bg:rgba(255,255,255,.18);
+  --btn-bg:#252423;
+  --btn-border:#605e5c;
+  --focus-ring:0 0 0 1px #4aa3f5 inset;
   --ok:#6ccb5f;
-  --ok-bg:rgba(108,203,95,.13);
-  --ok-tx:#6ccb5f;
-  --ok-border:rgba(108,203,95,.25);
-  --bad:#ff99a4;
-  --bad-bg:rgba(255,153,164,.12);
-  --bad-border:rgba(255,153,164,.28);
+  --ok-bg:#163016;
+  --ok-tx:#9fd89f;
+  --ok-border:#2d6a2d;
+  --bad:#f1707b;
+  --bad-bg:#3b1a1c;
+  --bad-border:#8a353e;
   --warn:#fce100;
-  --warn-bg:rgba(252,225,0,.12);
+  --warn-bg:#3b320d;
   --warn-tx:#fce100;
-  --warn-border:rgba(252,225,0,.26);
-  --info-bg:rgba(96,205,255,.11);
-  --info-tx:#9be0ff;
-  --info-border:rgba(96,205,255,.26);
+  --warn-border:#8a7612;
+  --info-bg:#0f2940;
+  --info-tx:#96c6fa;
+  --info-border:#1e4d78;
   --log-bg:#111113;
   --log-tx:#e4e4eb;
   --log-dim:#7f7f8c;
   --log-ok:#6ccb5f;
   --log-info:#60cdff;
   --log-warn:#fce100;
-  --shadow:0 8px 28px rgba(0,0,0,.32),0 2px 6px rgba(0,0,0,.20);
-  --shadow-lg:0 16px 40px rgba(0,0,0,.46),0 2px 8px rgba(0,0,0,.28);
-  --radius-card:8px;
-  --radius-ctrl:5px;
+  --shadow:none;
+  --shadow-lg:0 8px 24px rgba(0,0,0,.44);
+  --radius-card:2px;
+  --radius-ctrl:2px;
   --radius-pill:9999px;
-  --radius-mark:7px;
+  --radius-mark:2px;
   color-scheme:dark;
 }
 
@@ -313,19 +313,19 @@
 :root[data-ds="carbon"][data-mode="light"]{
   --font:'IBM Plex Sans','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
   --mono:'IBM Plex Mono',ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
-  --bg:#f4f4f4;
+  --bg:#ffffff;
   --bg-img:none;
   --blur:none;
-  --nav-bg:#ffffff;
+  --nav-bg:#f4f4f4;
   --nav-hover:#e8e8e8;
   --nav-on-bg:#e0e0e0;
   --nav-on-tx:#161616;
   --nav-rail-inset:0px;
   --nav-rail-r:0px;
-  --card:#ffffff;
-  --card-solid:#ffffff;
-  --card-subtle:#e8e8e8;
-  --card-top-border:#e0e0e0;
+  --card:#f4f4f4;
+  --card-solid:#f4f4f4;
+  --card-subtle:#ffffff;
+  --card-top-border:transparent;
   --sticky-bg:#ffffff;
   --input-bg:#f4f4f4;
   --input-hover:#e8e8e8;
@@ -588,8 +588,177 @@ body{
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--acc)}
 
-/* ───────── каркас Fluent 2 NavigationView ───────── */
+/* ───────── каркас и глобальная верхняя панель (shell-bar) ───────── */
+.shell-bar{display:none}
+.shell-brand{display:flex;align-items:center;gap:10px;min-width:0;white-space:nowrap}
+.shell-brand strong{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.shell-brand .ver{font-size:11px;opacity:.72}
+.shell-mark{
+  width:26px;height:26px;border-radius:var(--radius-mark);flex:0 0 auto;
+  background:var(--brand-mark-bg);color:var(--acc-tx);
+  display:grid;place-items:center;font-weight:700;font-size:11.5px;
+}
+.shell-spacer{flex:1 1 auto}
+.shell-cmd{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:4px 10px;border-radius:var(--radius-ctrl);
+  border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit;
+  font-size:12px;cursor:pointer;white-space:nowrap;opacity:.92;
+}
+.shell-cmd:hover{opacity:1;background:rgba(127,127,127,.16)}
+.shell-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;opacity:.88;white-space:nowrap}
+.shell-dot{width:8px;height:8px;border-radius:50%;background:#31ba6c;display:inline-block;flex:0 0 auto}
+.shell-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  min-width:30px;height:30px;padding:0 8px;border-radius:var(--radius-ctrl);
+  border:0;background:transparent;color:inherit;cursor:pointer;font-size:12.5px;white-space:nowrap;
+}
+.shell-btn:hover{background:rgba(127,127,127,.18)}
+.shell-btn svg{width:16px;height:16px}
+
 .app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+
+/* Desktop layout-level overrides matching AirGate concepts */
+@media(min-width:781px){
+  :root[data-ds="carbon"] .app,
+  :root[data-ds="fluent1"] .app{
+    grid-template-rows:48px 1fr;
+  }
+  :root[data-ds="carbon"] .shell-bar,
+  :root[data-ds="fluent1"] .shell-bar{
+    display:flex;align-items:center;gap:12px;
+    grid-column:1 / -1;position:sticky;top:0;z-index:12;
+    height:48px;padding:0 20px;
+  }
+  :root[data-ds="carbon"] .shell-bar{
+    background:#161616;color:#f4f4f4;border-bottom:1px solid #393939;
+  }
+  :root[data-ds="fluent1"][data-mode="light"] .shell-bar{
+    background:#0078d4;color:#ffffff;border-bottom:1px solid #005a9e;
+  }
+  :root[data-ds="fluent1"][data-mode="dark"] .shell-bar{
+    background:#0b4a7d;color:#ffffff;border-bottom:1px solid #083a63;
+  }
+  :root[data-ds="carbon"] nav,
+  :root[data-ds="fluent1"] nav{
+    top:48px;height:calc(100vh - 48px);padding-top:12px;
+  }
+  :root[data-ds="carbon"] nav .brand,
+  :root[data-ds="carbon"] nav .nav-cmd-btn,
+  :root[data-ds="carbon"] nav .nav-foot,
+  :root[data-ds="fluent1"] nav .brand,
+  :root[data-ds="fluent1"] nav .nav-cmd-btn,
+  :root[data-ds="fluent1"] nav .nav-foot{
+    display:none;
+  }
+  :root[data-ds="carbon"] .top,
+  :root[data-ds="fluent1"] .top{
+    top:48px;
+  }
+  :root[data-ds="carbon"] .top h2{font-size:28px;font-weight:400;letter-spacing:-.6px}
+  :root[data-ds="carbon"] .card{border:0;border-top:0}
+  :root[data-ds="carbon"] .kpi-grid{gap:2px}
+  :root[data-ds="carbon"] .kpi{border:0;border-top:0;border-radius:0;box-shadow:none}
+  :root[data-ds="carbon"] .btn.pri{min-height:38px;font-weight:400}
+  :root[data-ds="carbon"] th{background:var(--nav-on-bg);color:var(--tx)}
+
+  :root[data-ds="fluent1"] nav a .nav-ic{color:var(--acc);opacity:1}
+  :root[data-ds="fluent1"] .kpi-grid{gap:0;border-block:1px solid var(--stroke);background:var(--card)}
+  :root[data-ds="fluent1"] .kpi{border:0;border-top:0;border-radius:0;box-shadow:none;background:transparent}
+  :root[data-ds="fluent1"] .kpi + .kpi{border-left:1px solid var(--stroke)}
+  :root[data-ds="fluent1"] th{background:var(--card-subtle)}
+
+  /* Atlassian: horizontal top navigation bar, no left sidebar */
+  :root[data-ds="atlassian"] .app{display:block;min-height:100vh}
+  :root[data-ds="atlassian"] .shell-bar{
+    display:flex;align-items:center;gap:12px;
+    position:sticky;top:0;z-index:12;height:48px;padding:0 24px;
+    background:var(--card);color:var(--tx);border-bottom:1px solid var(--stroke);
+  }
+  :root[data-ds="atlassian"] nav{
+    position:sticky;top:48px;z-index:10;
+    height:auto;width:100%;overflow-x:auto;overflow-y:hidden;
+    scrollbar-width:thin;
+    flex-direction:row;flex-wrap:nowrap;align-items:center;gap:0;
+    padding:0 16px;border-right:0;border-bottom:1px solid var(--stroke);
+    background:var(--nav-bg);
+  }
+  :root[data-ds="atlassian"] nav::-webkit-scrollbar{height:4px}
+  :root[data-ds="atlassian"] nav::-webkit-scrollbar-thumb{background:var(--stroke-strong);border-radius:4px}
+  :root[data-ds="atlassian"] nav .brand,
+  :root[data-ds="atlassian"] nav .nav-cmd-btn,
+  :root[data-ds="atlassian"] nav .sep,
+  :root[data-ds="atlassian"] nav .nav-foot,
+  :root[data-ds="atlassian"] nav a .nav-ic{
+    display:none;
+  }
+  :root[data-ds="atlassian"] nav a{
+    height:42px;padding:0 7.5px;border-radius:0;white-space:nowrap;flex:0 0 auto;
+    font-size:12.5px;
+  }
+  :root[data-ds="atlassian"] nav a.on{
+    background:transparent;color:var(--acc);
+  }
+  :root[data-ds="atlassian"] nav a.on::before{
+    left:6px;right:6px;top:auto;bottom:0;width:auto;height:3px;border-radius:2px 2px 0 0;
+  }
+  :root[data-ds="atlassian"] main{
+    max-width:1240px;margin:0 auto;padding:14px 24px 40px;
+  }
+  :root[data-ds="atlassian"] .top{
+    position:static;margin:0 0 16px;padding:4px 0 12px;background:transparent;
+  }
+  :root[data-ds="atlassian"] th{background:transparent;border-bottom-width:2px}
+}
+:root[data-ds="atlassian"] .pill,
+:root[data-ds="atlassian"] .dirty{
+  border-radius:3px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;
+}
+:root[data-ds="atlassian"][data-mode="light"] .shell-mark{background:#1868db;color:#fff}
+:root[data-ds="atlassian"][data-mode="light"] .btn.pri{background:#1868db;border-color:#1868db}
+
+/* ───────── Компактный режим плотности (data-density="compact") ───────── */
+:root[data-density="compact"] .app{grid-template-columns:204px 1fr}
+:root[data-density="compact"] nav{padding:8px 8px 8px}
+:root[data-density="compact"] nav a{padding:3.5px 10px;font-size:12.5px}
+:root[data-density="compact"] main{padding:0 16px 24px}
+:root[data-density="compact"] .top{margin:0 -16px 12px;padding:8px 16px}
+:root[data-density="compact"] .top h2{font-size:18px}
+:root[data-density="compact"] .card{padding:13px 16px;margin-bottom:10px}
+:root[data-density="compact"] .card-head{margin-bottom:10px}
+:root[data-density="compact"] .card-foot{margin-top:10px;padding-top:10px}
+:root[data-density="compact"] .kpi-grid{gap:8px;margin-bottom:10px}
+:root[data-density="compact"][data-ds="carbon"] .kpi-grid{gap:2px}
+:root[data-density="compact"][data-ds="fluent1"] .kpi-grid{gap:0}
+:root[data-density="compact"] .kpi{padding:10px 12px}
+:root[data-density="compact"] .kpi-val{font-size:18px;min-height:24px}
+:root[data-density="compact"] .health-bar{padding:7px 12px;margin-bottom:10px;gap:8px 16px;font-size:12px}
+:root[data-density="compact"] .f{padding:8px 0;grid-template-columns:204px 1fr;gap:6px 16px}
+:root[data-density="compact"] input[type=text],
+:root[data-density="compact"] input[type=number],
+:root[data-density="compact"] input[type=password],
+:root[data-density="compact"] input[type=date],
+:root[data-density="compact"] select,
+:root[data-density="compact"] textarea{padding:5px 9px;font-size:13px}
+:root[data-density="compact"] .btn{padding:4px 11px;font-size:12.5px}
+:root[data-density="compact"] .btn.sm{padding:3px 8px;font-size:11.5px}
+:root[data-density="compact"] th,
+:root[data-density="compact"] td{padding:6px 8px;font-size:12.5px}
+:root[data-density="compact"] .modal-head{padding:12px 16px 10px}
+:root[data-density="compact"] .modal-body{padding:12px 16px}
+:root[data-density="compact"] .modal-foot{padding:9px 16px}
+@media(min-width:781px){
+  :root[data-density="compact"][data-ds="carbon"] .app,
+  :root[data-density="compact"][data-ds="fluent1"] .app{grid-template-rows:42px 1fr}
+  :root[data-density="compact"] .shell-bar{height:42px}
+  :root[data-density="compact"][data-ds="carbon"] nav,
+  :root[data-density="compact"][data-ds="fluent1"] nav{top:42px;height:calc(100vh - 42px)}
+  :root[data-density="compact"][data-ds="carbon"] .top,
+  :root[data-density="compact"][data-ds="fluent1"] .top{top:42px}
+  :root[data-density="compact"][data-ds="atlassian"] nav{top:42px}
+  :root[data-density="compact"][data-ds="atlassian"] nav a{height:36px;font-size:12.5px}
+  :root[data-density="compact"][data-ds="atlassian"] .top{margin:0 0 12px;padding:2px 0 8px}
+}
 nav{
   background:var(--nav-bg);
   backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
@@ -1198,10 +1367,10 @@ function setLang(lang) {
   render();
 }
 const DESIGN_SYSTEMS = [
-  { id: 'fluent2', name: 'Fluent 2 Design', badgeRu: 'По умолчанию', badgeEn: 'Default', descRu: 'Чистые слои, shadow4, нижний акцент фокуса (WinUI 3 / Fluent 2 Web).', descEn: 'Clean neutral layers, shadow4, bottom focus hairline (WinUI 3 / Fluent 2 Web).', swatch: '#0f6cbd', r: '6px' },
-  { id: 'fluent1', name: 'Fluent Design', descRu: 'Полупрозрачный Acrylic/Mica, мягкое свечение фона и глубина теней.', descEn: 'Translucent Acrylic/Mica surfaces, ambient glow, and deeper elevation.', swatch: '#0067c0', r: '7px' },
-  { id: 'carbon', name: 'Carbon Design System', descRu: 'Строгая геометрия IBM (0px углы, без теней, чёткая сетка и контраст).', descEn: 'Strict IBM geometry (0px corners, flat surfaces, crisp grid and contrast).', swatch: '#0f62fe', r: '0px' },
-  { id: 'atlassian', name: 'Atlassian Design System', descRu: 'Компактные формы Jira/Confluence, скругление 3–4px и бейджи-лозенжи.', descEn: 'Compact Jira/Confluence density, 3–4px radii, and lozenge status badges.', swatch: '#0c66e4', r: '3px' },
+  { id: 'fluent2', name: 'Fluent 2 Design', badgeRu: 'По умолчанию', badgeEn: 'Default', descRu: 'Чистые слои, shadow4, левое меню и нижний акцент фокуса (как сейчас).', descEn: 'Clean neutral layers, shadow4, left sidebar, bottom focus hairline (default).', swatch: '#0f6cbd', r: '6px' },
+  { id: 'fluent1', name: 'Fluent Design', descRu: 'Синяя шапка M365, синие иконки меню, плоские карточки 2px и полоса KPI.', descEn: 'Blue M365 top bar, blue nav icons, crisp 2px cards, and hairline KPI strip.', swatch: '#0078d4', r: '2px' },
+  { id: 'carbon', name: 'Carbon Design System', descRu: 'Чёрная шапка IBM, строгие углы 0px, плоские плитки KPI с зазором 2px.', descEn: 'Jet-black IBM top bar, strict 0px corners, flat KPI tiles with 2px gaps.', swatch: '#0f62fe', r: '0px' },
+  { id: 'atlassian', name: 'Atlassian Design System', descRu: 'Горизонтальное меню сверху без боковой колонки, бейджи CAPS (Jira).', descEn: 'Horizontal top navigation without sidebar, uppercase lozenge badges (Jira).', swatch: '#1868db', r: '3px' },
 ];
 const validDs = v => DESIGN_SYSTEMS.some(x => x.id === v) ? v : 'fluent2';
 function applyDesignSystem(ds) {
@@ -1211,6 +1380,15 @@ function setDesignSystem(ds) {
   S.ds = validDs(ds);
   applyDesignSystem(S.ds);
   try { localStorage.setItem('hy2_ds', S.ds); } catch (e) {}
+  render();
+}
+function applyDensity(d) {
+  document.documentElement.dataset.density = d === 'compact' ? 'compact' : 'normal';
+}
+function setDensity(d) {
+  S.density = d === 'compact' ? 'compact' : 'normal';
+  applyDensity(S.density);
+  try { localStorage.setItem('hy2_density', S.density); } catch (e) {}
   render();
 }
 function applyTheme(t) {
@@ -1284,8 +1462,10 @@ const S = {
   lang: (() => { try { return localStorage.getItem('hy2_lang') === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; } })(),
   theme: (() => { try { const v = localStorage.getItem('hy2_theme'); return (v === 'light' || v === 'dark') ? v : 'auto'; } catch (e) { return 'auto'; } })(),
   ds: (() => { try { return validDs(localStorage.getItem('hy2_ds')); } catch (e) { return 'fluent2'; } })(),
+  density: (() => { try { return localStorage.getItem('hy2_density') === 'compact' ? 'compact' : 'normal'; } catch (e) { return 'normal'; } })(),
 };
 applyDesignSystem(S.ds);
+applyDensity(S.density);
 applyTheme(S.theme);
 try {
   const mq = window.matchMedia('(prefers-color-scheme: light)');
@@ -3239,6 +3419,12 @@ async function viewSettings(m) {
           h('button', { class: S.theme === 'auto' ? 'on' : '', type: 'button', onclick: () => setTheme('auto') }, tr('Авто', 'Auto')),
           h('button', { class: S.theme === 'light' ? 'on' : '', type: 'button', onclick: () => setTheme('light') }, tr('Светлая', 'Light')),
           h('button', { class: S.theme === 'dark' ? 'on' : '', type: 'button', onclick: () => setTheme('dark') }, tr('Тёмная', 'Dark'))))),
+    h('div', { class: 'f' },
+      h('label', {}, tr('Плотность интерфейса', 'Interface density')),
+      h('div', {},
+        h('div', { class: 'seg' },
+          h('button', { class: S.density === 'normal' ? 'on' : '', type: 'button', onclick: () => setDensity('normal') }, tr('Обычный', 'Normal')),
+          h('button', { class: S.density === 'compact' ? 'on' : '', type: 'button', onclick: () => setDensity('compact') }, tr('Компактный', 'Compact'))))),
     h('div', { style: 'padding-top:13px;border-top:1px solid var(--stroke)' },
       h('div', { style: 'font-weight:600;font-size:13px;color:var(--tx);margin-bottom:10px' }, tr('Дизайн-система', 'Design system')),
       h('div', { class: 'ds-grid' }, DESIGN_SYSTEMS.map(ds => {
@@ -3364,6 +3550,7 @@ function openCommandPalette() {
     { icon: 'main', label: tr('Сбросить настройки (профили)', 'Reset defaults (presets)'), hint: tr('Действие', 'Action'), search: 'reset preset defaults сброс профиль базовые рекомендуемые', run: () => { closeModal(); setNavOpen(false); openResetPresetModal(); } },
     { icon: 'settings', label: tr('Сменить тему оформления', 'Toggle theme'), hint: tr('Действие', 'Action'), search: 'theme dark light auto тема светлая тёмная', run: () => { closeModal(); toggleThemeQuick(); } },
     { icon: 'settings', label: tr('Сменить язык (RU / EN)', 'Switch language (RU / EN)'), hint: tr('Действие', 'Action'), search: 'lang language ru en язык русский english', run: () => { closeModal(); setLang(S.lang === 'ru' ? 'en' : 'ru'); } },
+    { icon: 'settings', label: S.density === 'compact' ? tr('Плотность: Обычный', 'Density: Normal') : tr('Плотность: Компактный', 'Density: Compact'), hint: tr('Вид', 'Layout'), search: 'density compact normal плотность компактный обычный', run: () => { closeModal(); setDensity(S.density === 'compact' ? 'normal' : 'compact'); } },
     ...DESIGN_SYSTEMS.map(ds => ({
       icon: 'settings',
       label: tr('Стиль: ', 'Style: ') + ds.name,
@@ -3475,6 +3662,28 @@ function render() {
         S.version ? h('p', { class: 'login-foot' }, tr('Версия ', 'Version ') + S.version) : null)));
     return;
   }
+  const doLogout = async () => {
+    if (S.dirty && !confirm(tr('Есть несохранённые изменения. Выйти?', 'You have unsaved changes. Sign out?'))) return;
+    closeModal();
+    stopOverviewTimer();
+    setNavOpen(false);
+    await api('/api/logout', 'POST'); S.authed = false; S.dirty = false; render();
+  };
+  const shellBar = h('header', { class: 'shell-bar' },
+    h('div', { class: 'shell-brand' },
+      h('div', { class: 'shell-mark' }, 'H2'),
+      h('strong', {}, 'Hy2 Panel'),
+      S.version ? h('span', { class: 'ver' }, 'v' + S.version) : null),
+    h('span', { class: 'shell-spacer' }),
+    h('button', { class: 'shell-cmd', type: 'button', onclick: openCommandPalette },
+      tr('Быстрый переход…', 'Quick jump…'),
+      h('span', { class: 'cmd-kbd', style: 'background:transparent;color:inherit;border-color:currentColor;opacity:.65' }, 'Ctrl+K')),
+    S.panel.public_host ? h('span', { class: 'shell-status', title: S.panel.public_host },
+      h('span', { class: 'shell-dot' }),
+      S.panel.public_host) : null,
+    h('button', { class: 'shell-btn', type: 'button', title: tr('Сменить тему', 'Toggle theme'), onclick: toggleThemeQuick }, effectiveTheme() === 'dark' ? '☀' : '☾'),
+    h('button', { class: 'shell-btn', type: 'button', title: 'Language', onclick: () => setLang(S.lang === 'ru' ? 'en' : 'ru') }, S.lang === 'ru' ? 'EN' : 'RU'),
+    h('button', { class: 'shell-btn', type: 'button', title: tr('Выйти', 'Sign out'), 'aria-label': tr('Выйти', 'Sign out'), onclick: doLogout }, svgIcon('logout')));
   const backdrop = h('div', { class: 'nav-backdrop' + (S.navOpen ? ' open' : ''), onclick: () => setNavOpen(false) });
   const nav = h('nav', { class: S.navOpen ? 'open' : '' },
     h('div', { class: 'brand' },
@@ -3496,18 +3705,12 @@ function render() {
       h('span', { class: 'nav-status-host', title: S.panel.public_host }, S.panel.public_host),
       h('span', { class: 'pill ' + (tlsTrusted ? 'ok' : 'warn'), style: 'font-size:10.5px;padding:1px 6px' }, 'TLS')) : null,
     h('div', { class: 'row', style: 'padding:0 2px;gap:4px' },
-      h('a', { class: 'nav-logout', style: 'flex:1', onclick: async () => {
-        if (S.dirty && !confirm(tr('Есть несохранённые изменения. Выйти?', 'You have unsaved changes. Sign out?'))) return;
-        closeModal();
-        stopOverviewTimer();
-        setNavOpen(false);
-        await api('/api/logout', 'POST'); S.authed = false; S.dirty = false; render();
-      } }, svgIcon('logout'), h('span', {}, tr('Выйти', 'Sign out'))),
+      h('a', { class: 'nav-logout', style: 'flex:1', onclick: doLogout }, svgIcon('logout'), h('span', {}, tr('Выйти', 'Sign out'))),
       h('button', { class: 'btn subtle sm icon', type: 'button', title: tr('Сменить тему', 'Toggle theme'), onclick: toggleThemeQuick }, effectiveTheme() === 'dark' ? '☀' : '☾'),
       h('button', { class: 'btn subtle sm', type: 'button', style: 'height:28px', title: 'Language', onclick: () => setLang(S.lang === 'ru' ? 'en' : 'ru') }, S.lang === 'ru' ? 'EN' : 'RU'))));
   const title = tabTitle(TABS.find(t => t.id === S.tab));
   const showSave = CFG_TABS.has(S.tab);
-  root.append(h('div', { class: 'app' }, backdrop, nav, h('main', {},
+  root.append(h('div', { class: 'app' }, shellBar, backdrop, nav, h('main', {},
     h('div', { class: 'top' },
       h('button', { class: 'btn subtle burger', type: 'button', 'aria-label': tr('Меню', 'Menu'), onclick: () => setNavOpen(!S.navOpen) }, '☰'),
       h('h2', {}, title),

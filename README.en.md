@@ -93,13 +93,13 @@ The installer prompts for your domain, sets up Hysteria 2 and Caddy, obtains a c
 
 ```mermaid
 flowchart LR
-    C[Hysteria 2 Clients<br/>v2rayN · v2rayNG · sing-box] -->|UDP 443| H[hysteria-server<br/>config.yaml]
-    A[Admin Browser] -->|TCP 443 · HTTPS h1/h2<br/>/secret-key/| P[Caddy<br/>Let's Encrypt]
-    S[Other Traffic] -->|TCP 443 · unmatched paths| P
-    P -->|proxies /key/*| W[hy2-panel<br/>127.0.0.1:8787]
-    P -->|all other URLs| M[/var/www/masq<br/>masquerade]
-    P -.->|hourly · sync_tls.py<br/>hy2-domain-tls.timer| H
-    W -->|loopback API<br/>127.0.0.1:9999| H
+    C["Hysteria 2 Clients<br/>v2rayN · v2rayNG · sing-box"] -->|"UDP 443"| H["hysteria-server<br/>config.yaml"]
+    A["Admin Browser"] -->|"TCP 443 · HTTPS h1/h2<br/>/secret-key/"| P["Caddy<br/>Let's Encrypt"]
+    S["Other Traffic"] -->|"TCP 443 · unmatched paths"| P
+    P -->|"proxies /key/*"| W["hy2-panel<br/>127.0.0.1:8787"]
+    P -->|"all other URLs"| M["/var/www/masq<br/>masquerade"]
+    P -.->|"hourly · sync_tls.py<br/>hy2-domain-tls.timer"| H
+    W -->|"loopback API<br/>127.0.0.1:9999"| H
 ```
 
 ---
@@ -108,7 +108,7 @@ flowchart LR
 
 | Area | Highlights |
 | --- | --- |
-| **Interface** | Fluent Design (automatic dark & light themes via `prefers-color-scheme`), **RU / EN** language toggle, responsive layout, compact sidebar |
+| **Interface** | Fluent 2 Design (**Auto / Light / Dark** theme switcher), **RU / EN** language toggle, modal dialogs, responsive layout, compact sidebar with SVG icons |
 | **Overview** | Service status, TLS expiry & `hy2-domain-tls.timer` state, manual **Sync TLS**, **5s auto-refresh**, traffic counter reset, user session **Kick**, and self-test (`POST /api/test`) |
 | **Users** | Search by username/note, masked passwords with `👁` reveal toggle, password generator, disable/re-enable preserving passwords, **traffic quotas (GB)**, and **expiration dates** |
 | **Clients** | `hysteria2://` URIs (including `auth.type=password`), built-in offline **QR codes** (`GET /api/qr`), downloadable configs (`Hysteria 2 .yaml`, `v2rayN / v2rayNG .json`, `sing-box .json`), and **subscription URLs** (`/<key>/sub/<token>?format=base64\|uri\|hysteria\|xray\|singbox`) |
@@ -142,7 +142,7 @@ flowchart LR
 # CLI updater (or one-click in Panel Settings)
 sudo hy2-panel-update
 # or a specific tag:
-sudo hy2-panel-update --tag v1.0.1
+sudo hy2-panel-update --tag v1.1.1
 
 # Rotate the secret URL path key (old URL immediately serves the masquerade page)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path

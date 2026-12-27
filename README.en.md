@@ -110,10 +110,10 @@ flowchart LR
 | --- | --- |
 | **Interface** | Fluent 2 Design (**Auto / Light / Dark** theme switcher), **RU / EN** language toggle, modal dialogs, responsive layout, compact sidebar with SVG icons |
 | **Overview** | 4 KPI cards, live throughput `↑/↓` (5s), **SVG traffic chart** (`24h / 7d / 30d`), **server health** (CPU/RAM/Uptime/Caddy), TLS expiry & `hy2-domain-tls.timer`, manual **Sync TLS**, traffic counter reset, session **Kick**, and self-test (`POST /api/test`) |
-| **Users** | Search by username/note, masked passwords with `👁` toggle, password generator, disable/re-enable preserving passwords, **persistent traffic usage**, **quotas (GB)**, **monthly auto-reset**, and expiration dates |
-| **Clients** | `hysteria2://` URIs (including `auth.type=password`), built-in offline **QR codes** (`GET /api/qr`), downloadable configs (`Hysteria 2 .yaml`, `v2rayN / v2rayNG .json`, `sing-box .json`), and **subscription URLs** (`/<key>/sub/<token>?format=base64\|uri\|hysteria\|xray\|singbox`) |
-| **Port Hopping** | Optional `mport` in *Panel Settings* (emitted into URIs and all client configs) + `tools/port-hopping.sh` helper for `nftables` / `iptables` |
-| **Hysteria 2** | Full form coverage without manual YAML: TLS/ACME, Salamander obfs, QUIC, BBR/Brutal, auth, DNS resolver, Sniff, ACL, Outbounds, masquerade, traffic stats |
+| **Users** | Search by username/note, masked passwords with `👁` toggle, **bulk import/export**, **persistent traffic usage**, **quotas (GB)**, **monthly auto-reset**, and expiration dates |
+| **Clients** | `hysteria2://` URIs, **Share Access** dialog, offline **QR codes**, downloadable configs (`Hysteria 2 .yaml`, `v2rayN/v2rayNG .json`, `sing-box .json`), and **subscription URLs** (`/<key>/sub/<token>?format=base64\|uri\|hysteria\|xray\|singbox`) |
+| **Port Hopping** | Optional `mport` in *Panel Settings* + **live rule status** for `nftables` / `iptables` (`GET /api/port-hopping/status`) and copyable `tools/port-hopping.sh` commands |
+| **Hysteria 2** | Full form coverage without manual YAML: TLS/ACME, Salamander obfs, QUIC, BBR/Brutal, auth, DNS resolver, Sniff, **ACL presets**, Outbounds, masquerade, traffic stats |
 | **Logs & YAML** | `journalctl` viewer for **4 services** (`Hysteria 2`, `hy2-domain-tls`, `Caddy`, `hy2-panel`) with live filter & copy; YAML preview, raw editor, and 30 rolling backups |
 | **Backup & Alerts** | Encrypted **`.hy2bak`** server snapshots (`AES-256-CBC + PBKDF2 + HMAC-SHA256`) preserving admin credentials; optional **Telegram alerts** (downtime, expiring TLS, timer failure) |
 | **Updates** | One-click web updates or `sudo hy2-panel-update`, with `SHA256SUMS` verification and automatic rollback on failure |

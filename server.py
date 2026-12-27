@@ -42,7 +42,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -2173,6 +2173,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
         if u.path == "/api/system":
             return self.send_json(system_health(p))
+        if u.path == "/api/port-hopping/status":
+            return self.send_json(port_hopping_status(p))
         if u.path == "/api/uri":
             uri = build_uri(p, q.get("user", [""])[0])
             return self.send_json({"uri": uri})
@@ -3209,6 +3211,33 @@ def system_health(panel: Panel) -> dict:
         "uptime_sec": uptime_sec,
         "caddy": caddy_state,
         "tls_timer": timer_state,
+    }
+
+
+def port_hopping_status(panel: Panel) -> dict:
+    """Читает текущее состояние правил Port Hopping (nftables/iptables) без их изменения."""
+    mport = str(panel.data.get("port_hopping") or "").strip()
+    cfg, _, _ = read_hy_config(panel)
+    target_port = _listen_port(str((cfg or {}).get("listen") or ":443")) or 443
+    backend = "none"
+    active = False
+    rules = ""
+    c_nft, out_nft = run(["nft", "list", "table", "inet", "hy2_port_hop"], 5)
+    if c_nft == 0:
+        backend, active, rules = "nftables", True, out_nft[:1000]
+    else:
+        c_ipt, out_ipt = run(["iptables", "-t", "nat", "-L", "HY2_PORT_HOP", "-n"], 5)
+        if c_ipt == 0:
+            backend, active, rules = "iptables", True, out_ipt[:1000]
+    rng = mport or "20000-50000"
+    return {
+        "configured_range": mport,
+        "target_port": target_port,
+        "backend": backend,
+        "active": active,
+        "rules": rules,
+        "apply_cmd": f"sudo ./tools/port-hopping.sh apply {rng} {target_port}",
+        "clear_cmd": "sudo ./tools/port-hopping.sh clear",
     }
 
 

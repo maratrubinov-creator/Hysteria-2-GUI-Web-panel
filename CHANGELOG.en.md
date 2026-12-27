@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.3.0
+- **ACL presets in UI:** added 4 one-click templates in *ACL* (Anti-SSRF `localhost`/metadata, direct RFC1918 LAN, direct `RU` via `geosite`/`geoip`, ad-blocking via `geosite:ads`) merging safely without duplicates and auto-enabling `sniff.enable` for `geosite`.
+- **Share Access dialog:** added a **Share** button inside user *Settings* and *QR* modals generating a ready-to-send setup message (server, quota/expiry, connection URI, subscription URL, recommended clients) with one-click copy.
+- **Bulk user import / export:** added an **Import / export** modal in *Users* supporting `username` or `username:password` line import (auto-generating missing passwords and skipping duplicates) and `.txt`/clipboard export with an optional password toggle.
+- **Port Hopping status helper (`GET /api/port-hopping/status`):** *Panel Settings* now displays live `nftables` / `iptables` rule status with copyable `apply` and `clear` commands.
+- **Desktop 4-up KPI grid fix:** switched `.kpi-grid` to `repeat(4, minmax(0, 1fr))` above `960px` (2×2 on tablet, 1 column on mobile).
+- Added `test_19_port_hopping_status_api`, refreshed `overview-dark.png`, and updated docs.
+
 ## 1.2.0
 - **Basic & Recommended default presets (`POST /api/config/reset`):** replaced the raw reset confirm with a Fluent 2 profile picker offering **Basic (minimal)** (`:443`, domain cert, `masquerade proxy`) and **Recommended (v0.6+ hardening)** (adding `tls.sniGuard: dns-san`, `sniff: enable`, and anti-SSRF `acl.inline`: `reject(127.0.0.0/8)`, `reject(::1/128)`, `reject(169.254.0.0/16)`, `reject(fe80::/10)`, `direct(all)`). Trusted Caddy domain TLS is preserved in both presets.
 - **Traffic history SVG chart & live speed (`GET /api/stats/history`):** records 5-minute delta buckets into `traffic-history.json` (up to 30 days, handling Hysteria restarts cleanly). *Overview* now renders a CSP-safe DOM-built SVG chart (`24h | 7d | 30d`) and live `↑/↓` throughput in the traffic KPI card.

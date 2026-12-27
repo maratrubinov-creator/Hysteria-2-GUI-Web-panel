@@ -576,7 +576,9 @@ pre{
   padding:14px 16px;margin-bottom:12px;
   background:var(--card-subtle);
 }
-.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin-bottom:16px}
+.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+@media(max-width:960px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.kpi-grid{grid-template-columns:1fr}}
 .kpi{
   background:var(--card);
   border:1px solid var(--stroke);
@@ -1009,11 +1011,44 @@ function field(f) {
     h('div', {}, inp, f.hint ? h('div', { class: 'hint' }, f.hint) : null));
 }
 
+function applyAclPreset(rules, needSniff) {
+  const acl = S.cfg.acl = S.cfg.acl || {};
+  const cur = Array.isArray(acl.inline) ? acl.inline.slice() : [];
+  let added = 0;
+  const hasDirectAll = cur.includes('direct(all)');
+  const base = hasDirectAll ? cur.filter(r => r !== 'direct(all)') : cur;
+  rules.forEach(r => {
+    if (r === 'direct(all)') return;
+    if (!base.includes(r)) { base.push(r); added++; }
+  });
+  if (hasDirectAll || rules.includes('direct(all)')) base.push('direct(all)');
+  acl.inline = base;
+  if (needSniff && !getP(S.cfg, 'sniff.enable')) {
+    S.cfg.sniff = { enable: true, timeout: '2s', ...(S.cfg.sniff || {}) };
+  }
+  markDirty();
+  renderBody();
+  toast(added ? tr(`Добавлено правил ACL: ${added}`, `ACL rules added: ${added}`) : tr('Эти правила уже добавлены', 'These rules are already present'));
+}
+
 function renderSection(sec) {
   if (sec.custom === 'users') return renderUsers();
   if (sec.custom === 'outbounds') return renderOutbounds();
   const fs = sec.fields.filter(f => !f.show || f.show(S.cfg));
   const extra = [];
+  if (sec.id === 'acl') {
+    const presets = [
+      [tr('Anti-SSRF (localhost / metadata)', 'Anti-SSRF (localhost / metadata)'), ['reject(127.0.0.0/8)', 'reject(::1/128)', 'reject(169.254.0.0/16)', 'reject(fe80::/10)', 'direct(all)'], false],
+      [tr('Прямой доступ к LAN (RFC1918)', 'Direct LAN (RFC1918)'), ['direct(10.0.0.0/8)', 'direct(172.16.0.0/12)', 'direct(192.168.0.0/16)'], false],
+      [tr('RU напрямую (geosite/geoip)', 'RU direct (geosite/geoip)'), ['direct(geosite:category-ru)', 'direct(geoip:ru)'], true],
+      [tr('Блокировка рекламы (geosite:ads)', 'Block ads (geosite:ads)'), ['reject(geosite:category-ads-all)'], true],
+    ];
+    extra.push(h('div', { class: 'upd-box' },
+      h('strong', { style: 'font-size:13px' }, tr('Готовые шаблоны ACL', 'ACL Presets')),
+      h('div', { class: 'hint', style: 'margin:0' }, tr('Правила добавляются без дубликатов; для geosite автоматически включается Sniff.', 'Rules are merged without duplicates; Sniff is enabled automatically for geosite rules.')),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+        presets.map(([lbl, rules, sniff]) => h('button', { class: 'btn sm', type: 'button', onclick: () => applyAclPreset(rules, sniff) }, lbl)))));
+  }
   if (sec.id === 'main') {
     if (certSourceMode(S.cfg) === 'custom') {
       extra.push(h('div', { class: 'f' }, h('label', {}, tr('Самоподписанный сертификат', 'Self-signed certificate')),
@@ -1231,7 +1266,9 @@ function renderUsers() {
       h('div', {},
         h('h3', {}, tr('Пользователи', 'Users')),
         h('p', { class: 'sub' }, tr('userpass: имя → пароль. «Ссылка», «QR» и «Конфиг» используют сохранённые настройки; «Параметры» открывают окно квот, заметок, сроков и подписок.', 'userpass: username → password. Link, QR, and Config use saved settings; Settings opens a dialog for quotas, notes, expiry, and subscriptions.'))),
-      h('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap' }, counters)),
+      h('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap' },
+        counters,
+        h('button', { class: 'btn sm', type: 'button', onclick: () => openBulkUsersModal() }, tr('Импорт / экспорт', 'Import / export')))),
     h('div', { class: 'row', style: 'margin-bottom:12px;flex-wrap:wrap;align-items:center' }, search, h('span', { class: 'spacer' })),
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, tr('Имя', 'Username')), h('th', {}, tr('Пароль', 'Password')), h('th', { style: 'text-align:right' }, tr('Действия', 'Actions')))), tbody),
     h('div', { class: 'card-foot' }, nn,
@@ -1315,6 +1352,7 @@ function openUserMeta(u, isDisabled) {
     } }, tr('Сбросить трафик', 'Reset usage')),
     h('button', { class: 'btn sm ' + (isDisabled ? 'pri' : 'bad'), type: 'button', onclick: () => { closeModal(); toggleUserState(u, !isDisabled); } },
       isDisabled ? tr('Включить', 'Enable') : tr('Отключить', 'Disable')),
+    !isDisabled ? h('button', { class: 'btn sm', type: 'button', onclick: () => openShareUser(u) }, tr('Поделиться', 'Share')) : null,
     h('span', { class: 'spacer' }),
     h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close')),
     h('button', { class: 'btn pri', type: 'button', onclick: async () => {
@@ -1369,6 +1407,7 @@ async function openQr(u) {
     ],
     footer: [
       h('button', { class: 'btn', type: 'button', onclick: () => openClientCfg(u) }, tr('Конфиг', 'Config')),
+      h('button', { class: 'btn', type: 'button', onclick: () => openShareUser(u) }, tr('Поделиться', 'Share')),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close')),
       h('button', { class: 'btn pri', type: 'button', onclick: () => copyUri(u) }, tr('Скопировать ссылку', 'Copy link')),
@@ -1386,6 +1425,123 @@ async function openQr(u) {
     holder.replaceChildren(h('p', { class: 'sub', style: 'color:var(--bad)' }, e.message));
     toast(e.message, 'err');
   }
+}
+
+async function openShareUser(u) {
+  const ta = h('textarea', { rows: 11, readonly: true }, tr('Подготовка инструкции…', 'Preparing setup guide…'));
+  const copyBtn = h('button', { class: 'btn pri', type: 'button', disabled: true }, tr('Скопировать инструкцию', 'Copy guide'));
+  openModal({
+    title: tr('Поделиться доступом: ', 'Share Access: ') + (u || tr('общий пароль', 'shared password')),
+    subtitle: tr('Готовое сообщение для отправки в мессенджер.', 'Ready-to-send setup message for your user.'),
+    body: [ta],
+    footer: [
+      h('button', { class: 'btn', type: 'button', onclick: () => openQr(u) }, 'QR'),
+      h('button', { class: 'btn', type: 'button', onclick: () => openClientCfg(u) }, tr('Конфиг', 'Config')),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close')),
+      copyBtn,
+    ],
+  });
+  try {
+    const r = await api('/api/uri?user=' + encodeURIComponent(u));
+    const meta = S.usersMeta[u] || {};
+    const lines = [
+      tr('Подключение Hysteria 2', 'Hysteria 2 Access'),
+      S.panel.public_host ? tr(`Сервер: ${S.panel.public_host}`, `Server: ${S.panel.public_host}`) : '',
+      meta.quota_gb > 0 ? tr(`Лимит трафика: ${meta.quota_gb} ГБ`, `Traffic quota: ${meta.quota_gb} GB`) : '',
+      meta.expires_at ? tr(`Действует до: ${meta.expires_at}`, `Expires: ${meta.expires_at}`) : '',
+      '',
+      r.uri ? (tr('Ссылка подключения:\n', 'Connection link:\n') + r.uri) : tr('Ссылка недоступна (сначала сохраните конфиг).', 'Link unavailable (save config first).'),
+      meta.sub_token ? ('\n' + tr('Подписка:\n', 'Subscription URL:\n') + location.origin + BASE + 'sub/' + meta.sub_token) : '',
+      '',
+      tr('Клиенты: Android — v2rayNG / Hiddify, Windows — v2rayN, iOS — Shadowrocket / Hiddify.', 'Clients: Android — v2rayNG / Hiddify, Windows — v2rayN, iOS — Shadowrocket / Hiddify.'),
+    ].filter(x => x !== '');
+    const txt = lines.join('\n').replace(/\n{3,}/g, '\n\n');
+    ta.value = txt;
+    copyBtn.disabled = false;
+    copyBtn.onclick = async () => {
+      try { await navigator.clipboard.writeText(txt); toast(tr('Инструкция скопирована', 'Setup guide copied')); }
+      catch (e) { ta.select(); toast(tr('Выделите и скопируйте текст вручную', 'Select and copy manually'), 'err'); }
+    };
+  } catch (e) {
+    ta.value = e.message;
+    toast(e.message, 'err');
+  }
+}
+
+function openBulkUsersModal(mode = 'import') {
+  const a = S.cfg.auth || {};
+  const users = a.userpass = a.userpass || {};
+  const body = h('div', {});
+  const footer = h('div', { style: 'display:contents' });
+  const render = (tab) => {
+    const seg = h('div', { class: 'seg', style: 'margin-bottom:14px' },
+      h('button', { class: tab === 'import' ? 'on' : '', type: 'button', onclick: () => render('import') }, tr('Импорт', 'Import')),
+      h('button', { class: tab === 'export' ? 'on' : '', type: 'button', onclick: () => render('export') }, tr('Экспорт', 'Export')));
+    if (tab === 'import') {
+      const ta = h('textarea', { rows: 9, placeholder: tr('по одному на строку:\nalice\nbob:MyPass123', 'one per line:\nalice\nbob:MyPass123') });
+      body.replaceChildren(seg,
+        h('div', { class: 'mf' },
+          h('label', {}, tr('Список пользователей', 'User list')),
+          ta,
+          h('div', { class: 'hint' }, tr('Формат: имя или имя:пароль. Если пароль не указан, он сгенерируется автоматически. Дубликаты пропускаются.', 'Format: username or username:password. Missing passwords are auto-generated. Duplicates are skipped.'))));
+      footer.replaceChildren(
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close')),
+        h('button', { class: 'btn pri', type: 'button', onclick: () => {
+          let added = 0, skipped = 0;
+          ta.value.split(/\r?\n/).forEach(line => {
+            const s = line.trim();
+            if (!s) return;
+            const idx = s.indexOf(':');
+            const name = (idx > 0 ? s.slice(0, idx) : s).trim();
+            const pw = (idx > 0 ? s.slice(idx + 1) : '').trim() || rnd(20);
+            if (!name || name in users) { skipped++; return; }
+            users[name] = pw;
+            added++;
+          });
+          if (added) { markDirty(); renderBody(); }
+          closeModal();
+          toast(tr(`Добавлено: ${added}, пропущено: ${skipped}`, `Added: ${added}, skipped: ${skipped}`), added ? 'ok' : 'err');
+        } }, tr('Импортировать', 'Import')));
+    } else {
+      const incPw = h('input', { type: 'checkbox', checked: false });
+      const outTa = h('textarea', { rows: 9, readonly: true });
+      const fill = () => {
+        outTa.value = Object.keys(users).map(u => {
+          if (incPw.checked) return `${u}:${users[u]}`;
+          const m = S.usersMeta[u] || {};
+          const parts = [u];
+          if (m.note) parts.push(`#${m.note}`);
+          if (m.quota_gb > 0) parts.push(`${m.quota_gb}GB`);
+          if (m.expires_at) parts.push(`exp:${m.expires_at}`);
+          return parts.join(' ');
+        }).join('\n');
+      };
+      incPw.onchange = fill;
+      fill();
+      body.replaceChildren(seg,
+        h('label', { class: 'sw', style: 'margin-bottom:10px;padding-top:0' }, incPw, tr('Включить пароли (формат имя:пароль)', 'Include passwords (username:password)')),
+        outTa);
+      footer.replaceChildren(
+        h('button', { class: 'btn', type: 'button', onclick: () => {
+          const blob = new Blob([outTa.value + '\n'], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const lnk = h('a', { href: url, download: 'hy2-users.txt' });
+          document.body.append(lnk); lnk.click(); lnk.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          toast(tr('Список сохранён в hy2-users.txt', 'Exported to hy2-users.txt'));
+        } }, tr('Скачать .txt', 'Download .txt')),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close')),
+        h('button', { class: 'btn pri', type: 'button', onclick: async () => {
+          try { await navigator.clipboard.writeText(outTa.value); toast(tr('Список скопирован', 'List copied')); }
+          catch (e) { outTa.select(); toast(tr('Не удалось скопировать', 'Failed to copy'), 'err'); }
+        } }, tr('Копировать', 'Copy')));
+    }
+  };
+  render(mode);
+  openModal({ title: tr('Массовый импорт / экспорт пользователей', 'Bulk Import / Export Users'), body, footer });
 }
 
 async function openClientCfg(u, fmt = 'hysteria') {
@@ -2217,7 +2373,32 @@ async function viewSettings(m) {
           h('button', { class: S.theme === 'dark' ? 'on' : '', type: 'button', onclick: () => setTheme('dark') }, tr('Тёмная', 'Dark')))))));
   m.append(h('div', { class: 'card' }, h('h3', {}, tr('Панель', 'Panel')), h('p', { class: 'sub' }, tr('Пути и параметры для генерации клиентских ссылок.', 'Paths and parameters used for client links.')),
     inpf('public_host', tr('Адрес сервера', 'Server Host'), 'vpn.example.com', tr('Попадает в hysteria2://…@ХОСТ:порт', 'Used in hysteria2://…@HOST:port')),
-    inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', tr('Опционально. Диапазон UDP-портов для клиентов. На сервере настройте редирект: sudo ./tools/port-hopping.sh apply 20000-50000 443', 'Optional UDP port range. On the server configure redirect: sudo ./tools/port-hopping.sh apply 20000-50000 443')),
+    inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', tr('Опционально. Диапазон UDP-портов для клиентов.', 'Optional UDP port range for clients.')),
+    (() => {
+      const phBox = h('div', { class: 'f' }, h('label', {}, tr('Статус Port Hopping', 'Port Hopping status')),
+        h('div', {}, h('div', { class: 'hint', style: 'margin:0' }, tr('Проверка правил nftables / iptables…', 'Checking nftables / iptables rules…'))));
+      api('/api/port-hopping/status').then(st => {
+        if (!phBox.isConnected) return;
+        const badge = st.active
+          ? h('span', { class: 'pill ok' }, `${st.backend}: active`)
+          : h('span', { class: 'pill warn' }, tr('правила не активны', 'rules inactive'));
+        const cmdIn = h('input', { type: 'text', readonly: true, value: st.apply_cmd });
+        phBox.lastChild.replaceChildren(
+          h('div', { class: 'upd-box', style: 'margin-top:0' },
+            h('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' }, badge,
+              st.configured_range ? h('span', { class: 'hint', style: 'margin:0' }, `UDP ${st.configured_range} → :${st.target_port}`) : null),
+            h('div', { class: 'row', style: 'flex-wrap:wrap' }, cmdIn,
+              h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                try { await navigator.clipboard.writeText(st.apply_cmd); toast(tr('Команда скопирована', 'Command copied')); }
+                catch (e) { cmdIn.select(); }
+              } }, tr('Копировать', 'Copy')),
+              st.active ? h('button', { class: 'btn sm bad', type: 'button', onclick: async () => {
+                try { await navigator.clipboard.writeText(st.clear_cmd); toast(tr('Команда удаления скопирована', 'Clear command copied')); }
+                catch (e) { prompt(tr('Команда удаления:', 'Clear command:'), st.clear_cmd); }
+              } }, tr('Команда clear', 'Clear cmd')) : null)));
+      }).catch(() => { phBox.hidden = true; });
+      return phBox;
+    })(),
     inpf('sni', tr('SNI для клиентов', 'Client SNI'), 'panel.example.com'),
     managed
       ? inpf('pin_sha256', 'pinSHA256', '', tr('Отключено: используется доверенный сертификат домена (Let’s Encrypt).', 'Disabled: using trusted domain certificate (Let’s Encrypt).'), true, '')

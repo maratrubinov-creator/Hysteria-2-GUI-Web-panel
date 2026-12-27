@@ -1346,6 +1346,42 @@ class Api(unittest.TestCase):
         for k in ("cpu_cores", "load_1", "ram_total_mb", "ram_used_mb", "ram_pct", "uptime_sec", "caddy", "tls_timer"):
             self.assertIn(k, sys_d)
 
+    def test_19_port_hopping_status_api(self):
+        from unittest.mock import patch
+
+        self.assertEqual(self.call("/api/port-hopping/status", auth=False)[0], 401)
+        ck = self.cookie or self.login()
+        cfg = {
+            "listen": ":8443",
+            "tls": {"cert": "/c", "key": "/k"},
+            "auth": {"type": "password", "password": "pw"},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": cfg}, cookie=ck)[0], 200)
+        self.assertEqual(self.call("/api/panel", "POST", {"port_hopping": "20000-30000"}, cookie=ck)[0], 200)
+        st, d, _ = self.call("/api/port-hopping/status", cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertEqual(d["configured_range"], "20000-30000")
+        self.assertEqual(d["target_port"], 8443)
+        self.assertEqual(d["apply_cmd"], "sudo ./tools/port-hopping.sh apply 20000-30000 8443")
+        self.assertEqual(d["clear_cmd"], "sudo ./tools/port-hopping.sh clear")
+
+        with tempfile.TemporaryDirectory() as td:
+            p = hy_server.Panel(Path(td))
+            p.data["config_path"] = str(self.cfg)
+            p.data["port_hopping"] = "20000-30000"
+            with patch.object(hy_server, "run", return_value=(0, "table inet hy2_port_hop {}")):
+                r_nft = hy_server.port_hopping_status(p)
+                self.assertTrue(r_nft["active"])
+                self.assertEqual(r_nft["backend"], "nftables")
+            with patch.object(hy_server, "run", side_effect=[(1, ""), (0, "Chain HY2_PORT_HOP")]):
+                r_ipt = hy_server.port_hopping_status(p)
+                self.assertTrue(r_ipt["active"])
+                self.assertEqual(r_ipt["backend"], "iptables")
+            with patch.object(hy_server, "run", return_value=(127, "not found")):
+                r_none = hy_server.port_hopping_status(p)
+                self.assertFalse(r_none["active"])
+                self.assertEqual(r_none["backend"], "none")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,9 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.7.3
+- **Unified desktop top bar across all design systems:** added the global `.shell-bar` header on desktop (`> 780px`) to **Fluent 2 Design** with translucent light/dark `backdrop-filter: blur(16px)` styling. **Quick jump… `Ctrl+K`**, branding, domain status, theme/language toggles, and sign-out now live in the same position across all 4 styles. Mobile (`≤ 780px`) continues to keep everything inside the slide-in drawer with no double header.
+
 ## 1.7.2
 - **Compact density is now the default:** the current dense Fluent 2 Design layout is now selected by default (`data-density="compact"`).
 - **Normal density is now wider and roomier:** larger sidebar (`260px`), form label column (`264px`), card/modal/KPI padding, table row height, inputs, buttons, and a wider `1380px` container in Atlassian layout.

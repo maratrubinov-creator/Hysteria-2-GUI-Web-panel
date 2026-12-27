@@ -93,13 +93,13 @@ apt update && apt install -y git && git clone https://github.com/maratrubinov-cr
 
 ```mermaid
 flowchart LR
-    C[Клиенты Hysteria 2<br/>v2rayN · v2rayNG · sing-box] -->|UDP 443| H[hysteria-server<br/>config.yaml]
-    A[Браузер администратора] -->|TCP 443 · HTTPS h1/h2<br/>/секретный-ключ/| P[Caddy<br/>Let's Encrypt]
-    S[Посторонний трафик] -->|TCP 443 · любые пути| P
-    P -->|проксирует /ключ/*| W[hy2-panel<br/>127.0.0.1:8787]
-    P -->|остальные URL| M[/var/www/masq<br/>маскировка]
-    P -.->|ежечасно · sync_tls.py<br/>hy2-domain-tls.timer| H
-    W -->|loopback API<br/>127.0.0.1:9999| H
+    C["Клиенты Hysteria 2<br/>v2rayN · v2rayNG · sing-box"] -->|"UDP 443"| H["hysteria-server<br/>config.yaml"]
+    A["Браузер администратора"] -->|"TCP 443 · HTTPS h1/h2<br/>/секретный-ключ/"| P["Caddy<br/>Let's Encrypt"]
+    S["Посторонний трафик"] -->|"TCP 443 · любые пути"| P
+    P -->|"проксирует /ключ/*"| W["hy2-panel<br/>127.0.0.1:8787"]
+    P -->|"остальные URL"| M["/var/www/masq<br/>маскировка"]
+    P -.->|"ежечасно · sync_tls.py<br/>hy2-domain-tls.timer"| H
+    W -->|"loopback API<br/>127.0.0.1:9999"| H
 ```
 
 ---
@@ -108,7 +108,7 @@ flowchart LR
 
 | Раздел | Что умеет |
 | --- | --- |
-| **Интерфейс** | Fluent Design (автоматическая тёмная и светлая темы `prefers-color-scheme`), переключение языка **RU / EN**, адаптивная вёрстка, компактное меню |
+| **Интерфейс** | Fluent 2 Design (переключатель тем **Авто / Светлая / Тёмная**), переключение языка **RU / EN**, модальные окна, адаптивная вёрстка, компактное меню с SVG-иконками |
 | **Обзор** | Статус службы, срок действия TLS и `hy2-domain-tls.timer`, кнопка «Синхронизировать TLS», автообновление (5 с), сброс счётчиков трафика, кик активных сессий, самодиагностика (`POST /api/test`) |
 | **Пользователи** | Поиск по имени/заметке, скрытые пароли с переключателем `👁`, генерация паролей, временное отключение/включение с сохранением пароля, **квоты трафика (ГБ)** и **сроки действия** |
 | **Клиенты** | Ссылки `hysteria2://` (включая `auth.type=password`), встроенные офлайн **QR-коды** (`GET /api/qr`), скачивание конфигов (`Hysteria 2 .yaml`, `v2rayN / v2rayNG .json`, `sing-box .json`) и **подписки** (`/<ключ>/sub/<токен>?format=base64\|uri\|hysteria\|xray\|singbox`) |
@@ -142,7 +142,7 @@ flowchart LR
 # Обновление через CLI (или в один клик в «Настройках панели»)
 sudo hy2-panel-update
 # или конкретная версия:
-sudo hy2-panel-update --tag v1.0.1
+sudo hy2-panel-update --tag v1.1.1
 
 # Сменить секретный ключ пути (старый URL сразу начнёт отдавать маскировку)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path

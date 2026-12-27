@@ -2,6 +2,9 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.6.1
+- **Auto-save and apply for users:** adding, renaming, editing or regenerating passwords (`🎲`), deleting, and bulk-importing users under *Users* now automatically save `config.yaml` and restart `hysteria-server` (`PUT /api/config` with `restart: true`). Includes concurrency guarding (`S.busy`), protection against deleting the last active user, and UI state rollback on save failure.
+
 ## 1.6.0
 - **4 switchable design systems:** added a 2×2 style picker in *Panel Settings* (*Appearance & Language*) persisted in `localStorage` (`hy2_ds`), each fully supporting Light, Dark, and Auto modes:
   - **Fluent 2 Design** *(default)* — clean neutral layers, `shadow4`, bottom focus hairline.

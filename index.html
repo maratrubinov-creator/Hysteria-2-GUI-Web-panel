@@ -620,15 +620,25 @@ a{color:var(--acc)}
 
 /* Desktop layout-level overrides matching AirGate concepts */
 @media(min-width:781px){
+  :root[data-ds="fluent2"] .app,
   :root[data-ds="carbon"] .app,
   :root[data-ds="fluent1"] .app{
     grid-template-rows:48px 1fr;
   }
+  :root[data-ds="fluent2"] .shell-bar,
   :root[data-ds="carbon"] .shell-bar,
   :root[data-ds="fluent1"] .shell-bar{
     display:flex;align-items:center;gap:12px;
     grid-column:1 / -1;position:sticky;top:0;z-index:12;
     height:48px;padding:0 20px;
+  }
+  :root[data-ds="fluent2"][data-mode="light"] .shell-bar{
+    background:rgba(255,255,255,.88);color:var(--tx);border-bottom:1px solid var(--stroke);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  }
+  :root[data-ds="fluent2"][data-mode="dark"] .shell-bar{
+    background:rgba(36,36,36,.90);color:var(--tx);border-bottom:1px solid var(--stroke);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
   }
   :root[data-ds="carbon"] .shell-bar{
     background:#161616;color:#f4f4f4;border-bottom:1px solid #393939;
@@ -639,10 +649,14 @@ a{color:var(--acc)}
   :root[data-ds="fluent1"][data-mode="dark"] .shell-bar{
     background:#0b4a7d;color:#ffffff;border-bottom:1px solid #083a63;
   }
+  :root[data-ds="fluent2"] nav,
   :root[data-ds="carbon"] nav,
   :root[data-ds="fluent1"] nav{
     top:48px;height:calc(100vh - 48px);padding-top:12px;
   }
+  :root[data-ds="fluent2"] nav .brand,
+  :root[data-ds="fluent2"] nav .nav-cmd-btn,
+  :root[data-ds="fluent2"] nav .nav-foot,
   :root[data-ds="carbon"] nav .brand,
   :root[data-ds="carbon"] nav .nav-cmd-btn,
   :root[data-ds="carbon"] nav .nav-foot,
@@ -651,6 +665,7 @@ a{color:var(--acc)}
   :root[data-ds="fluent1"] nav .nav-foot{
     display:none;
   }
+  :root[data-ds="fluent2"] .top,
   :root[data-ds="carbon"] .top,
   :root[data-ds="fluent1"] .top{
     top:48px;
@@ -1264,11 +1279,14 @@ pre{
   :root[data-density="normal"] .top h2{font-size:26px}
   :root[data-density="normal"][data-ds="carbon"] .top h2{font-size:32px}
   :root[data-density="normal"] .f{grid-template-columns:264px 1fr}
+  :root[data-density="normal"][data-ds="fluent2"] .app,
   :root[data-density="normal"][data-ds="carbon"] .app,
   :root[data-density="normal"][data-ds="fluent1"] .app{grid-template-rows:54px 1fr}
   :root[data-density="normal"] .shell-bar{height:54px;padding:0 24px}
+  :root[data-density="normal"][data-ds="fluent2"] nav,
   :root[data-density="normal"][data-ds="carbon"] nav,
   :root[data-density="normal"][data-ds="fluent1"] nav{top:54px;height:calc(100vh - 54px)}
+  :root[data-density="normal"][data-ds="fluent2"] .top,
   :root[data-density="normal"][data-ds="carbon"] .top,
   :root[data-density="normal"][data-ds="fluent1"] .top{top:54px}
   :root[data-density="normal"][data-ds="atlassian"] nav{top:54px;padding:0 20px}

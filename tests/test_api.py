@@ -160,7 +160,7 @@ class Api(unittest.TestCase):
         invalid_configs = [
             "auth: ['type']\n",
             "listen: ''\ntls: {cert: /c, key: /k}\nauth: {type: password, password: x}\n",
-            "tls: {cert: /c, key: /k}\nauth: {type: userpass, userpass: {}}\n",
+            "tls: {cert: /c, key: /k}\nauth: {type: userpass, userpass: ['bad']}\n",
             "tls: {cert: /c, key: /k}\nauth: {type: http}\n",
             "tls: {cert: /c, key: /k}\nauth: {type: command}\n",
             "tls: {cert: /c, key: /k}\nacme: {domains: [a.com]}\nauth: {type: password, password: x}\n",
@@ -1069,11 +1069,15 @@ class Api(unittest.TestCase):
         self.assertNotIn("disabled_password", td["users"]["bob"])
         self.assertEqual(fetch_sub(f"/sub/{token}")[0], 404)
 
-        # Нельзя отключить единственного активного пользователя (alice)
-        self.assertEqual(
-            self.call("/api/users/toggle", "POST", {"user": "alice", "disabled": True, "restart": False}, cookie=ck)[0],
-            422,
-        )
+        # Единственного активного пользователя (alice) можно отключить и снова включить
+        st, tlast, _ = self.call("/api/users/toggle", "POST", {"user": "alice", "disabled": True, "restart": False}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertEqual(tlast["config"]["auth"]["userpass"], {})
+        self.assertTrue(tlast["users"]["alice"]["disabled"])
+        st, tare, _ = self.call("/api/users/toggle", "POST", {"user": "alice", "disabled": False, "restart": False}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertIn("alice", tare["config"]["auth"]["userpass"])
+        self.assertFalse(tare["users"]["alice"]["disabled"])
 
         # Повторное включение bob восстанавливает прежний пароль
         st, te, _ = self.call("/api/users/toggle", "POST", {"user": "bob", "disabled": False, "restart": False}, cookie=ck)
@@ -1131,6 +1135,15 @@ class Api(unittest.TestCase):
                 self.assertEqual(list(after["auth"]["userpass"].keys()), ["alice"])
                 self.assertEqual(p_obj.data["users_meta"]["bob"]["disabled_password"], "b-pw")
                 self.assertEqual(p_obj.data["users_meta"]["carol"]["disabled_password"], "c-pw")
+                # Если последний оставшийся пользователь нарушил срок, он тоже отключается
+                hy_server.update_user_meta(p_obj, "alice", {"expires_at": "2020-01-01"})
+                res_last = hy_server.enforce_user_limits(
+                    p_obj, now_utc=datetime(2026, 12, 27, tzinfo=timezone.utc), restart=False
+                )
+                self.assertEqual(res_last["disabled"], ["alice"])
+                after_last = yaml.safe_load(cfg_path.read_text("utf-8"))
+                self.assertEqual(after_last["auth"]["userpass"], {})
+                self.assertEqual(p_obj.data["users_meta"]["alice"]["disabled_password"], "a-pw")
         finally:
             srv.shutdown()
             srv.server_close()
@@ -1545,6 +1558,103 @@ class Api(unittest.TestCase):
             self.assertEqual(res["disabled"], ["expuser"])
             items = hy_server.get_audit_log(p_obj, 10)
             self.assertTrue(any(i["action"] == "quota_disable" and "expuser" in i["detail"] for i in items))
+
+    def test_21_empty_userpass_delete_and_stop(self):
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+        import yaml
+
+        empty_cfg = {
+            "listen": ":443",
+            "tls": {"cert": "/c", "key": "/k"},
+            "auth": {"type": "userpass", "userpass": {}},
+        }
+        dumped = hy_server.dump_yaml(empty_cfg)
+        self.assertEqual(yaml.safe_load(dumped)["auth"]["userpass"], {})
+        ok, msg = hy_server.validate(dumped)
+        self.assertTrue(ok, msg)
+
+        ck = self.cookie or self.login()
+        st, d, _ = self.call("/api/config", "PUT", {"config": empty_cfg, "restart": False}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertEqual(yaml.safe_load(d["raw"])["auth"]["userpass"], {})
+        for act in ("start", "restart"):
+            st_s, ds, _ = self.call("/api/service", "POST", {"action": act}, cookie=ck)
+            self.assertEqual(st_s, 422, act)
+            self.assertIn("без активных пользователей", ds["error"])
+
+        # Проверяем в in-process HTTP-сервере, что _apply_config вызывает stop при пустом userpass и restart при возврате
+        with tempfile.TemporaryDirectory() as td_dir:
+            p_obj = hy_server.Panel(Path(td_dir))
+            cfg_path = Path(td_dir) / "hy.yaml"
+            p_obj.data["config_path"] = str(cfg_path)
+            p_obj.data["service"] = "hysteria-server.service"
+            tok = p_obj.make_token()
+
+            class LocalHandler(hy_server.Handler):
+                panel = p_obj
+
+            srv = hy_server.PanelHTTPServer(("127.0.0.1", 0), LocalHandler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            calls = []
+
+            def fake_run(cmd, timeout=20):
+                calls.append(cmd)
+                return 0, ""
+
+            def fake_status(_panel):
+                active = "inactive" if any(c[:2] == ["systemctl", "stop"] for c in calls[-1:]) else "active"
+                return {"service": "hysteria-server.service", "active": active, "enabled": "enabled"}
+
+            def req(path, method, payload):
+                r = urllib.request.Request(
+                    f"http://127.0.0.1:{srv.server_port}{path}",
+                    data=json.dumps(payload).encode(),
+                    headers={"Content-Type": "application/json", "Cookie": f"hy2s={tok}"},
+                    method=method,
+                )
+                try:
+                    resp = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r, timeout=10)
+                except urllib.error.HTTPError as e:
+                    resp = e
+                return resp.status, json.loads(resp.read() or b"{}")
+
+            try:
+                with patch.object(hy_server, "run", side_effect=fake_run), \
+                     patch.object(hy_server, "service_status", side_effect=fake_status), \
+                     patch.object(hy_server, "caddy_managed_active", return_value=False):
+                    st_e, resp_e = req("/api/config", "PUT", {"config": empty_cfg, "restart": True})
+                    self.assertEqual(st_e, 200)
+                    self.assertTrue(resp_e["restart"].get("stopped_empty"))
+                    self.assertEqual(resp_e["restart"]["active"], "inactive")
+                    self.assertTrue(any(c[:2] == ["systemctl", "stop"] for c in calls))
+                    self.assertFalse(any(c[:2] == ["systemctl", "restart"] for c in calls))
+
+                    calls.clear()
+                    non_empty = {
+                        "listen": ":443",
+                        "tls": {"cert": "/c", "key": "/k"},
+                        "auth": {"type": "userpass", "userpass": {"alice": "a-pw"}},
+                    }
+                    st_r, resp_r = req("/api/config", "PUT", {"config": non_empty, "restart": True})
+                    self.assertEqual(st_r, 200)
+                    self.assertEqual(resp_r["restart"]["active"], "active")
+                    self.assertTrue(any(c[:2] == ["systemctl", "restart"] for c in calls))
+
+                # enforce_user_limits при отключении единственного пользователя тоже вызывает stop
+                calls.clear()
+                hy_server.update_user_meta(p_obj, "alice", {"expires_at": "2020-01-01"})
+                with patch.object(hy_server, "run", side_effect=fake_run), \
+                     patch.object(hy_server, "stats_call", return_value={}):
+                    res_lim = hy_server.enforce_user_limits(
+                        p_obj, now_utc=datetime(2026, 12, 27, tzinfo=timezone.utc), restart=True
+                    )
+                self.assertEqual(res_lim["disabled"], ["alice"])
+                self.assertTrue(any(c[:2] == ["systemctl", "stop"] for c in calls))
+                self.assertFalse(any(c[:2] == ["systemctl", "restart"] for c in calls))
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 if __name__ == "__main__":

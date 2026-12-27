@@ -1962,7 +1962,9 @@ async function commitUsersChange(mutateFn, okMsgRu, okMsgEn) {
     S.busy = false;
     renderBody();
     const rs = r.restart;
-    if (rs && rs.code) {
+    if (rs && rs.stopped_empty && !rs.code) {
+      toast(tr(okMsgRu, okMsgEn) + tr(' — служба Hysteria остановлена (нет активных пользователей)', ' — Hysteria service stopped (no active users)'), 'ok');
+    } else if (rs && rs.code) {
       toast(tr('Ошибка рестарта: ', 'Restart error: ') + (rs.out || ''), 'err');
     } else {
       const suffix = rs && rs.active ? ` (${tr('сервис: ', 'service: ')}${rs.active})` : '';
@@ -2071,7 +2073,6 @@ function renderUsers() {
           h('button', { class: 'btn sm', type: 'button', onclick: () => openClientCfg(cur) }, tr('Конфиг', 'Config')), ' ',
           h('button', { class: 'btn sm', type: 'button', onclick: () => openUserMeta(cur, false) }, tr('Параметры', 'Settings')), ' ',
           h('button', { class: 'btn sm bad icon', type: 'button', disabled: S.busy, title: tr('Удалить', 'Delete'), onclick: () => {
-            if (activeNames.length <= 1) return toast(tr('Нельзя удалить единственного активного пользователя', 'Cannot delete the only active user'), 'err');
             if (!confirm(tr('Удалить пользователя ', 'Delete user ') + cur + '?')) return;
             commitUsersChange(
               () => { delete users[cur]; },
@@ -2098,6 +2099,12 @@ function renderUsers() {
             } catch (e) { toast(e.message, 'err'); }
           } }, '✕'))));
     });
+    if (!tbody.childNodes.length) {
+      const emptyMsg = (!activeNames.length && !disabledNames.length)
+        ? tr('Нет активных пользователей — добавьте пользователя ниже, чтобы запустить Hysteria 2', 'No active users — add a user below to start Hysteria 2')
+        : tr('Пользователи по фильтру не найдены', 'No users match the filter');
+      tbody.append(h('tr', {}, h('td', { colspan: '3', style: 'text-align:center;color:var(--mut);padding:20px 12px' }, emptyMsg)));
+    }
   };
   search.oninput = () => { S.userSearch = search.value; paintRows(); };
   paintRows();
@@ -2112,7 +2119,7 @@ function renderUsers() {
     );
   };
   const nn = h('input', { type: 'text', disabled: S.busy, style: 'max-width:300px', placeholder: tr('новый пользователь', 'new username'), onkeydown: e => e.key === 'Enter' && addUser() });
-  const counters = [h('span', { class: 'pill ok' }, tr('активных: ', 'active: ') + activeNames.length)];
+  const counters = [h('span', { class: 'pill ' + (activeNames.length ? 'ok' : 'warn') }, tr('активных: ', 'active: ') + activeNames.length)];
   if (disabledNames.length) counters.push(h('span', { class: 'pill warn' }, tr('отключённых: ', 'disabled: ') + disabledNames.length));
   return h('div', { class: 'card' },
     h('div', { class: 'card-head' },
@@ -2141,7 +2148,11 @@ async function toggleUserState(u, disable) {
     S.usersMeta = r.users || {};
     S.needsRestart = false;
     renderBody();
-    toast(disable ? tr(`Пользователь ${u} отключён`, `User ${u} disabled`) : tr(`Пользователь ${u} включён`, `User ${u} enabled`));
+    if (r.restart && r.restart.stopped_empty) {
+      toast(tr(`Пользователь ${u} отключён — служба Hysteria остановлена (нет активных пользователей)`, `User ${u} disabled — Hysteria service stopped (no active users)`));
+    } else {
+      toast(disable ? tr(`Пользователь ${u} отключён`, `User ${u} disabled`) : tr(`Пользователь ${u} включён`, `User ${u} enabled`));
+    }
   } catch (e) { toast(e.message, 'err'); }
 }
 
@@ -3514,7 +3525,11 @@ async function save(restart) {
     const r = await api('/api/config', 'PUT', { config: S.cfg, restart });
     S.raw = r.raw; S.needsRestart = !restart; S.exists = true;
     setDirty(false);
-    if (restart) { const a = r.restart; toast(a.code ? tr('Ошибка рестарта: ', 'Restart error: ') + a.out : tr('Сохранено, сервис: ', 'Saved, service: ') + a.active, a.code ? 'err' : 'ok'); }
+    if (restart) {
+      const a = r.restart;
+      if (a && a.stopped_empty && !a.code) toast(tr('Сохранено — служба Hysteria остановлена (нет активных пользователей)', 'Saved — Hysteria service stopped (no active users)'), 'ok');
+      else toast(a.code ? tr('Ошибка рестарта: ', 'Restart error: ') + a.out : tr('Сохранено, сервис: ', 'Saved, service: ') + a.active, a.code ? 'err' : 'ok');
+    }
     else toast(tr('Сохранено без перезапуска. Нажмите «Сохранить и применить», чтобы изменения вступили в силу.', 'Saved without restart. Click Save & apply to take effect.'));
   } catch (e) { toast(e.message, 'err'); }
   S.busy = false;

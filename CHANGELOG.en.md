@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.7.1
+- **Allow deleting and disabling the last user:** removed the restriction preventing deletion or disabling of the sole active `userpass` user.
+- **Clean empty-userpass handling for Hysteria 2:** since Hysteria 2 itself refuses to start with an empty `auth.userpass` map, the panel now persists `userpass: {}`, stops `hysteria-server` (`systemctl stop`) when 0 active users remain, and automatically starts it again once a user is added or re-enabled. Manual start/restart while empty returns a clear `422` message.
+
 ## 1.7.0
 - **Distinct layout-level design systems:** added a desktop-only global `.shell-bar` (`> 780px`, hidden on mobile to prevent double headers) while keeping the default **Fluent 2 Design** visually unchanged:
   - **Carbon Design System:** jet-black `#161616` global header, strict `0px` corners, flat KPI tiles with `2px` gaps, light `#ffffff` / `#f4f4f4` surfaces (`#161616` / `#262626` dark), light-weight display heading, and shaded table headers.

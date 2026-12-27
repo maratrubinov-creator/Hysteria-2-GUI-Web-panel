@@ -717,48 +717,6 @@ a{color:var(--acc)}
 :root[data-ds="atlassian"][data-mode="light"] .shell-mark{background:#1868db;color:#fff}
 :root[data-ds="atlassian"][data-mode="light"] .btn.pri{background:#1868db;border-color:#1868db}
 
-/* ───────── Компактный режим плотности (data-density="compact") ───────── */
-:root[data-density="compact"] .app{grid-template-columns:204px 1fr}
-:root[data-density="compact"] nav{padding:8px 8px 8px}
-:root[data-density="compact"] nav a{padding:3.5px 10px;font-size:12.5px}
-:root[data-density="compact"] main{padding:0 16px 24px}
-:root[data-density="compact"] .top{margin:0 -16px 12px;padding:8px 16px}
-:root[data-density="compact"] .top h2{font-size:18px}
-:root[data-density="compact"] .card{padding:13px 16px;margin-bottom:10px}
-:root[data-density="compact"] .card-head{margin-bottom:10px}
-:root[data-density="compact"] .card-foot{margin-top:10px;padding-top:10px}
-:root[data-density="compact"] .kpi-grid{gap:8px;margin-bottom:10px}
-:root[data-density="compact"][data-ds="carbon"] .kpi-grid{gap:2px}
-:root[data-density="compact"][data-ds="fluent1"] .kpi-grid{gap:0}
-:root[data-density="compact"] .kpi{padding:10px 12px}
-:root[data-density="compact"] .kpi-val{font-size:18px;min-height:24px}
-:root[data-density="compact"] .health-bar{padding:7px 12px;margin-bottom:10px;gap:8px 16px;font-size:12px}
-:root[data-density="compact"] .f{padding:8px 0;grid-template-columns:204px 1fr;gap:6px 16px}
-:root[data-density="compact"] input[type=text],
-:root[data-density="compact"] input[type=number],
-:root[data-density="compact"] input[type=password],
-:root[data-density="compact"] input[type=date],
-:root[data-density="compact"] select,
-:root[data-density="compact"] textarea{padding:5px 9px;font-size:13px}
-:root[data-density="compact"] .btn{padding:4px 11px;font-size:12.5px}
-:root[data-density="compact"] .btn.sm{padding:3px 8px;font-size:11.5px}
-:root[data-density="compact"] th,
-:root[data-density="compact"] td{padding:6px 8px;font-size:12.5px}
-:root[data-density="compact"] .modal-head{padding:12px 16px 10px}
-:root[data-density="compact"] .modal-body{padding:12px 16px}
-:root[data-density="compact"] .modal-foot{padding:9px 16px}
-@media(min-width:781px){
-  :root[data-density="compact"][data-ds="carbon"] .app,
-  :root[data-density="compact"][data-ds="fluent1"] .app{grid-template-rows:42px 1fr}
-  :root[data-density="compact"] .shell-bar{height:42px}
-  :root[data-density="compact"][data-ds="carbon"] nav,
-  :root[data-density="compact"][data-ds="fluent1"] nav{top:42px;height:calc(100vh - 42px)}
-  :root[data-density="compact"][data-ds="carbon"] .top,
-  :root[data-density="compact"][data-ds="fluent1"] .top{top:42px}
-  :root[data-density="compact"][data-ds="atlassian"] nav{top:42px}
-  :root[data-density="compact"][data-ds="atlassian"] nav a{height:36px;font-size:12.5px}
-  :root[data-density="compact"][data-ds="atlassian"] .top{margin:0 0 12px;padding:2px 0 8px}
-}
 nav{
   background:var(--nav-bg);
   backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
@@ -1260,6 +1218,65 @@ pre{
 .burger{display:none;flex:0 0 auto;min-width:34px;height:34px;padding:4px 8px;font-size:17px;line-height:1}
 .nav-backdrop{display:none}
 
+/* ───────── Обычный (широкий) режим плотности (data-density="normal") ───────── */
+:root[data-density="normal"] nav{padding:16px 12px 14px;gap:3px}
+:root[data-density="normal"] nav a{padding:9px 14px;font-size:13.5px;gap:11px}
+:root[data-density="normal"] nav a .nav-ic{flex:0 0 18px;width:18px;height:18px}
+:root[data-density="normal"] .card{padding:26px 30px;margin-bottom:22px}
+:root[data-density="normal"] .card h3{font-size:17px}
+:root[data-density="normal"] .card .sub{font-size:13.5px;margin-bottom:18px}
+:root[data-density="normal"] .card-head{margin-bottom:18px}
+:root[data-density="normal"] .card-foot{margin-top:20px;padding-top:16px;gap:10px}
+:root[data-density="normal"] .kpi-grid{gap:16px;margin-bottom:22px}
+:root[data-density="normal"][data-ds="carbon"] .kpi-grid{gap:2px}
+:root[data-density="normal"][data-ds="fluent1"] .kpi-grid{gap:0}
+:root[data-density="normal"] .kpi{padding:20px 22px}
+:root[data-density="normal"] .kpi-lbl{font-size:13px;margin-bottom:8px}
+:root[data-density="normal"] .kpi-val{font-size:26px;min-height:34px}
+:root[data-density="normal"] .kpi-sub{font-size:12.5px;margin-top:6px}
+:root[data-density="normal"] .health-bar{padding:14px 20px;margin-bottom:20px;gap:14px 28px;font-size:13px}
+:root[data-density="normal"] .f{padding:17px 0;gap:10px 28px}
+:root[data-density="normal"] .f label{padding-top:10px;font-size:13.5px}
+:root[data-density="normal"] input[type=text],
+:root[data-density="normal"] input[type=number],
+:root[data-density="normal"] input[type=password],
+:root[data-density="normal"] input[type=date],
+:root[data-density="normal"] select,
+:root[data-density="normal"] textarea{padding:10px 14px;font-size:14px}
+:root[data-density="normal"] .btn{padding:9px 18px;font-size:13.5px}
+:root[data-density="normal"] .btn.sm{padding:6px 12px;font-size:12.5px}
+:root[data-density="normal"] .btn.icon{min-width:34px;height:34px}
+:root[data-density="normal"] .seg button{padding:7px 15px;font-size:13.5px}
+:root[data-density="normal"] th,
+:root[data-density="normal"] td{padding:14px 14px;font-size:13.5px}
+:root[data-density="normal"] th{font-size:12.5px}
+:root[data-density="normal"] .pill{padding:3px 11px;font-size:12.5px}
+:root[data-density="normal"] .modal{max-width:620px}
+:root[data-density="normal"] .modal.wide{max-width:820px}
+:root[data-density="normal"] .modal-head{padding:22px 26px 16px}
+:root[data-density="normal"] .modal-body{padding:22px 26px}
+:root[data-density="normal"] .modal-foot{padding:16px 26px}
+@media(min-width:781px){
+  :root[data-density="normal"] .app{grid-template-columns:260px 1fr}
+  :root[data-density="normal"][data-ds="atlassian"] .app{display:block}
+  :root[data-density="normal"] main{padding:0 34px 48px}
+  :root[data-density="normal"] .top{margin:0 -34px 24px;padding:18px 34px}
+  :root[data-density="normal"] .top h2{font-size:26px}
+  :root[data-density="normal"][data-ds="carbon"] .top h2{font-size:32px}
+  :root[data-density="normal"] .f{grid-template-columns:264px 1fr}
+  :root[data-density="normal"][data-ds="carbon"] .app,
+  :root[data-density="normal"][data-ds="fluent1"] .app{grid-template-rows:54px 1fr}
+  :root[data-density="normal"] .shell-bar{height:54px;padding:0 24px}
+  :root[data-density="normal"][data-ds="carbon"] nav,
+  :root[data-density="normal"][data-ds="fluent1"] nav{top:54px;height:calc(100vh - 54px)}
+  :root[data-density="normal"][data-ds="carbon"] .top,
+  :root[data-density="normal"][data-ds="fluent1"] .top{top:54px}
+  :root[data-density="normal"][data-ds="atlassian"] nav{top:54px;padding:0 20px}
+  :root[data-density="normal"][data-ds="atlassian"] nav a{height:48px;padding:0 11px;font-size:13px}
+  :root[data-density="normal"][data-ds="atlassian"] main{max-width:1380px;margin:0 auto;padding:18px 28px 48px}
+  :root[data-density="normal"][data-ds="atlassian"] .top{margin:0 0 20px;padding:6px 0 14px}
+}
+
 @media(max-width:780px){
   .app{grid-template-columns:1fr}
   .burger{display:inline-flex}
@@ -1383,10 +1400,10 @@ function setDesignSystem(ds) {
   render();
 }
 function applyDensity(d) {
-  document.documentElement.dataset.density = d === 'compact' ? 'compact' : 'normal';
+  document.documentElement.dataset.density = d === 'normal' ? 'normal' : 'compact';
 }
 function setDensity(d) {
-  S.density = d === 'compact' ? 'compact' : 'normal';
+  S.density = d === 'normal' ? 'normal' : 'compact';
   applyDensity(S.density);
   try { localStorage.setItem('hy2_density', S.density); } catch (e) {}
   render();
@@ -1462,7 +1479,7 @@ const S = {
   lang: (() => { try { return localStorage.getItem('hy2_lang') === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; } })(),
   theme: (() => { try { const v = localStorage.getItem('hy2_theme'); return (v === 'light' || v === 'dark') ? v : 'auto'; } catch (e) { return 'auto'; } })(),
   ds: (() => { try { return validDs(localStorage.getItem('hy2_ds')); } catch (e) { return 'fluent2'; } })(),
-  density: (() => { try { return localStorage.getItem('hy2_density') === 'compact' ? 'compact' : 'normal'; } catch (e) { return 'normal'; } })(),
+  density: (() => { try { return localStorage.getItem('hy2_density') === 'normal' ? 'normal' : 'compact'; } catch (e) { return 'compact'; } })(),
 };
 applyDesignSystem(S.ds);
 applyDensity(S.density);
@@ -3434,8 +3451,9 @@ async function viewSettings(m) {
       h('label', {}, tr('Плотность интерфейса', 'Interface density')),
       h('div', {},
         h('div', { class: 'seg' },
-          h('button', { class: S.density === 'normal' ? 'on' : '', type: 'button', onclick: () => setDensity('normal') }, tr('Обычный', 'Normal')),
-          h('button', { class: S.density === 'compact' ? 'on' : '', type: 'button', onclick: () => setDensity('compact') }, tr('Компактный', 'Compact'))))),
+          h('button', { class: S.density === 'compact' ? 'on' : '', type: 'button', onclick: () => setDensity('compact') }, tr('Компактный', 'Compact')),
+          h('button', { class: S.density === 'normal' ? 'on' : '', type: 'button', onclick: () => setDensity('normal') }, tr('Обычный', 'Normal'))),
+        h('div', { class: 'hint' }, tr('По умолчанию — «Компактный» (текущая плотная компоновка). «Обычный» — шире и просторнее: увеличенные отступы, поля, кнопки и строки таблиц.', 'Compact is the default dense layout. Normal is wider and roomier with larger padding, inputs, buttons, and table rows.')))),
     h('div', { style: 'padding-top:13px;border-top:1px solid var(--stroke)' },
       h('div', { style: 'font-weight:600;font-size:13px;color:var(--tx);margin-bottom:10px' }, tr('Дизайн-система', 'Design system')),
       h('div', { class: 'ds-grid' }, DESIGN_SYSTEMS.map(ds => {
@@ -3565,7 +3583,7 @@ function openCommandPalette() {
     { icon: 'main', label: tr('Сбросить настройки (профили)', 'Reset defaults (presets)'), hint: tr('Действие', 'Action'), search: 'reset preset defaults сброс профиль базовые рекомендуемые', run: () => { closeModal(); setNavOpen(false); openResetPresetModal(); } },
     { icon: 'settings', label: tr('Сменить тему оформления', 'Toggle theme'), hint: tr('Действие', 'Action'), search: 'theme dark light auto тема светлая тёмная', run: () => { closeModal(); toggleThemeQuick(); } },
     { icon: 'settings', label: tr('Сменить язык (RU / EN)', 'Switch language (RU / EN)'), hint: tr('Действие', 'Action'), search: 'lang language ru en язык русский english', run: () => { closeModal(); setLang(S.lang === 'ru' ? 'en' : 'ru'); } },
-    { icon: 'settings', label: S.density === 'compact' ? tr('Плотность: Обычный', 'Density: Normal') : tr('Плотность: Компактный', 'Density: Compact'), hint: tr('Вид', 'Layout'), search: 'density compact normal плотность компактный обычный', run: () => { closeModal(); setDensity(S.density === 'compact' ? 'normal' : 'compact'); } },
+    { icon: 'settings', label: S.density === 'normal' ? tr('Плотность: Компактный', 'Density: Compact') : tr('Плотность: Обычный', 'Density: Normal'), hint: tr('Вид', 'Layout'), search: 'density compact normal плотность компактный обычный', run: () => { closeModal(); setDensity(S.density === 'normal' ? 'compact' : 'normal'); } },
     ...DESIGN_SYSTEMS.map(ds => ({
       icon: 'settings',
       label: tr('Стиль: ', 'Style: ') + ds.name,

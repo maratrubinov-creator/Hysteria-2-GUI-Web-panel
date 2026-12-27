@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.7.2
+- **Compact density is now the default:** the current dense Fluent 2 Design layout is now selected by default (`data-density="compact"`).
+- **Normal density is now wider and roomier:** larger sidebar (`260px`), form label column (`264px`), card/modal/KPI padding, table row height, inputs, buttons, and a wider `1380px` container in Atlassian layout.
+
 ## 1.7.1
 - **Allow deleting and disabling the last user:** removed the restriction preventing deletion or disabling of the sole active `userpass` user.
 - **Clean empty-userpass handling for Hysteria 2:** since Hysteria 2 itself refuses to start with an empty `auth.userpass` map, the panel now persists `userpass: {}`, stops `hysteria-server` (`systemctl stop`) when 0 active users remain, and automatically starts it again once a user is added or re-enabled. Manual start/restart while empty returns a clear `422` message.

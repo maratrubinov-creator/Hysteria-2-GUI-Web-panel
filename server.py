@@ -6,6 +6,7 @@
 """
 import argparse
 import base64
+import copy
 import hashlib
 import hmac
 import io
@@ -41,7 +42,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -180,7 +181,7 @@ class Panel:
         self._update_cache = (0.0, None)
         self._alert_sent = {}
         self.panel_service = "hy2-panel.service"
-        self.data = dict(DEFAULT_PANEL)
+        self.data = copy.deepcopy(DEFAULT_PANEL)
         self.first_password = None
         self.load()
 
@@ -347,8 +348,11 @@ def sync_panel_cert_pin(panel: Panel, cert_path: str) -> dict:
     return info
 
 
-def build_default_hy_config(panel: Panel) -> dict:
-    """Формирует изначальный конфиг Hysteria 2 (как в v0.3.0), сохраняя пользователей и статистику."""
+def build_default_hy_config(panel: Panel, preset: str = "basic") -> dict:
+    """Формирует базовый ('basic') или рекомендуемый ('recommended', защита v0.6+) конфиг Hysteria 2."""
+    p_name = str(preset or "basic").strip().lower()
+    if p_name not in ("basic", "recommended"):
+        raise ValueError("Неизвестный пресет (допустимо: basic, recommended)")
     cur, _, _ = read_hy_config(panel)
     if not isinstance(cur, dict):
         cur = {}
@@ -381,13 +385,27 @@ def build_default_hy_config(panel: Panel) -> dict:
     else:
         traffic_stats = {"listen": "127.0.0.1:9999", "secret": secrets.token_urlsafe(15)}
 
-    return {
+    tls_cfg = {"cert": cert, "key": key}
+    out = {
         "listen": ":443",
-        "tls": {"cert": cert, "key": key},
+        "tls": tls_cfg,
         "auth": {"type": "userpass", "userpass": users},
         "masquerade": {"type": "proxy", "proxy": {"url": f"https://{masq_host}", "rewriteHost": True}},
         "trafficStats": traffic_stats,
     }
+    if p_name == "recommended":
+        tls_cfg["sniGuard"] = "dns-san"
+        out["sniff"] = {"enable": True, "timeout": "2s", "rewriteDomain": False}
+        out["acl"] = {
+            "inline": [
+                "reject(127.0.0.0/8)",
+                "reject(::1/128)",
+                "reject(169.254.0.0/16)",
+                "reject(fe80::/10)",
+                "direct(all)",
+            ]
+        }
+    return out
 
 
 def clean(obj):
@@ -2147,6 +2165,14 @@ class Handler(BaseHTTPRequestHandler):
                 "traffic": stats_call(p, "/traffic"),
                 "online": stats_call(p, "/online"),
             })
+        if u.path == "/api/stats/history":
+            rng = q.get("range", ["24h"])[0].strip().lower() or "24h"
+            try:
+                return self.send_json(get_traffic_history(p, rng))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+        if u.path == "/api/system":
+            return self.send_json(system_health(p))
         if u.path == "/api/uri":
             uri = build_uri(p, q.get("user", [""])[0])
             return self.send_json({"uri": uri})
@@ -2317,7 +2343,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._apply_config(raw, bool(data.get("restart")))
 
         if path == "/api/config/reset" and method == "POST":
-            new_cfg = build_default_hy_config(p)
+            preset = str(data.get("preset") or "basic").strip().lower()
+            try:
+                new_cfg = build_default_hy_config(p, preset=preset)
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 422)
             raw = dump_yaml(new_cfg)
 
             def _sync_after_reset(res):
@@ -2327,7 +2357,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._apply_config(
                 raw,
                 bool(data.get("restart")),
-                extra={"config": new_cfg},
+                extra={"config": new_cfg, "preset": preset},
                 on_success=_sync_after_reset,
             )
 
@@ -2561,6 +2591,7 @@ def public_users_meta(panel: Panel, now_utc: datetime = None) -> dict:
                 "disabled": bool(m.get("disabled")),
                 "quota_gb": quota_gb,
                 "used_bytes": used_bytes,
+                "quota_reset_day": int(m.get("quota_reset_day") or 0),
                 "expires_at": expires_at,
                 "sub_token": str(m.get("sub_token") or ""),
                 "expired": bool(expires_at and _valid_date(expires_at) and expires_at < today),
@@ -2594,6 +2625,15 @@ def update_user_meta(panel: Panel, user: str, payload: dict) -> dict:
             if q < 0 or q > 1_000_000:
                 raise ValueError("Лимит трафика должен быть от 0 до 1 000 000 ГБ")
             entry["quota_gb"] = round(q, 3)
+        if "quota_reset_day" in payload:
+            raw_d = payload["quota_reset_day"]
+            try:
+                rd = int(0 if raw_d in ("", None) else raw_d)
+            except (TypeError, ValueError):
+                raise ValueError("День автосброса должен быть целым числом от 0 до 28")
+            if not (0 <= rd <= 28):
+                raise ValueError("День автосброса должен быть от 0 до 28")
+            entry["quota_reset_day"] = rd
         if "expires_at" in payload:
             exp = str(payload["expires_at"] or "").strip()
             if exp and not _valid_date(exp):
@@ -2693,7 +2733,7 @@ def prepare_user_toggle(panel: Panel, user: str, disabled: bool):
 
 
 def enforce_user_limits(panel: Panel, now_utc: datetime = None, restart: bool = True) -> dict:
-    """Обновляет счётчики квот по loopback /traffic и отключает/кикает пользователей с превышенным лимитом или сроком."""
+    """Обновляет счётчики трафика всех пользователей, выполняет месячный автосброс и отключает нарушителей."""
     cfg, _, exists = read_hy_config(panel)
     if not exists or not isinstance(cfg, dict):
         return {"disabled": [], "kicked": []}
@@ -2701,28 +2741,38 @@ def enforce_user_limits(panel: Panel, now_utc: datetime = None, restart: bool = 
     if auth.get("type") != "userpass":
         return {"disabled": [], "kicked": []}
     up = dict(auth.get("userpass") or {})
-    today = (now_utc or datetime.now(timezone.utc)).strftime("%Y-%m-%d")
-
-    with panel._lock:
-        um = panel.data.setdefault("users_meta", {})
-        has_quota = any(isinstance(m, dict) and float(m.get("quota_gb") or 0) > 0 for m in um.values())
-        has_exp = any(isinstance(m, dict) and bool(m.get("expires_at")) for m in um.values())
-    if not has_quota and not has_exp:
-        return {"disabled": [], "kicked": []}
+    dt_now = now_utc or datetime.now(timezone.utc)
+    today = dt_now.strftime("%Y-%m-%d")
+    ym = dt_now.strftime("%Y-%m")
 
     changed = False
-    if has_quota:
+    with panel._lock:
+        um = panel.data.setdefault("users_meta", {})
+        for u, m in um.items():
+            if not isinstance(m, dict):
+                continue
+            rd = int(m.get("quota_reset_day") or 0)
+            if 1 <= rd <= 28 and dt_now.day >= rd and m.get("last_reset_ym") != ym:
+                m["used_bytes"] = 0
+                m["last_reset_ym"] = ym
+                changed = True
+
+    if up:
         tr = stats_call(panel, "/traffic")
         if isinstance(tr, dict) and "error" not in tr:
             with panel._lock:
                 um = panel.data.setdefault("users_meta", {})
-                for u, m in um.items():
-                    if not isinstance(m, dict) or float(m.get("quota_gb") or 0) <= 0:
-                        continue
+                for u in up.keys():
                     row = tr.get(u)
                     if not isinstance(row, dict):
                         continue
                     live = int(row.get("tx") or 0) + int(row.get("rx") or 0)
+                    m = um.get(u)
+                    if not isinstance(m, dict):
+                        if live <= 0:
+                            continue
+                        m = {}
+                        um[u] = m
                     last = int(m.get("last_live_bytes") or 0)
                     delta = (live - last) if live >= last else live
                     if delta > 0 or live != last:
@@ -3004,6 +3054,164 @@ def check_health_alerts(panel: Panel, now_mono: float = None) -> list:
     return sent
 
 
+_HISTORY_BUCKET_SEC = 300
+_HISTORY_MAX_BUCKETS = 8640  # 30 дней с шагом 5 минут
+_HISTORY_RANGES = {
+    "24h": (24, 3600),
+    "7d": (28, 21600),
+    "30d": (30, 86400),
+}
+
+
+def _history_path(panel: Panel) -> Path:
+    return panel.dir / "traffic-history.json"
+
+
+def _load_history(panel: Panel) -> dict:
+    hp = _history_path(panel)
+    if hp.is_file():
+        try:
+            doc = json.loads(hp.read_text("utf-8"))
+            if isinstance(doc, dict) and isinstance(doc.get("buckets"), list):
+                return doc
+        except (OSError, ValueError):
+            pass
+    return {"has_last": False, "last_tx": 0, "last_rx": 0, "buckets": []}
+
+
+def _save_history(panel: Panel, doc: dict):
+    _atomic_write(_history_path(panel), json.dumps(doc, separators=(",", ":")), 0o600)
+
+
+def record_traffic_sample(panel: Panel, tr: dict = None, on: dict = None, now_ts: float = None) -> bool:
+    """Сохраняет 5-минутную дельту общего трафика и пиковый онлайн в traffic-history.json."""
+    if tr is None:
+        tr = stats_call(panel, "/traffic")
+    if not isinstance(tr, dict) or "error" in tr:
+        return False
+    if on is None:
+        on = stats_call(panel, "/online")
+    online_cnt = 0
+    if isinstance(on, dict) and "error" not in on:
+        online_cnt = sum(1 for v in on.values() if isinstance(v, (int, float)) and v > 0)
+    live_tx = sum(max(0, int(v.get("tx") or 0)) for v in tr.values() if isinstance(v, dict))
+    live_rx = sum(max(0, int(v.get("rx") or 0)) for v in tr.values() if isinstance(v, dict))
+    ts = int(time.time() if now_ts is None else now_ts)
+    b_ts = (ts // _HISTORY_BUCKET_SEC) * _HISTORY_BUCKET_SEC
+    with panel._lock:
+        doc = _load_history(panel)
+        has_last = bool(doc.get("has_last"))
+        last_tx = int(doc.get("last_tx") or 0)
+        last_rx = int(doc.get("last_rx") or 0)
+        if not has_last:
+            tx_d, rx_d = 0, 0
+        else:
+            tx_d = (live_tx - last_tx) if live_tx >= last_tx else live_tx
+            rx_d = (live_rx - last_rx) if live_rx >= last_rx else live_rx
+        doc["has_last"] = True
+        doc["last_tx"] = live_tx
+        doc["last_rx"] = live_rx
+        buckets = doc.setdefault("buckets", [])
+        if buckets and isinstance(buckets[-1], list) and int(buckets[-1][0]) == b_ts:
+            buckets[-1][1] = int(buckets[-1][1]) + tx_d
+            buckets[-1][2] = int(buckets[-1][2]) + rx_d
+            buckets[-1][3] = max(int(buckets[-1][3]), online_cnt)
+        else:
+            buckets.append([b_ts, tx_d, rx_d, online_cnt])
+        if len(buckets) > _HISTORY_MAX_BUCKETS:
+            doc["buckets"] = buckets[-_HISTORY_MAX_BUCKETS:]
+        _save_history(panel, doc)
+    return True
+
+
+def get_traffic_history(panel: Panel, range_key: str = "24h", now_ts: float = None) -> dict:
+    """Агрегирует 5-минутные корзины трафика в ряд для SVG-графика."""
+    rk = (range_key or "24h").strip().lower()
+    if rk not in _HISTORY_RANGES:
+        raise ValueError("Неизвестный диапазон (допустимо: 24h, 7d, 30d)")
+    count, step = _HISTORY_RANGES[rk]
+    ts = int(time.time() if now_ts is None else now_ts)
+    end_b = (ts // step) * step
+    start_b = end_b - (count - 1) * step
+    points = [{"ts": start_b + i * step, "tx": 0, "rx": 0, "online": 0} for i in range(count)]
+    with panel._lock:
+        doc = _load_history(panel)
+        buckets = list(doc.get("buckets") or [])
+    for row in buckets:
+        if not isinstance(row, list) or len(row) < 4:
+            continue
+        b_ts, tx_v, rx_v, on_v = int(row[0]), int(row[1]), int(row[2]), int(row[3])
+        if b_ts < start_b:
+            continue
+        idx = (b_ts - start_b) // step
+        if 0 <= idx < count:
+            points[idx]["tx"] += max(0, tx_v)
+            points[idx]["rx"] += max(0, rx_v)
+            points[idx]["online"] = max(points[idx]["online"], max(0, on_v))
+    return {
+        "range": rk,
+        "step_sec": step,
+        "points": points,
+        "total_tx": sum(pt["tx"] for pt in points),
+        "total_rx": sum(pt["rx"] for pt in points),
+        "peak_online": max((pt["online"] for pt in points), default=0),
+    }
+
+
+def system_health(panel: Panel) -> dict:
+    """Возвращает нагрузку CPU, использование RAM, аптайм ОС и статус Caddy/таймера."""
+    load_1 = load_5 = load_15 = None
+    ram_total_mb = ram_used_mb = ram_pct = None
+    uptime_sec = None
+    try:
+        parts = Path("/proc/loadavg").read_text("utf-8").split()
+        if len(parts) >= 3:
+            load_1, load_5, load_15 = float(parts[0]), float(parts[1]), float(parts[2])
+    except (OSError, ValueError):
+        pass
+    try:
+        mem = {}
+        for line in Path("/proc/meminfo").read_text("utf-8").splitlines():
+            if ":" in line:
+                k, v = line.split(":", 1)
+                toks = v.strip().split()
+                if toks and toks[0].isdigit():
+                    mem[k.strip()] = int(toks[0])
+        total_kb = mem.get("MemTotal")
+        avail_kb = mem.get("MemAvailable")
+        if avail_kb is None and total_kb:
+            avail_kb = mem.get("MemFree", 0) + mem.get("Buffers", 0) + mem.get("Cached", 0)
+        if total_kb and avail_kb is not None and total_kb > 0:
+            used_kb = max(0, total_kb - avail_kb)
+            ram_total_mb = round(total_kb / 1024)
+            ram_used_mb = round(used_kb / 1024)
+            ram_pct = min(100, round(used_kb * 100 / total_kb))
+    except (OSError, ValueError):
+        pass
+    try:
+        parts = Path("/proc/uptime").read_text("utf-8").split()
+        if parts:
+            uptime_sec = int(float(parts[0]))
+    except (OSError, ValueError):
+        pass
+    code_c, out_c = run(["systemctl", "is-active", "--", "caddy.service"], 5)
+    caddy_state = out_c.splitlines()[0].strip() if (out_c and code_c != 127) else "unknown"
+    code_t, out_t = run(["systemctl", "is-active", "--", "hy2-domain-tls.timer"], 5)
+    timer_state = out_t.splitlines()[0].strip() if (out_t and code_t != 127) else "unknown"
+    return {
+        "cpu_cores": os.cpu_count() or 1,
+        "load_1": load_1,
+        "load_5": load_5,
+        "load_15": load_15,
+        "ram_total_mb": ram_total_mb,
+        "ram_used_mb": ram_used_mb,
+        "ram_pct": ram_pct,
+        "uptime_sec": uptime_sec,
+        "caddy": caddy_state,
+        "tls_timer": timer_state,
+    }
+
+
 def start_limit_watcher(panel: Panel):
     def _loop():
         while True:
@@ -3011,6 +3219,7 @@ def start_limit_watcher(panel: Panel):
             try:
                 if system_busy(panel):
                     continue
+                record_traffic_sample(panel)
                 enforce_user_limits(panel)
                 check_health_alerts(panel)
             except Exception:

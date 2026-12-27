@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.2.0
+- **Basic & Recommended default presets (`POST /api/config/reset`):** replaced the raw reset confirm with a Fluent 2 profile picker offering **Basic (minimal)** (`:443`, domain cert, `masquerade proxy`) and **Recommended (v0.6+ hardening)** (adding `tls.sniGuard: dns-san`, `sniff: enable`, and anti-SSRF `acl.inline`: `reject(127.0.0.0/8)`, `reject(::1/128)`, `reject(169.254.0.0/16)`, `reject(fe80::/10)`, `direct(all)`). Trusted Caddy domain TLS is preserved in both presets.
+- **Traffic history SVG chart & live speed (`GET /api/stats/history`):** records 5-minute delta buckets into `traffic-history.json` (up to 30 days, handling Hysteria restarts cleanly). *Overview* now renders a CSP-safe DOM-built SVG chart (`24h | 7d | 30d`) and live `↑/↓` throughput in the traffic KPI card.
+- **Server health strip (`GET /api/system`):** shows CPU load/vCPU, RAM usage with progress bar, OS uptime, and `caddy.service` state on *Overview*.
+- **Persistent user traffic & monthly auto-reset:** tracks `used_bytes` for all active `userpass` users across Hysteria restarts, and adds `quota_reset_day` (`1–28`, `0` = manual) with a `Reset: day N` badge.
+- **Panel isolation fix:** `Panel.__init__()` now uses `copy.deepcopy(DEFAULT_PANEL)` so nested `users_meta` / `alerts` dicts are never shared across instances.
+- Added `test_18_presets_history_system_and_autoreset`, refreshed screenshots, and updated docs.
+
 ## 1.1.1
 - **ASCII validation for `trafficStats.secret`:** added server-side validation in `validate()` plus friendly non-ASCII error handling in `stats_call()` / `stats_kick()` (preventing `UnicodeEncodeError: 'latin-1' codec`), UI hint in *Statistics*, and unit tests in `tests/test_api.py`.
 - **Always-on live statistics:** *Overview* now automatically refreshes `/api/stats` every 5 seconds with a subtle `● 5s` indicator, overlap protection, and automatic pause/resume on `visibilitychange` (removing the manual toggle).

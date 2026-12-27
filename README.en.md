@@ -108,7 +108,7 @@ flowchart LR
 
 | Area | Highlights |
 | --- | --- |
-| **Interface** | Fluent 2 Design (**Auto / Light / Dark** theme switcher), full **RU / EN** localization, mobile **burger drawer**, modal dialogs, **`Ctrl+K` quick jump**, and **`Ctrl+S` save** |
+| **Interface** | **4 design systems** (**Fluent 2** default, **Fluent Design**, **Carbon**, **Atlassian**), **Auto / Light / Dark** themes, full **RU / EN** localization, mobile **burger drawer**, **`Ctrl+K` quick jump**, and **`Ctrl+S` save** |
 | **Overview** | 4 KPI cards, live throughput `↑/↓` (5s), **SVG traffic chart** (`24h / 7d / 30d`), **server health** (CPU/RAM/Uptime/Caddy), TLS expiry & `hy2-domain-tls.timer`, manual **Sync TLS**, traffic counter reset, session **Kick**, and self-test (`POST /api/test`) |
 | **Users** | Search by username/note, masked passwords with `👁` toggle, **bulk import/export**, **persistent traffic usage**, **quotas (GB)**, **monthly auto-reset**, and expiration dates |
 | **Clients** | `hysteria2://` URIs, **Share Access** dialog, offline **QR codes**, downloadable configs (`Hysteria 2 .yaml`, `v2rayN/v2rayNG .json`, `sing-box .json`), and **subscription URLs** (`/<key>/sub/<token>?format=base64\|uri\|hysteria\|xray\|singbox`) |

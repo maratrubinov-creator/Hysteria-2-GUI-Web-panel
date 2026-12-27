@@ -18,6 +18,7 @@ import secrets
 import shlex
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tarfile
@@ -42,7 +43,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -72,7 +73,15 @@ DEFAULT_PANEL = {
     "password_hash": "",
     "secret": "",
     "users_meta": {},
-    "alerts": {"enabled": False, "bot_token": "", "chat_id": "", "tls_warn_days": 14},
+    "totp_secret": "",
+    "alerts": {
+        "enabled": False,
+        "bot_token": "",
+        "chat_id": "",
+        "tls_warn_days": 14,
+        "notify_login_lock": True,
+        "notify_quota": True,
+    },
 }
 
 DEFAULT_HY_CONFIG = {
@@ -180,6 +189,7 @@ class Panel:
         self.trust_proxy = False
         self._update_cache = (0.0, None)
         self._alert_sent = {}
+        self._pending_totp = ""
         self.panel_service = "hy2-panel.service"
         self.data = copy.deepcopy(DEFAULT_PANEL)
         self.first_password = None
@@ -202,7 +212,14 @@ class Panel:
                 self.data["users_meta"] = {}
                 changed = True
             if not isinstance(self.data.get("alerts"), dict):
-                self.data["alerts"] = {"enabled": False, "bot_token": "", "chat_id": "", "tls_warn_days": 14}
+                self.data["alerts"] = {
+                    "enabled": False,
+                    "bot_token": "",
+                    "chat_id": "",
+                    "tls_warn_days": 14,
+                    "notify_login_lock": True,
+                    "notify_quota": True,
+                }
                 changed = True
             if changed:
                 self.save()
@@ -2182,6 +2199,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"users": public_users_meta(p)})
         if u.path == "/api/alerts":
             return self.send_json(public_alerts(p))
+        if u.path == "/api/2fa":
+            with p._lock:
+                enabled = bool(str(p.data.get("totp_secret") or "").strip())
+            return self.send_json({"enabled": enabled})
+        if u.path == "/api/audit":
+            try:
+                limit = max(1, min(int(q.get("limit", ["50"])[0]), _AUDIT_MAX))
+            except ValueError:
+                return self.send_json({"error": "bad limit"}, 400)
+            return self.send_json({"items": get_audit_log(p, limit)})
         if u.path == "/api/qr":
             uri = build_uri(p, q.get("user", [""])[0])
             if not uri:
@@ -2307,13 +2334,51 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "Слишком много попыток, подождите минуту"}, 429)
             if verify_password(str(data.get("password", "")), p.data["password_hash"]):
                 with p._lock:
+                    totp_sec = str(p.data.get("totp_secret") or "").strip()
+                if totp_sec:
+                    totp_code = str(data.get("totp") or "").strip()
+                    if not totp_code:
+                        return self.send_json({"error": "Требуется код 2FA", "totp_required": True}, 401)
+                    if not _verify_totp(totp_sec, totp_code):
+                        locked_now = False
+                        with p._lock:
+                            cnt, until, _ = p.lock_fail.get(ip, (0, 0, now))
+                            cnt += 1
+                            locked_now = cnt == 5
+                            p.lock_fail[ip] = (cnt, now + 60 if cnt >= 5 else 0, now)
+                        if locked_now:
+                            append_audit(p, "login_locked", ip, "5 failed attempts (2FA)")
+                            _notify_event_async(
+                                p,
+                                "notify_login_lock",
+                                f"Hy2 Panel: вход временно заблокирован (5 неудачных попыток, IP {ip})",
+                                cooldown=300.0,
+                            )
+                        else:
+                            append_audit(p, "login_fail", ip, "bad 2FA code")
+                        time.sleep(0.6)
+                        return self.send_json({"error": "Неверный код 2FA", "totp_required": True}, 403)
+                with p._lock:
                     p.lock_fail.pop(ip, None)
+                append_audit(p, "login_ok", ip)
                 cookie = f"hy2s={p.make_token()}{self._cookie_attrs()}; Max-Age={SESSION_TTL}"
                 return self.send_json({"ok": True}, headers={"Set-Cookie": cookie})
+            locked_now = False
             with p._lock:
                 cnt, until, _ = p.lock_fail.get(ip, (0, 0, now))
                 cnt += 1
+                locked_now = cnt == 5
                 p.lock_fail[ip] = (cnt, now + 60 if cnt >= 5 else 0, now)
+            if locked_now:
+                append_audit(p, "login_locked", ip, "5 failed attempts")
+                _notify_event_async(
+                    p,
+                    "notify_login_lock",
+                    f"Hy2 Panel: вход временно заблокирован (5 неудачных попыток, IP {ip})",
+                    cooldown=300.0,
+                )
+            else:
+                append_audit(p, "login_fail", ip, "bad password")
             time.sleep(0.6)
             return self.send_json({"error": "Неверный пароль"}, 403)
 
@@ -2321,6 +2386,7 @@ class Handler(BaseHTTPRequestHandler):
             tok = self._session_token()
             if tok:
                 p.revoke_token(tok)
+                append_audit(p, "logout", self._client_ip())
             return self.send_json({"ok": True}, headers={"Set-Cookie": f"hy2s={self._cookie_attrs()}; Max-Age=0"})
 
         if not self.authed():
@@ -2331,6 +2397,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": "Подтвердите действие"}, 422)
             try:
                 state = start_system_update(p, data["action"] == "migrate", str(data.get("tag", "")))
+                append_audit(p, "system_update", self._client_ip(), f"{data.get('action')} {data.get('tag', '')}".strip())
                 return self.send_json(state, 202)
             except ValueError as exc:
                 return self.send_json({"error": str(exc)}, 422)
@@ -2342,7 +2409,13 @@ class Handler(BaseHTTPRequestHandler):
                 raw = dump_yaml(data.get("config") or {})
             elif not isinstance(raw, str):
                 return self.send_json({"error": "raw должен быть строкой"}, 400)
-            return self._apply_config(raw, bool(data.get("restart")))
+            do_restart = bool(data.get("restart"))
+            ip = self._client_ip()
+            return self._apply_config(
+                raw,
+                do_restart,
+                on_success=lambda _res: append_audit(p, "config_save", ip, "restart" if do_restart else "no-restart"),
+            )
 
         if path == "/api/config/reset" and method == "POST":
             preset = str(data.get("preset") or "basic").strip().lower()
@@ -2351,10 +2424,12 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 422)
             raw = dump_yaml(new_cfg)
+            ip = self._client_ip()
 
             def _sync_after_reset(res):
                 sync_panel_cert_pin(p, (new_cfg.get("tls") or {}).get("cert", ""))
                 res["panel"] = public_panel(p)
+                append_audit(p, "config_reset", ip, f"preset={preset}")
 
             return self._apply_config(
                 raw,
@@ -2372,6 +2447,8 @@ class Handler(BaseHTTPRequestHandler):
             if not user:
                 return self.send_json({"error": "Укажите пользователя"}, 400)
             res = stats_kick(p, user)
+            if res.get("ok"):
+                append_audit(p, "user_kick", self._client_ip(), user)
             return self.send_json(res, 200 if res.get("ok") else 502)
 
         if path == "/api/users/meta" and method == "POST":
@@ -2382,14 +2459,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 422)
 
         if path == "/api/users/toggle" and method == "POST":
+            target_u = str(data.get("user") or "").strip()
+            want_dis = bool(data.get("disabled"))
+            ip = self._client_ip()
             try:
-                new_cfg, raw, commit_cb = prepare_user_toggle(
-                    p, str(data.get("user") or ""), bool(data.get("disabled"))
-                )
+                new_cfg, raw, commit_cb = prepare_user_toggle(p, target_u, want_dis)
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 422)
             restart = True if "restart" not in data else bool(data.get("restart"))
-            return self._apply_config(raw, restart, extra={"config": new_cfg}, on_success=commit_cb)
+
+            def _commit_and_audit(res):
+                commit_cb(res)
+                append_audit(p, "user_disable" if want_dis else "user_enable", ip, target_u)
+
+            return self._apply_config(raw, restart, extra={"config": new_cfg}, on_success=_commit_and_audit)
 
         if path == "/api/alerts" and method == "POST":
             try:
@@ -2408,13 +2491,16 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/backup/export" and method == "POST":
             try:
-                return self.send_json(export_encrypted_backup(p, str(data.get("passphrase") or "")))
+                bak = export_encrypted_backup(p, str(data.get("passphrase") or ""))
+                append_audit(p, "backup_export", self._client_ip())
+                return self.send_json(bak)
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 422)
             except RuntimeError as e:
                 return self.send_json({"error": str(e)}, 500)
 
         if path == "/api/backup/import" and method == "POST":
+            ip = self._client_ip()
             try:
                 payload = decrypt_backup_envelope(
                     str(data.get("content") or ""), str(data.get("passphrase") or "")
@@ -2447,6 +2533,7 @@ class Handler(BaseHTTPRequestHandler):
                     p.save()
                 res["panel"] = public_panel(p)
                 res["users"] = public_users_meta(p)
+                append_audit(p, "backup_import", ip)
 
             restart = True if "restart" not in data else bool(data.get("restart"))
             return self._apply_config(raw, restart, on_success=_restore_meta)
@@ -2521,7 +2608,52 @@ class Handler(BaseHTTPRequestHandler):
                 p.data["secret"] = secrets.token_hex(32)  # разлогинит все сессии
                 p.revoked.clear()
                 p.save()
+            append_audit(p, "password_change", self._client_ip())
             return self.send_json({"ok": True}, headers={"Set-Cookie": f"hy2s={self._cookie_attrs()}; Max-Age=0"})
+
+        if path == "/api/2fa/setup" and method == "POST":
+            with p._lock:
+                if str(p.data.get("totp_secret") or "").strip():
+                    return self.send_json({"error": "2FA уже включена — сначала отключите текущую"}, 422)
+                secret = _generate_totp_secret()
+                p._pending_totp = secret
+            uri = _totp_uri(secret, "admin", "Hy2 Panel")
+            try:
+                svg, _ = _qr_svg(uri)
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 500)
+            return self.send_json({"secret": secret, "uri": uri, "qr_svg": svg})
+
+        if path == "/api/2fa/enable" and method == "POST":
+            code = str(data.get("code") or "").strip()
+            with p._lock:
+                pending = str(p._pending_totp or "").strip()
+            if not pending:
+                return self.send_json({"error": "Сначала запустите настройку 2FA"}, 422)
+            if not _verify_totp(pending, code):
+                return self.send_json({"error": "Неверный код подтверждения 2FA"}, 422)
+            with p._lock:
+                p.data["totp_secret"] = pending
+                p._pending_totp = ""
+                p.save()
+            append_audit(p, "2fa_enable", self._client_ip())
+            return self.send_json({"ok": True, "enabled": True})
+
+        if path == "/api/2fa/disable" and method == "POST":
+            with p._lock:
+                totp_sec = str(p.data.get("totp_secret") or "").strip()
+            if not totp_sec:
+                return self.send_json({"error": "2FA не включена"}, 422)
+            if not verify_password(str(data.get("password") or ""), p.data["password_hash"]):
+                return self.send_json({"error": "Неверный пароль"}, 403)
+            if not _verify_totp(totp_sec, str(data.get("code") or "")):
+                return self.send_json({"error": "Неверный код 2FA"}, 403)
+            with p._lock:
+                p.data["totp_secret"] = ""
+                p._pending_totp = ""
+                p.save()
+            append_audit(p, "2fa_disable", self._client_ip())
+            return self.send_json({"ok": True, "enabled": False})
 
         if path == "/api/selfsigned":
             try:
@@ -2546,6 +2678,7 @@ class Handler(BaseHTTPRequestHandler):
                     if system_busy(p):
                         raise ValueError("Дождитесь завершения обновления")
                     res = apply_update(p, tag=str(data.get("tag") or "").strip() or None)
+                append_audit(p, "panel_update", self._client_ip(), str(res.get("tag") or ""))
                 return self.send_json(res)
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 422)
@@ -2831,6 +2964,14 @@ def enforce_user_limits(panel: Panel, now_utc: datetime = None, restart: bool = 
     if changed:
         with panel._lock:
             panel.save()
+    if disabled_list:
+        joined = ", ".join(disabled_list[:10])
+        append_audit(panel, "quota_disable", "", joined)
+        _notify_event_async(
+            panel,
+            "notify_quota",
+            f"Hy2 Panel: автоматически отключены пользователи (лимит/срок): {joined}",
+        )
     return {"disabled": disabled_list, "kicked": kicked_list}
 
 
@@ -2952,6 +3093,8 @@ def public_alerts(panel: Panel) -> dict:
             "chat_id": str(a.get("chat_id") or ""),
             "has_bot_token": bool(a.get("bot_token")),
             "tls_warn_days": int(a.get("tls_warn_days") or 14),
+            "notify_login_lock": bool(a.get("notify_login_lock", True)),
+            "notify_quota": bool(a.get("notify_quota", True)),
         }
 
 
@@ -2959,7 +3102,14 @@ def update_alerts(panel: Panel, data: dict) -> dict:
     with panel._lock:
         a = panel.data.get("alerts")
         if not isinstance(a, dict):
-            a = {"enabled": False, "bot_token": "", "chat_id": "", "tls_warn_days": 14}
+            a = {
+                "enabled": False,
+                "bot_token": "",
+                "chat_id": "",
+                "tls_warn_days": 14,
+                "notify_login_lock": True,
+                "notify_quota": True,
+            }
             panel.data["alerts"] = a
         if data.get("clear_token") is True:
             a["bot_token"] = ""
@@ -2983,6 +3133,10 @@ def update_alerts(panel: Panel, data: dict) -> dict:
             if not (1 <= days <= 60):
                 raise ValueError("Порог предупреждения TLS должен быть от 1 до 60 дней")
             a["tls_warn_days"] = days
+        if "notify_login_lock" in data:
+            a["notify_login_lock"] = bool(data["notify_login_lock"])
+        if "notify_quota" in data:
+            a["notify_quota"] = bool(data["notify_quota"])
         if "enabled" in data:
             want = bool(data["enabled"])
             if want and (not a.get("bot_token") or not a.get("chat_id")):
@@ -2990,6 +3144,118 @@ def update_alerts(panel: Panel, data: dict) -> dict:
             a["enabled"] = want
         panel.save()
     return public_alerts(panel)
+
+
+def _notify_event_async(panel: Panel, key: str, text: str, cooldown: float = 0.0):
+    """Асинхронно отправляет Telegram-уведомление о событии безопасности/лимитов, если оно включено."""
+    with panel._lock:
+        a = panel.data.get("alerts") or {}
+        if not (a.get("enabled") and a.get("bot_token") and a.get("chat_id") and a.get(key, True)):
+            return
+        if cooldown > 0:
+            ck = f"ev:{key}"
+            now = time.monotonic()
+            last = panel._alert_sent.get(ck)
+            if last is not None and (now - last) < cooldown:
+                return
+            panel._alert_sent[ck] = now
+
+    def _send():
+        try:
+            send_telegram_alert(panel, text)
+        except Exception:
+            pass
+
+    threading.Thread(target=_send, name=f"hy2-alert-{key}", daemon=True).start()
+
+
+# ───────────────────────── 2FA (TOTP RFC 6238) и аудит ─────────────────────────
+_AUDIT_MAX = 150
+
+
+def _generate_totp_secret() -> str:
+    return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+
+
+def _totp_code(secret_b32: str, counter: int) -> str:
+    s = re.sub(r"[\s=-]+", "", str(secret_b32 or "")).upper()
+    pad = (-len(s)) % 8
+    key = base64.b32decode(s + ("=" * pad), casefold=True)
+    msg = struct.pack(">Q", int(counter))
+    digest = hmac.new(key, msg, hashlib.sha1).digest()
+    off = digest[-1] & 0x0F
+    code_int = struct.unpack(">I", digest[off:off + 4])[0] & 0x7FFFFFFF
+    return f"{code_int % 1_000_000:06d}"
+
+
+def _verify_totp(secret_b32: str, code: str, now_ts: float = None) -> bool:
+    c = re.sub(r"[\s-]+", "", str(code or ""))
+    if not re.fullmatch(r"\d{6}", c):
+        return False
+    try:
+        step = int((time.time() if now_ts is None else now_ts) // 30)
+        matched = False
+        for delta in (-1, 0, 1):
+            if hmac.compare_digest(_totp_code(secret_b32, step + delta), c):
+                matched = True
+        return matched
+    except Exception:
+        return False
+
+
+def _totp_uri(secret_b32: str, label: str = "admin", issuer: str = "Hy2 Panel") -> str:
+    enc_issuer = urllib.parse.quote(issuer, safe="")
+    enc_label = urllib.parse.quote(f"{issuer}:{label}", safe=":")
+    return (
+        f"otpauth://totp/{enc_label}?secret={secret_b32}"
+        f"&issuer={enc_issuer}&algorithm=SHA1&digits=6&period=30"
+    )
+
+
+def _audit_path(panel: Panel) -> Path:
+    return panel.dir / "audit.json"
+
+
+def append_audit(panel: Panel, action: str, ip: str = "", detail: str = ""):
+    """Добавляет событие в журнал аудита (<data>/audit.json, newest-first, max 150)."""
+    entry = {
+        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "action": str(action or "")[:48],
+        "ip": str(ip or "")[:64],
+        "detail": str(detail or "")[:160],
+    }
+    try:
+        with panel._lock:
+            ap = _audit_path(panel)
+            items = []
+            if ap.is_file():
+                try:
+                    loaded = json.loads(ap.read_text("utf-8"))
+                    if isinstance(loaded, list):
+                        items = loaded
+                except (OSError, ValueError):
+                    items = []
+            items.insert(0, entry)
+            if len(items) > _AUDIT_MAX:
+                items = items[:_AUDIT_MAX]
+            _atomic_write(ap, json.dumps(items, ensure_ascii=False, separators=(",", ":")), 0o600)
+    except OSError:
+        pass
+
+
+def get_audit_log(panel: Panel, limit: int = 50) -> list:
+    n = max(1, min(int(limit or 50), _AUDIT_MAX))
+    with panel._lock:
+        ap = _audit_path(panel)
+        if not ap.is_file():
+            return []
+        try:
+            loaded = json.loads(ap.read_text("utf-8"))
+            if isinstance(loaded, list):
+                return loaded[:n]
+        except (OSError, ValueError):
+            pass
+    return []
 
 
 def send_telegram_alert(panel: Panel, text: str) -> dict:

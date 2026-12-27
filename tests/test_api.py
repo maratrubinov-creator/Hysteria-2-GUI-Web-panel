@@ -1255,6 +1255,97 @@ class Api(unittest.TestCase):
                 self.assertEqual(hy_server.check_health_alerts(p_obj, now_mono=50000.0), [])
                 self.assertEqual(p_obj._alert_sent, {})
 
+    def test_18_presets_history_system_and_autoreset(self):
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+
+        self.assertEqual(self.call("/api/stats/history", auth=False)[0], 401)
+        self.assertEqual(self.call("/api/system", auth=False)[0], 401)
+
+        ck = self.cookie or self.login()
+        managed = str(self.cfg.parent / "caddy-tls" / "current" / "chain.crt")
+        dom_cfg = {
+            "listen": ":443",
+            "tls": {"cert": managed, "key": str(self.cfg.parent / "caddy-tls" / "current" / "server.key")},
+            "auth": {"type": "userpass", "userpass": {"alice": "p1", "bob": "p2"}},
+            "trafficStats": {"listen": "127.0.0.1:9999", "secret": "ascii-sec"},
+        }
+        self.assertEqual(self.call("/api/config", "PUT", {"config": dom_cfg}, cookie=ck)[0], 200)
+
+        # 1. Пресеты базовые / рекомендуемые (v0.6+)
+        self.assertEqual(self.call("/api/config/reset", "POST", {"preset": "invalid", "restart": False}, cookie=ck)[0], 422)
+        st, r_rec, _ = self.call("/api/config/reset", "POST", {"preset": "recommended", "restart": False}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertEqual(r_rec["preset"], "recommended")
+        rec_cfg = r_rec["config"]
+        self.assertEqual(rec_cfg["tls"]["sniGuard"], "dns-san")
+        self.assertTrue(rec_cfg["sniff"]["enable"])
+        self.assertIn("reject(127.0.0.0/8)", rec_cfg["acl"]["inline"])
+        self.assertIn("reject(169.254.0.0/16)", rec_cfg["acl"]["inline"])
+        self.assertEqual(rec_cfg["auth"]["userpass"], {"alice": "p1", "bob": "p2"})
+        self.assertEqual(rec_cfg["tls"]["cert"], managed)
+
+        st, r_bas, _ = self.call("/api/config/reset", "POST", {"preset": "basic", "restart": False}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertEqual(r_bas["preset"], "basic")
+        self.assertNotIn("sniGuard", r_bas["config"]["tls"])
+        self.assertNotIn("sniff", r_bas["config"])
+        self.assertNotIn("acl", r_bas["config"])
+
+        # 2. История трафика и GET /api/stats/history
+        self.assertEqual(self.call("/api/stats/history?range=bad", cookie=ck)[0], 400)
+        for rng in ("24h", "7d", "30d"):
+            st, h, _ = self.call(f"/api/stats/history?range={rng}", cookie=ck)
+            self.assertEqual(st, 200)
+            self.assertEqual(h["range"], rng)
+            self.assertTrue(len(h["points"]) >= 24)
+
+        with tempfile.TemporaryDirectory() as td:
+            p = hy_server.Panel(Path(td))
+            p.data["config_path"] = str(self.cfg)
+            base_ts = 1_766_800_000
+            # Первый сэмпл — инициализация базы (без ложного всплеска)
+            self.assertTrue(hy_server.record_traffic_sample(p, {"alice": {"tx": 1000, "rx": 500}}, {"alice": 2}, now_ts=base_ts))
+            self.assertTrue(hy_server.record_traffic_sample(p, {"alice": {"tx": 1600, "rx": 900}}, {"alice": 1, "bob": 1}, now_ts=base_ts + 60))
+            # Имитация перезапуска Hysteria (счётчики обнулились и пошли заново)
+            self.assertTrue(hy_server.record_traffic_sample(p, {"alice": {"tx": 200, "rx": 100}}, {"alice": 1}, now_ts=base_ts + 120))
+            hist = hy_server.get_traffic_history(p, "24h", now_ts=base_ts + 120)
+            self.assertEqual(hist["total_tx"], 800)   # 600 + 200
+            self.assertEqual(hist["total_rx"], 500)   # 400 + 100
+            self.assertEqual(hist["peak_online"], 2)
+
+            # 3. Постоянный учёт трафика без квоты + месячный автосброс
+            with patch.object(hy_server, "stats_call", return_value={"alice": {"tx": 500, "rx": 300}, "bob": {"tx": 100, "rx": 50}}):
+                hy_server.enforce_user_limits(p, now_utc=datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc), restart=False)
+            meta = hy_server.public_users_meta(p)
+            self.assertEqual(meta["alice"]["used_bytes"], 800)
+            self.assertEqual(meta["bob"]["used_bytes"], 150)
+
+            hy_server.update_user_meta(p, "alice", {"quota_reset_day": 15})
+            with patch.object(hy_server, "stats_call", return_value={"alice": {"tx": 0, "rx": 0}}):
+                hy_server.enforce_user_limits(p, now_utc=datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc), restart=False)
+            self.assertEqual(hy_server.public_users_meta(p)["alice"]["used_bytes"], 800)
+            # 15-го числа счётчик сбрасывается (один раз за месяц)
+            with patch.object(hy_server, "stats_call", return_value={"alice": {"tx": 0, "rx": 0}}):
+                hy_server.enforce_user_limits(p, now_utc=datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc), restart=False)
+            self.assertEqual(hy_server.public_users_meta(p)["alice"]["used_bytes"], 0)
+            with patch.object(hy_server, "stats_call", return_value={"alice": {"tx": 250, "rx": 50}}):
+                hy_server.enforce_user_limits(p, now_utc=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc), restart=False)
+            self.assertEqual(hy_server.public_users_meta(p)["alice"]["used_bytes"], 300)
+
+        # 4. Валидация quota_reset_day через API
+        self.assertEqual(self.call("/api/users/meta", "POST", {"user": "alice", "quota_reset_day": -1}, cookie=ck)[0], 422)
+        self.assertEqual(self.call("/api/users/meta", "POST", {"user": "alice", "quota_reset_day": 29}, cookie=ck)[0], 422)
+        st, dm, _ = self.call("/api/users/meta", "POST", {"user": "alice", "quota_reset_day": 15}, cookie=ck)
+        self.assertEqual(st, 200)
+        self.assertEqual(dm["users"]["alice"]["quota_reset_day"], 15)
+
+        # 5. GET /api/system
+        st, sys_d, _ = self.call("/api/system", cookie=ck)
+        self.assertEqual(st, 200)
+        for k in ("cpu_cores", "load_1", "ram_total_mb", "ram_used_mb", "ram_pct", "uptime_sec", "caddy", "tls_timer"):
+            self.assertIn(k, sys_d)
+
 
 if __name__ == "__main__":
     unittest.main()

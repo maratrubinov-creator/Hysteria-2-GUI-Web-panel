@@ -109,8 +109,8 @@ flowchart LR
 | Area | Highlights |
 | --- | --- |
 | **Interface** | Fluent 2 Design (**Auto / Light / Dark** theme switcher), **RU / EN** language toggle, modal dialogs, responsive layout, compact sidebar with SVG icons |
-| **Overview** | Service status, TLS expiry & `hy2-domain-tls.timer` state, manual **Sync TLS**, **5s auto-refresh**, traffic counter reset, user session **Kick**, and self-test (`POST /api/test`) |
-| **Users** | Search by username/note, masked passwords with `👁` reveal toggle, password generator, disable/re-enable preserving passwords, **traffic quotas (GB)**, and **expiration dates** |
+| **Overview** | 4 KPI cards, live throughput `↑/↓` (5s), **SVG traffic chart** (`24h / 7d / 30d`), **server health** (CPU/RAM/Uptime/Caddy), TLS expiry & `hy2-domain-tls.timer`, manual **Sync TLS**, traffic counter reset, session **Kick**, and self-test (`POST /api/test`) |
+| **Users** | Search by username/note, masked passwords with `👁` toggle, password generator, disable/re-enable preserving passwords, **persistent traffic usage**, **quotas (GB)**, **monthly auto-reset**, and expiration dates |
 | **Clients** | `hysteria2://` URIs (including `auth.type=password`), built-in offline **QR codes** (`GET /api/qr`), downloadable configs (`Hysteria 2 .yaml`, `v2rayN / v2rayNG .json`, `sing-box .json`), and **subscription URLs** (`/<key>/sub/<token>?format=base64\|uri\|hysteria\|xray\|singbox`) |
 | **Port Hopping** | Optional `mport` in *Panel Settings* (emitted into URIs and all client configs) + `tools/port-hopping.sh` helper for `nftables` / `iptables` |
 | **Hysteria 2** | Full form coverage without manual YAML: TLS/ACME, Salamander obfs, QUIC, BBR/Brutal, auth, DNS resolver, Sniff, ACL, Outbounds, masquerade, traffic stats |
@@ -130,7 +130,7 @@ flowchart LR
 | `masquerade` | `proxy` (`https://<SNI>`, `rewriteHost: true`) | Masks HTTP/3 requests on UDP `443` as a regular website |
 | `trafficStats` | `127.0.0.1:9999` + random `secret` | Loopback-only traffic & online stats API |
 
-- Restore defaults anytime using **Reset to defaults** in *Main* or *YAML* (`POST /api/config/reset`): users and `trafficStats` are preserved and the previous config is backed up.
+- Restore defaults anytime using **Reset to defaults** in *Main* or *YAML* (`POST /api/config/reset`): pick between **Basic (minimal)** and **Recommended (v0.6+ hardening: `tls.sniGuard: dns-san`, `sniff: enable`, anti-SSRF `acl.inline`)**. Users, `trafficStats`, and trusted domain TLS are preserved and the previous config is backed up.
 - When upgrading from `0.6.5` / `0.7.0`, update the panel first, then confirm **Switch to domain certificate** in *Panel Settings* (or run `sudo ./install.sh --domain-tls`) and reimport fresh links on all devices.
 - For legacy self-signed setups, links include colon-free hex `pinSHA256` without `insecure=1` for `v2rayNG` / `Xray-core` compatibility.
 

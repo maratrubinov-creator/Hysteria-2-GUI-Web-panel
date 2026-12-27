@@ -474,6 +474,28 @@ pre{
   display:inline-block;width:7px;height:7px;border-radius:9999px;background:var(--ok);
   flex:0 0 auto;
 }
+.health-bar{
+  display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px;
+  padding:11px 16px;margin-bottom:16px;
+  background:var(--card);border:1px solid var(--stroke);border-radius:var(--radius-card);
+  box-shadow:var(--shadow);font-size:12.5px;color:var(--tx2);
+}
+.health-item{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.health-item b{color:var(--tx);font-weight:600;font-variant-numeric:tabular-nums}
+.chart-svg{width:100%;height:176px;display:block;overflow:visible}
+.chart-legend{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--mut);flex-wrap:wrap;margin-top:6px}
+.chart-dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.preset-grid{display:grid;gap:10px}
+.preset-opt{
+  display:flex;flex-direction:column;gap:5px;text-align:left;width:100%;
+  padding:14px 16px;border-radius:var(--radius-card);
+  border:1px solid var(--stroke-strong);background:var(--card-subtle);
+  cursor:pointer;transition:border-color .12s ease,background .12s ease;
+}
+.preset-opt:hover{border-color:var(--acc);background:var(--nav-hover)}
+.preset-opt.on{border-color:var(--acc);background:var(--acc-soft);box-shadow:0 0 0 1px var(--acc) inset}
+.preset-opt-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:600;color:var(--tx)}
+.preset-opt-desc{font-size:12.5px;color:var(--tx2);line-height:1.45}
 
 /* ───────── Fluent 2 Modal Dialog ───────── */
 .modal-backdrop{
@@ -765,6 +787,7 @@ const S = {
   managedTls: false,
   managedCertPaths: { cert: '/etc/hysteria/caddy-tls/current/chain.crt', key: '/etc/hysteria/caddy-tls/current/server.key' },
   showTlsPaths: false,
+  histRange: '24h',
   usersMeta: {}, userSearch: '',
   lang: (() => { try { return localStorage.getItem('hy2_lang') === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; } })(),
   theme: (() => { try { const v = localStorage.getItem('hy2_theme'); return (v === 'light' || v === 'dark') ? v : 'auto'; } catch (e) { return 'auto'; } })(),
@@ -1047,24 +1070,58 @@ async function genCert() {
   } catch (e) { toast(e.message, 'err'); }
 }
 
-async function resetHyConfig() {
+function openResetPresetModal() {
   if (S.busy) return;
-  const msg = isManagedTls()
-    ? 'Вернуть изначальные настройки подключения Hysteria 2 (:443, сертификат домена, masquerade proxy, без obfs/QUIC/ACL/Sniff/Outbounds) и перезапустить службу? Пользователи и статистика сохранятся, текущий конфиг уйдёт в резервную копию.'
-    : 'Вернуть изначальные настройки подключения Hysteria 2 (:443, TLS без sniGuard, masquerade proxy, без obfs/QUIC/ACL/Sniff/Outbounds), сверить pinSHA256 с сертификатом и перезапустить службу? Пользователи и статистика сохранятся, текущий конфиг уйдёт в резервную копию.';
-  if (!confirm(msg)) return;
-  S.busy = true;
-  try {
-    const r = await api('/api/config/reset', 'POST', { restart: true });
-    S.needsRestart = false;
-    S.testRes = null;
-    await reload();
-    renderBody();
-    const a = r.restart;
-    toast(a ? ('Изначальные настройки возвращены, сервис: ' + a.active) : 'Изначальные настройки возвращены');
-  } catch (e) { toast(e.message, 'err'); }
-  S.busy = false;
+  let picked = 'basic';
+  const cardBasic = h('button', { type: 'button', class: 'preset-opt on', onclick: () => select('basic') },
+    h('div', { class: 'preset-opt-head' },
+      h('span', {}, tr('Базовые (минимальные)', 'Basic (minimal)')),
+      h('span', { class: 'pill ok', style: 'font-size:11px;padding:1px 7px' }, tr('Совместимость', 'Compatibility'))),
+    h('div', { class: 'preset-opt-desc' },
+      tr(':443, текущий сертификат (Caddy Let’s Encrypt или локальный), masquerade proxy, без SNI Guard / Sniff / ACL. Пользователи и статистика сохраняются.', ':443, current certificate (Caddy Let’s Encrypt or local), masquerade proxy, no SNI Guard / Sniff / ACL. Users and stats are preserved.')));
+  const cardRec = h('button', { type: 'button', class: 'preset-opt', onclick: () => select('recommended') },
+    h('div', { class: 'preset-opt-head' },
+      h('span', {}, tr('Рекомендуемые (защита v0.6+)', 'Recommended (v0.6+ hardening)')),
+      h('span', { class: 'pill info', style: 'font-size:11px;padding:1px 7px' }, tr('Безопасность', 'Hardened'))),
+    h('div', { class: 'preset-opt-desc' },
+      tr('Всё из базовых + tls.sniGuard: dns-san, sniff: enable (2s) и ACL-защита от доступа VPN-клиентов к localhost и cloud metadata (127.0.0.0/8, ::1/128, 169.254.0.0/16, fe80::/10). Сертификат домена сохраняется без insecure/pinSHA256.', 'Everything in Basic plus tls.sniGuard: dns-san, sniff: enable (2s), and ACL blocking VPN access to localhost and cloud metadata (127.0.0.0/8, ::1/128, 169.254.0.0/16, fe80::/10). Keeps domain TLS without insecure/pinSHA256.')));
+  const select = p => {
+    picked = p;
+    cardBasic.classList.toggle('on', p === 'basic');
+    cardRec.classList.toggle('on', p === 'recommended');
+  };
+  const applyBtn = h('button', { class: 'btn pri', type: 'button', onclick: async () => {
+    if (S.busy) return;
+    S.busy = true;
+    applyBtn.disabled = true;
+    applyBtn.textContent = tr('Применение…', 'Applying…');
+    try {
+      const r = await api('/api/config/reset', 'POST', { preset: picked, restart: true });
+      S.needsRestart = false;
+      S.testRes = null;
+      closeModal();
+      await reload();
+      renderBody();
+      const label = picked === 'recommended' ? tr('Рекомендуемые настройки применены', 'Recommended defaults applied') : tr('Базовые настройки применены', 'Basic defaults applied');
+      toast(r.restart ? `${label}, ${tr('сервис', 'service')}: ${r.restart.active}` : label);
+    } catch (e) {
+      toast(e.message, 'err');
+      applyBtn.disabled = false;
+      applyBtn.textContent = tr('Применить и перезапустить', 'Apply & restart');
+    }
+    S.busy = false;
+  } }, tr('Применить и перезапустить', 'Apply & restart'));
+  openModal({
+    title: tr('Сброс настроек Hysteria 2', 'Reset Hysteria 2 Defaults'),
+    subtitle: tr('Выберите профиль конфигурации. Текущий config.yaml будет сохранён в резервную копию.', 'Choose a configuration profile. Current config.yaml will be backed up automatically.'),
+    body: h('div', { class: 'preset-grid' }, cardBasic, cardRec),
+    footer: [
+      h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Отмена', 'Cancel')),
+      applyBtn,
+    ],
+  });
 }
+function resetHyConfig() { openResetPresetModal(); }
 
 /* ───────── Пользователи ───────── */
 function _userMetaBadges(meta, isDisabled) {
@@ -1081,6 +1138,7 @@ function _userMetaBadges(meta, isDisabled) {
   } else if (meta.used_bytes > 0) {
     tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, fmtB(meta.used_bytes)));
   }
+  if (meta.quota_reset_day > 0) tags.push(h('span', { class: 'pill info', style: 'font-size:11px;padding:1px 7px' }, tr(`Сброс: ${meta.quota_reset_day}-го`, `Reset: day ${meta.quota_reset_day}`)));
   if (meta.expires_at) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, tr('до ', 'until ') + meta.expires_at));
   if (meta.sub_token) tags.push(h('span', { class: 'pill ok', style: 'font-size:11px;padding:1px 7px' }, tr('Подписка', 'Subscription')));
   if (meta.note) tags.push(h('span', { class: 'hint', style: 'margin:0' }, meta.note));
@@ -1200,6 +1258,7 @@ function openUserMeta(u, isDisabled) {
   const meta = S.usersMeta[u] || {};
   const noteIn = h('input', { type: 'text', maxlength: '200', value: meta.note || '', placeholder: tr('например, телефон или офис', 'e.g. phone or office') });
   const quotaIn = h('input', { type: 'number', min: '0', step: '0.1', value: meta.quota_gb ? String(meta.quota_gb) : '', placeholder: tr('0 — без лимита', '0 — unlimited') });
+  const resetDayIn = h('input', { type: 'number', min: '0', max: '28', step: '1', value: meta.quota_reset_day ? String(meta.quota_reset_day) : '', placeholder: tr('0 — вручную', '0 — manual') });
   const expIn = h('input', { type: 'date', value: meta.expires_at || '' });
   const subBox = h('div', { class: 'upd-box', style: 'margin-top:0' });
   const paintSub = m => {
@@ -1237,8 +1296,10 @@ function openUserMeta(u, isDisabled) {
   const body = h('div', {},
     h('div', { class: 'mf' }, h('label', {}, tr('Заметка', 'Note')), noteIn),
     h('div', { class: 'mf' }, h('label', {}, tr('Лимит трафика (ГБ)', 'Traffic quota (GB)')), quotaIn,
-      h('div', { class: 'hint' }, tr(`Использовано: ${fmtB(meta.used_bytes || 0)}. Проверяется автоматически каждую минуту по API статистики.`, `Used: ${fmtB(meta.used_bytes || 0)}. Checked automatically every minute via stats API.`)),
+      h('div', { class: 'hint' }, tr(`Использовано: ${fmtB(meta.used_bytes || 0)} (учёт переживает перезапуски Hysteria).`, `Used: ${fmtB(meta.used_bytes || 0)} (persists across Hysteria restarts).`)),
       meta.quota_gb > 0 ? h('div', { class: 'bar-track', style: 'width:100%' }, h('div', { class: 'bar-fill ' + ((meta.quota_exceeded || quotaPct >= 100) ? 'bad' : (quotaPct >= 85 ? 'warn' : '')), style: `width:${quotaPct}%` })) : null),
+    h('div', { class: 'mf' }, h('label', {}, tr('День ежемесячного автосброса (1–28)', 'Monthly auto-reset day (1–28)')), resetDayIn,
+      h('div', { class: 'hint' }, tr('0 или пусто — сбрасывать только вручную.', '0 or empty — manual reset only.'))),
     h('div', { class: 'mf' }, h('label', {}, tr('Срок действия', 'Expiration date')), expIn,
       h('div', { class: 'hint' }, tr('Оставьте пустым для бессрочного доступа.', 'Leave empty for unlimited access.'))),
     h('div', { class: 'mf', style: 'margin-top:16px' }, h('label', {}, tr('Подписка', 'Subscription')), subBox));
@@ -1262,6 +1323,7 @@ function openUserMeta(u, isDisabled) {
           user: u,
           note: noteIn.value.trim(),
           quota_gb: quotaIn.value === '' ? 0 : Number(quotaIn.value),
+          quota_reset_day: resetDayIn.value === '' ? 0 : Number(resetDayIn.value),
           expires_at: expIn.value.trim(),
         });
         S.usersMeta = r.users || {};
@@ -1441,14 +1503,75 @@ async function renderBody() {
 
 const fmtB = n => { n = Number(n) || 0; const u = S.lang === 'en' ? ['B', 'KB', 'MB', 'GB', 'TB'] : ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(i ? 2 : 0) + ' ' + u[i]; };
 
+const fmtUptime = sec => {
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const d = Math.floor(sec / 86400), hh = Math.floor((sec % 86400) / 3600), mm = Math.floor((sec % 3600) / 60);
+  if (d > 0) return S.lang === 'en' ? `${d}d ${hh}h` : `${d} д ${hh} ч`;
+  if (hh > 0) return S.lang === 'en' ? `${hh}h ${mm}m` : `${hh} ч ${mm} мин`;
+  return S.lang === 'en' ? `${mm}m` : `${mm} мин`;
+};
+
+function buildTrafficSvg(data) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const el = (t, attrs, txt) => {
+    const n = document.createElementNS(ns, t);
+    for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, String(v));
+    if (txt != null) n.textContent = txt;
+    return n;
+  };
+  const W = 720, H = 176, padL = 54, padR = 12, padT = 12, padB = 26;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const svg = el('svg', { class: 'chart-svg', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMid meet' });
+  const pts = (data && Array.isArray(data.points)) ? data.points : [];
+  if (!pts.length) {
+    svg.appendChild(el('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', fill: 'var(--mut)', 'font-size': 12 }, tr('Нет данных', 'No data')));
+    return svg;
+  }
+  const maxTot = Math.max(1, ...pts.map(p => (p.tx || 0) + (p.rx || 0)));
+  for (let i = 0; i <= 2; i++) {
+    const y = padT + (ph * i) / 2;
+    svg.appendChild(el('line', { x1: padL, y1: y, x2: W - padR, y2: y, stroke: 'var(--stroke)', 'stroke-width': 1 }));
+    const lbl = i === 0 ? fmtB(maxTot) : (i === 1 ? fmtB(maxTot / 2) : '0');
+    svg.appendChild(el('text', { x: padL - 7, y: y + 4, 'text-anchor': 'end', fill: 'var(--mut)', 'font-size': 10.5 }, lbl));
+  }
+  const slot = pw / pts.length;
+  const bw = Math.max(3, Math.min(20, slot * 0.62));
+  const stepLbl = Math.max(1, Math.ceil(pts.length / 7));
+  pts.forEach((pt, idx) => {
+    const tx = Number(pt.tx) || 0, rx = Number(pt.rx) || 0, tot = tx + rx;
+    const x = padL + idx * slot + (slot - bw) / 2;
+    const dt = new Date((pt.ts || 0) * 1000);
+    const lbl = data.range === '24h'
+      ? `${String(dt.getHours()).padStart(2, '0')}:00`
+      : `${String(dt.getDate()).padStart(2, '0')}.${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    const g = el('g', {});
+    g.appendChild(el('title', {}, `${lbl} · ↑ ${fmtB(tx)} · ↓ ${fmtB(rx)} · ${tr('онлайн', 'online')}: ${pt.online || 0}`));
+    if (tot > 0) {
+      const hRx = (rx / maxTot) * ph;
+      const hTx = (tx / maxTot) * ph;
+      if (hRx > 0) g.appendChild(el('rect', { x, y: padT + ph - hRx, width: bw, height: Math.max(1.5, hRx), rx: 1.5, fill: 'var(--ok)' }));
+      if (hTx > 0) g.appendChild(el('rect', { x, y: padT + ph - hRx - hTx, width: bw, height: Math.max(1.5, hTx), rx: 1.5, fill: 'var(--acc)' }));
+    } else {
+      g.appendChild(el('rect', { x, y: padT + ph - 1.5, width: bw, height: 1.5, fill: 'var(--stroke-strong)' }));
+    }
+    svg.appendChild(g);
+    if (idx % stepLbl === 0 || idx === pts.length - 1) {
+      svg.appendChild(el('text', { x: padL + idx * slot + slot / 2, y: H - 7, 'text-anchor': 'middle', fill: 'var(--mut)', 'font-size': 10.5 }, lbl));
+    }
+  });
+  return svg;
+}
+
 async function viewOverview(m) {
   const kpiBox = h('div', { class: 'kpi-grid' });
+  const healthBox = h('div', { class: 'health-bar', hidden: true });
   const tlsCard = h('div', { class: 'card', hidden: true });
+  const chartCard = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка графика трафика…', 'Loading traffic chart…')));
   const svcBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка состояния службы…', 'Loading service status…')));
   const stBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка статистики…', 'Loading statistics…')));
-  m.append(kpiBox, tlsCard, svcBox, stBox);
+  m.append(kpiBox, healthBox, tlsCard, chartCard, svcBox, stBox);
   const testBox = h('div', { class: 'test-box' });
-  let lastSvc = null, lastStats = null;
+  let lastSvc = null, lastStats = null, prevTotals = null, liveRate = null;
   const paintKpis = () => {
     const s = lastSvc || {};
     const t = s.tls || {};
@@ -1468,6 +1591,11 @@ async function viewOverview(m) {
       ? [S.panel.public_host || S.panel.sni || 'Let’s Encrypt', t.expires_at ? ' · ' : '', t.expires_at ? h('span', { style: 'white-space:nowrap' }, `${tr('до', 'until')} ${t.expires_at}`) : '']
       : t.expires_at ? h('span', { style: 'white-space:nowrap' }, `${tr('до', 'until')} ${t.expires_at}`) : tr('Режим TLS', 'TLS mode');
     const listenVal = String(S.cfg.listen || ':443');
+    const trafficSub = tx != null
+      ? (liveRate && (liveRate.tx > 0 || liveRate.rx > 0)
+          ? `↑ ${fmtB(liveRate.tx)}/${tr('с', 's')} · ↓ ${fmtB(liveRate.rx)}/${tr('с', 's')}`
+          : `↑ ${fmtB(tx)} · ↓ ${fmtB(rx)}`)
+      : tr('По API статистики', 'From stats API');
     kpiBox.replaceChildren(
       h('div', { class: 'kpi' },
         h('div', { class: 'kpi-lbl' }, tr('Служба Hysteria 2', 'Hysteria 2 Service')),
@@ -1484,8 +1612,44 @@ async function viewOverview(m) {
       h('div', { class: 'kpi' },
         h('div', { class: 'kpi-lbl' }, tr('Трафик (всего)', 'Total Traffic')),
         h('div', { class: 'kpi-val' }, tx != null ? fmtB(tx + rx) : '—'),
-        h('div', { class: 'kpi-sub' }, tx != null ? `↑ ${fmtB(tx)} · ↓ ${fmtB(rx)}` : tr('По API статистики', 'From stats API'))));
+        h('div', { class: 'kpi-sub' }, trafficSub)));
   };
+  const loadHealth = () => api('/api/system').then(sy => {
+    if (!healthBox.isConnected) return;
+    const parts = [];
+    if (sy.load_1 != null) {
+      parts.push(h('div', { class: 'health-item' }, h('span', {}, 'CPU:'), h('b', {}, `${sy.load_1.toFixed(2)} / ${sy.cpu_cores || 1} vCPU`)));
+    }
+    if (sy.ram_total_mb != null && sy.ram_used_mb != null) {
+      const pct = sy.ram_pct || 0;
+      parts.push(h('div', { class: 'health-item' },
+        h('span', {}, 'RAM:'),
+        h('b', {}, `${sy.ram_used_mb} / ${sy.ram_total_mb} ${tr('МБ', 'MB')} (${pct}%)`),
+        h('div', { class: 'bar-track', style: 'width:68px' }, h('div', { class: 'bar-fill ' + (pct >= 90 ? 'bad' : (pct >= 75 ? 'warn' : '')), style: `width:${pct}%` }))));
+    }
+    if (sy.uptime_sec != null) {
+      parts.push(h('div', { class: 'health-item' }, h('span', {}, tr('Аптайм:', 'Uptime:')), h('b', {}, fmtUptime(sy.uptime_sec))));
+    }
+    if (sy.caddy && sy.caddy !== 'unknown') {
+      parts.push(h('div', { class: 'health-item' }, h('span', {}, 'Caddy:'), h('span', { class: 'pill ' + (sy.caddy === 'active' ? 'ok' : 'bad'), style: 'font-size:11px;padding:1px 7px' }, sy.caddy)));
+    }
+    if (parts.length) { healthBox.replaceChildren(...parts); healthBox.hidden = false; }
+  }).catch(() => {});
+  const loadChart = () => api('/api/stats/history?range=' + encodeURIComponent(S.histRange)).then(d => {
+    if (!chartCard.isConnected) return;
+    const ranges = [['24h', tr('24 ч', '24h')], ['7d', tr('7 д', '7d')], ['30d', tr('30 д', '30d')]];
+    chartCard.replaceChildren(
+      h('div', { class: 'card-head', style: 'align-items:center;margin-bottom:10px' },
+        h('div', {},
+          h('h3', {}, tr('График трафика', 'Traffic History')),
+          h('p', { class: 'sub', style: 'margin-top:2px' }, tr(`За период: ↑ ${fmtB(d.total_tx)} · ↓ ${fmtB(d.total_rx)} · пик онлайн: ${d.peak_online || 0}`, `Period: ↑ ${fmtB(d.total_tx)} · ↓ ${fmtB(d.total_rx)} · peak online: ${d.peak_online || 0}`))),
+        h('div', { class: 'seg' }, ranges.map(([k, lbl]) =>
+          h('button', { type: 'button', class: S.histRange === k ? 'on' : '', onclick: () => { S.histRange = k; loadChart(); } }, lbl)))),
+      buildTrafficSvg(d),
+      h('div', { class: 'chart-legend' },
+        h('span', {}, h('span', { class: 'chart-dot', style: 'background:var(--acc)' }), tr('Отдано клиентам (↑ TX)', 'Sent (↑ TX)')),
+        h('span', {}, h('span', { class: 'chart-dot', style: 'background:var(--ok)' }), tr('Получено (↓ RX)', 'Received (↓ RX)'))));
+  }).catch(() => { chartCard.hidden = true; });
   const tlsPill = s => {
     const t = s.tls;
     if (!t || !t.mode) return null;
@@ -1551,6 +1715,20 @@ async function viewOverview(m) {
     statsInFlight = true;
     api('/api/stats').then(r => {
       if (!stBox.isConnected) return;
+      const trkNow = (r && r.traffic && !r.traffic.error) ? r.traffic : null;
+      if (trkNow) {
+        const nowMs = Date.now();
+        const curTx = Object.keys(trkNow).reduce((a, k) => a + (trkNow[k]?.tx || 0), 0);
+        const curRx = Object.keys(trkNow).reduce((a, k) => a + (trkNow[k]?.rx || 0), 0);
+        if (prevTotals && nowMs > prevTotals.ts) {
+          const sec = (nowMs - prevTotals.ts) / 1000;
+          liveRate = {
+            tx: curTx >= prevTotals.tx ? (curTx - prevTotals.tx) / sec : 0,
+            rx: curRx >= prevTotals.rx ? (curRx - prevTotals.rx) / sec : 0,
+          };
+        }
+        prevTotals = { tx: curTx, rx: curRx, ts: nowMs };
+      }
       lastStats = r; paintKpis();
       const trk = r.traffic || {}, on = r.online || {};
       const liveBadge = h('span', { class: 'pill ok', style: 'font-size:11.5px;padding:2px 8px', title: tr('Автообновление каждые 5 секунд', 'Auto-refreshes every 5 seconds') },
@@ -1605,6 +1783,8 @@ async function viewOverview(m) {
     };
     document.addEventListener('visibilitychange', overviewVisFn);
   };
+  loadHealth();
+  loadChart();
   loadStats();
   startTimer();
 }

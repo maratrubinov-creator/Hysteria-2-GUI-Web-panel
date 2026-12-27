@@ -468,6 +468,21 @@ except urllib.error.HTTPError as e:
 st, te = call('/users/toggle', 'POST', {'user': 'user2', 'disabled': False, 'restart': True})
 assert st == 200 and te['users']['user2']['disabled'] is False and 'user2' in te['config']['auth']['userpass']
 call('/users/meta', 'POST', {'user': 'user2', 'sub_action': 'disable', 'note': ''})
+# Verify v1.7.1 deleting/emptying all active users stops Hysteria cleanly and restoring restarts it
+st_cur, cur_cfg = call('/config')
+assert st_cur == 200
+saved_userpass = json.loads(json.dumps(cur_cfg['config']['auth']['userpass']))
+empty_cfg = json.loads(json.dumps(cur_cfg['config']))
+empty_cfg['auth']['userpass'] = {}
+st_e, resp_e = call('/config', 'PUT', {'config': empty_cfg, 'restart': True})
+assert st_e == 200 and resp_e.get('restart', {}).get('stopped_empty') is True, (st_e, resp_e)
+assert resp_e['restart'].get('active') != 'active', resp_e
+st_start, resp_start = call('/service', 'POST', {'action': 'start'})
+assert st_start == 422, (st_start, resp_start)
+restore_cfg = json.loads(json.dumps(cur_cfg['config']))
+restore_cfg['auth']['userpass'] = saved_userpass
+st_r, resp_r = call('/config', 'PUT', {'config': restore_cfg, 'restart': True})
+assert st_r == 200 and resp_r.get('restart', {}).get('active') == 'active', (st_r, resp_r)
 # Verify v1.0.0 encrypted backup round-trip and Telegram alerts secret handling over Caddy HTTPS
 st, exp = call('/backup/export', 'POST', {'passphrase': 'ci-backup-pass-123'})
 assert st == 200 and exp['filename'].endswith('.hy2bak') and '"alg": "aes-256-cbc+hmac-sha256"' in exp['content']

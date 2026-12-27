@@ -43,7 +43,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -440,8 +440,30 @@ def clean(obj):
     return obj
 
 
+def _is_empty_userpass_cfg(cfg) -> bool:
+    if not isinstance(cfg, dict):
+        return False
+    auth = cfg.get("auth")
+    if not isinstance(auth, dict) or auth.get("type") != "userpass":
+        return False
+    up = auth.get("userpass")
+    return not isinstance(up, dict) or len(up) == 0
+
+
+def _is_empty_userpass_raw(raw: str) -> bool:
+    try:
+        return _is_empty_userpass_cfg(yaml.safe_load(raw))
+    except yaml.YAMLError:
+        return False
+
+
 def dump_yaml(cfg) -> str:
-    return yaml.safe_dump(clean(cfg), sort_keys=False, allow_unicode=True, default_flow_style=False)
+    cleaned = clean(cfg)
+    if isinstance(cleaned, dict):
+        auth = cleaned.get("auth")
+        if isinstance(auth, dict) and auth.get("type") == "userpass" and "userpass" not in auth:
+            auth["userpass"] = {}
+    return yaml.safe_dump(cleaned, sort_keys=False, allow_unicode=True, default_flow_style=False)
 
 
 def _is_nonempty_str(val) -> bool:
@@ -501,9 +523,9 @@ def validate(raw: str, caddy_active: bool = False):
         return False, "auth.type=password, но password пуст"
     if atype == "userpass":
         up = a.get("userpass")
-        if not isinstance(up, dict) or not up:
-            return False, "auth.type=userpass, но список пользователей пуст"
-        for u, pw in up.items():
+        if up is not None and not isinstance(up, dict):
+            return False, "auth.userpass должен быть словарём"
+        for u, pw in (up or {}).items():
             if not isinstance(u, str) or not u.strip() or not isinstance(pw, str) or not pw:
                 return False, "Все имена и пароли в auth.userpass должны быть непустыми строками"
     if atype == "http":
@@ -1438,10 +1460,21 @@ def test_hy_connection(panel: Panel) -> dict:
         auth = cfg.get("auth") or {}
         atype = auth.get("type")
         if not svc_active:
+            detail = (
+                "Нет активных пользователей — служба Hysteria остановлена (добавьте пользователя)"
+                if _is_empty_userpass_cfg(cfg)
+                else "Служба Hysteria не запущена — тест подключения пропущен"
+            )
             checks.append({
                 "name": "Локальное подключение",
                 "ok": False,
-                "detail": "Служба Hysteria не запущена — тест подключения пропущен",
+                "detail": detail,
+            })
+        elif _is_empty_userpass_cfg(cfg):
+            checks.append({
+                "name": "Локальное подключение",
+                "ok": False,
+                "detail": "Нет активных пользователей в auth.userpass",
             })
         elif atype not in ("userpass", "password"):
             checks.append({
@@ -2273,32 +2306,38 @@ class Handler(BaseHTTPRequestHandler):
             svc = p.data["service"]
             if not _valid_unit(svc):
                 return self.send_json({"error": "bad service name"}, 400)
-            code, out = run(["systemctl", "restart", "--", svc], 30)
-            time.sleep(1.2)
-            st = service_status(p)
-            if code != 0 or st.get("active") != "active":
-                if prev_raw is not None:
-                    _atomic_write(cfg_path, prev_raw, 0o640, group=service_group(p))
-                    run(["systemctl", "restart", "--", svc], 30)
-                    time.sleep(0.8)
-                    st_rb = service_status(p)
+            if _is_empty_userpass_raw(raw):
+                code, out = run(["systemctl", "stop", "--", svc], 30)
+                time.sleep(0.5)
+                st = service_status(p)
+                res["restart"] = {"code": code, "out": out, "stopped_empty": True, **st}
+            else:
+                code, out = run(["systemctl", "restart", "--", svc], 30)
+                time.sleep(1.2)
+                st = service_status(p)
+                if code != 0 or st.get("active") != "active":
+                    if prev_raw is not None:
+                        _atomic_write(cfg_path, prev_raw, 0o640, group=service_group(p))
+                        run(["systemctl", "restart", "--", svc], 30)
+                        time.sleep(0.8)
+                        st_rb = service_status(p)
+                        return self.send_json(
+                            {
+                                "error": f"Служба не запустилась ({st.get('active')}), конфиг откачен: {out}",
+                                "rolled_back": True,
+                                "restart": {"code": code, "out": out, **st_rb},
+                            },
+                            500,
+                        )
                     return self.send_json(
                         {
-                            "error": f"Служба не запустилась ({st.get('active')}), конфиг откачен: {out}",
-                            "rolled_back": True,
-                            "restart": {"code": code, "out": out, **st_rb},
+                            "error": f"Служба не запустилась ({st.get('active')}): {out}",
+                            "rolled_back": False,
+                            "restart": {"code": code, "out": out, **st},
                         },
                         500,
                     )
-                return self.send_json(
-                    {
-                        "error": f"Служба не запустилась ({st.get('active')}): {out}",
-                        "rolled_back": False,
-                        "restart": {"code": code, "out": out, **st},
-                    },
-                    500,
-                )
-            res["restart"] = {"code": code, "out": out, **st}
+                res["restart"] = {"code": code, "out": out, **st}
         if on_success:
             on_success(res)
         return self.send_json(res)
@@ -2561,6 +2600,13 @@ class Handler(BaseHTTPRequestHandler):
             svc = p.data["service"]
             if not _valid_unit(svc):
                 return self.send_json({"error": "bad service name"}, 400)
+            if act in ("start", "restart"):
+                cfg, _, exists = read_hy_config(p)
+                if exists and _is_empty_userpass_cfg(cfg):
+                    return self.send_json(
+                        {"error": "Нельзя запустить Hysteria 2 без активных пользователей — добавьте хотя бы одного пользователя"},
+                        422,
+                    )
             code, out = run(["systemctl", act, "--", svc], 30)
             time.sleep(0.8)
             return self.send_json({"code": code, "out": out, **service_status(p)})
@@ -2834,8 +2880,6 @@ def prepare_user_toggle(panel: Panel, user: str, disabled: bool):
     if disabled:
         if u not in up:
             raise ValueError("Пользователь не найден среди активных")
-        if len(up) <= 1:
-            raise ValueError("Нельзя отключить единственного активного пользователя")
         saved_pw = str(up.pop(u))
 
         def _commit_disable(res):
@@ -2933,13 +2977,7 @@ def enforce_user_limits(panel: Panel, now_utc: datetime = None, restart: bool = 
     disabled_list = []
     kicked_list = []
     if violated:
-        to_disable = []
-        for u in violated:
-            if len(up) - len(to_disable) > 1:
-                to_disable.append(u)
-            else:
-                stats_kick(panel, u)
-                kicked_list.append(u)
+        to_disable = list(violated)
         if to_disable:
             saved_pws = {}
             for u in to_disable:
@@ -2949,7 +2987,7 @@ def enforce_user_limits(panel: Panel, now_utc: datetime = None, restart: bool = 
             if restart:
                 svc = panel.data.get("service", "")
                 if _valid_unit(svc):
-                    run(["systemctl", "restart", "--", svc], 30)
+                    run(["systemctl", "stop" if not up else "restart", "--", svc], 30)
             with panel._lock:
                 for u, pw in saved_pws.items():
                     entry = _user_meta_entry(panel, u)

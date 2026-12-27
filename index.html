@@ -1762,6 +1762,43 @@ function _userMetaBadges(meta, isDisabled) {
     barEl);
 }
 
+async function commitUsersChange(mutateFn, okMsgRu, okMsgEn) {
+  if (S.busy) {
+    toast(tr('Подождите, изменения сохраняются…', 'Please wait, saving changes…'), 'err');
+    return false;
+  }
+  const prevAuth = JSON.parse(JSON.stringify(S.cfg.auth || {}));
+  const wasDirty = S.dirty;
+  mutateFn();
+  S.busy = true;
+  markDirty();
+  renderBody();
+  try {
+    const r = await api('/api/config', 'PUT', { config: S.cfg, restart: true });
+    S.raw = r.raw;
+    S.needsRestart = false;
+    S.exists = true;
+    setDirty(false);
+    S.busy = false;
+    renderBody();
+    const rs = r.restart;
+    if (rs && rs.code) {
+      toast(tr('Ошибка рестарта: ', 'Restart error: ') + (rs.out || ''), 'err');
+    } else {
+      const suffix = rs && rs.active ? ` (${tr('сервис: ', 'service: ')}${rs.active})` : '';
+      toast(tr(okMsgRu, okMsgEn) + suffix, 'ok');
+    }
+    return true;
+  } catch (e) {
+    S.cfg.auth = prevAuth;
+    setDirty(wasDirty);
+    S.busy = false;
+    renderBody();
+    toast(e.message, 'err');
+    return false;
+  }
+}
+
 function renderUsers() {
   const a = S.cfg.auth || {};
   if (a.type === 'password')
@@ -1792,23 +1829,76 @@ function renderUsers() {
     };
     activeNames.filter(match).forEach(name => {
       let cur = name;
+      const origPw = users[name];
       const meta = S.usersMeta[name] || {};
-      const nm = h('input', { type: 'text', value: name, onchange: e => {
-        const n = e.target.value.trim(); if (!n || (n !== cur && n in users)) { e.target.value = cur; return; }
-        const nu = {}; Object.keys(users).forEach(k => nu[k === cur ? n : k] = users[k]); a.userpass = nu; markDirty(); renderBody(); } });
-      const pw = h('input', { type: 'password', value: users[name], autocomplete: 'new-password', oninput: e => { users[cur] = e.target.value; markDirty(); } });
+      const nm = h('input', {
+        type: 'text',
+        value: name,
+        disabled: S.busy,
+        onkeydown: e => { if (e.key === 'Enter') e.target.blur(); },
+        onchange: e => {
+          const n = e.target.value.trim();
+          if (!n || (n !== cur && n in users)) { e.target.value = cur; return; }
+          if (n === cur) return;
+          commitUsersChange(
+            () => { const nu = {}; Object.keys(users).forEach(k => nu[k === cur ? n : k] = users[k]); a.userpass = nu; },
+            `Пользователь ${cur} переименован в ${n} и применён`,
+            `User ${cur} renamed to ${n} and applied`,
+          );
+        },
+      });
+      const pw = h('input', {
+        type: 'password',
+        value: origPw,
+        disabled: S.busy,
+        autocomplete: 'new-password',
+        oninput: e => { users[cur] = e.target.value; markDirty(); },
+        onkeydown: e => { if (e.key === 'Enter') e.target.blur(); },
+        onchange: e => {
+          const newPw = e.target.value;
+          if (!newPw) {
+            e.target.value = origPw;
+            users[cur] = origPw;
+            setDirty(false);
+            toast(tr('Пароль не может быть пустым', 'Password cannot be empty'), 'err');
+            return;
+          }
+          if (newPw === origPw) return;
+          users[cur] = origPw;
+          commitUsersChange(
+            () => { users[cur] = newPw; },
+            `Пароль пользователя ${cur} обновлён и применён`,
+            `Password updated and applied for ${cur}`,
+          );
+        },
+      });
       tbody.append(h('tr', {},
         h('td', { style: 'vertical-align:top' }, nm, _userMetaBadges(meta, false)),
         h('td', { style: 'vertical-align:top' },
           h('div', { class: 'pw-cell' }, pw,
             h('button', { class: 'btn subtle sm icon', type: 'button', title: tr('Показать/скрыть', 'Show/hide'), onclick: () => { pw.type = pw.type === 'password' ? 'text' : 'password'; } }, '👁'),
-            h('button', { class: 'btn subtle sm icon', type: 'button', title: tr('Новый пароль', 'Generate password'), onclick: () => { pw.value = rnd(20); users[cur] = pw.value; markDirty(); } }, '🎲'))),
+            h('button', { class: 'btn subtle sm icon', type: 'button', disabled: S.busy, title: tr('Новый пароль (сохранится и применится)', 'Generate password (auto-saved & applied)'), onclick: () => {
+              const npw = rnd(20);
+              commitUsersChange(
+                () => { users[cur] = npw; },
+                `Новый пароль для ${cur} сохранён и применён`,
+                `New password saved and applied for ${cur}`,
+              );
+            } }, '🎲'))),
         h('td', { style: 'white-space:nowrap;text-align:right;vertical-align:top' },
           h('button', { class: 'btn sm', type: 'button', onclick: () => copyUri(cur) }, tr('Ссылка', 'Link')), ' ',
           h('button', { class: 'btn sm', type: 'button', onclick: () => openQr(cur) }, 'QR'), ' ',
           h('button', { class: 'btn sm', type: 'button', onclick: () => openClientCfg(cur) }, tr('Конфиг', 'Config')), ' ',
           h('button', { class: 'btn sm', type: 'button', onclick: () => openUserMeta(cur, false) }, tr('Параметры', 'Settings')), ' ',
-          h('button', { class: 'btn sm bad icon', type: 'button', title: tr('Удалить', 'Delete'), onclick: () => { if (confirm(tr('Удалить пользователя ', 'Delete user ') + cur + '?')) { delete users[cur]; markDirty(); renderBody(); } } }, '✕'))));
+          h('button', { class: 'btn sm bad icon', type: 'button', disabled: S.busy, title: tr('Удалить', 'Delete'), onclick: () => {
+            if (activeNames.length <= 1) return toast(tr('Нельзя удалить единственного активного пользователя', 'Cannot delete the only active user'), 'err');
+            if (!confirm(tr('Удалить пользователя ', 'Delete user ') + cur + '?')) return;
+            commitUsersChange(
+              () => { delete users[cur]; },
+              `Пользователь ${cur} удалён и применён`,
+              `User ${cur} deleted and applied`,
+            );
+          } }, '✕'))));
     });
     disabledNames.filter(match).forEach(name => {
       const meta = S.usersMeta[name] || {};
@@ -1835,24 +1925,28 @@ function renderUsers() {
     const n = nn.value.trim();
     if (!n) return toast(tr('Введите имя пользователя', 'Enter username'), 'err');
     if (n in users) return toast(tr('Пользователь уже существует', 'User already exists'), 'err');
-    users[n] = rnd(20); markDirty(); renderBody();
+    commitUsersChange(
+      () => { users[n] = rnd(20); },
+      `Пользователь ${n} добавлен и применён`,
+      `User ${n} added and applied`,
+    );
   };
-  const nn = h('input', { type: 'text', style: 'max-width:300px', placeholder: tr('новый пользователь', 'new username'), onkeydown: e => e.key === 'Enter' && addUser() });
+  const nn = h('input', { type: 'text', disabled: S.busy, style: 'max-width:300px', placeholder: tr('новый пользователь', 'new username'), onkeydown: e => e.key === 'Enter' && addUser() });
   const counters = [h('span', { class: 'pill ok' }, tr('активных: ', 'active: ') + activeNames.length)];
   if (disabledNames.length) counters.push(h('span', { class: 'pill warn' }, tr('отключённых: ', 'disabled: ') + disabledNames.length));
   return h('div', { class: 'card' },
     h('div', { class: 'card-head' },
       h('div', {},
         h('h3', {}, tr('Пользователи', 'Users')),
-        h('p', { class: 'sub' }, tr('userpass: имя → пароль. «Ссылка», «QR» и «Конфиг» используют сохранённые настройки; «Параметры» открывают окно квот, заметок, сроков и подписок.', 'userpass: username → password. Link, QR, and Config use saved settings; Settings opens a dialog for quotas, notes, expiry, and subscriptions.'))),
+        h('p', { class: 'sub' }, tr('userpass: добавление, изменение, удаление и импорт пользователей сохраняются и применяются автоматически. «Параметры» открывают окно квот, заметок, сроков и подписок.', 'userpass: adding, editing, deleting, and importing users are saved and applied automatically. Settings opens a dialog for quotas, notes, expiry, and subscriptions.'))),
       h('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap' },
         counters,
-        h('button', { class: 'btn sm', type: 'button', onclick: () => openBulkUsersModal() }, tr('Импорт / экспорт', 'Import / export')))),
+        h('button', { class: 'btn sm', type: 'button', disabled: S.busy, onclick: () => openBulkUsersModal() }, tr('Импорт / экспорт', 'Import / export')))),
     h('div', { class: 'row', style: 'margin-bottom:12px;flex-wrap:wrap;align-items:center' }, search, h('span', { class: 'spacer' })),
     h('div', { class: 'table-wrap' },
       h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, tr('Имя', 'Username')), h('th', {}, tr('Пароль', 'Password')), h('th', { style: 'text-align:right' }, tr('Действия', 'Actions')))), tbody)),
     h('div', { class: 'card-foot' }, nn,
-      h('button', { class: 'btn pri', type: 'button', onclick: addUser }, tr('Добавить', 'Add'))));
+      h('button', { class: 'btn pri', type: 'button', disabled: S.busy, onclick: addUser }, S.busy ? tr('Применение…', 'Applying…') : tr('Добавить', 'Add'))));
 }
 
 async function toggleUserState(u, disable) {
@@ -2069,20 +2163,29 @@ function openBulkUsersModal(mode = 'import') {
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close')),
         h('button', { class: 'btn pri', type: 'button', onclick: () => {
-          let added = 0, skipped = 0;
+          const toAdd = [];
+          const seen = new Set(Object.keys(users));
+          let skipped = 0;
           ta.value.split(/\r?\n/).forEach(line => {
             const s = line.trim();
             if (!s) return;
             const idx = s.indexOf(':');
             const name = (idx > 0 ? s.slice(0, idx) : s).trim();
             const pw = (idx > 0 ? s.slice(idx + 1) : '').trim() || rnd(20);
-            if (!name || name in users) { skipped++; return; }
-            users[name] = pw;
-            added++;
+            if (!name || seen.has(name)) { skipped++; return; }
+            seen.add(name);
+            toAdd.push([name, pw]);
           });
-          if (added) { markDirty(); renderBody(); }
           closeModal();
-          toast(tr(`Добавлено: ${added}, пропущено: ${skipped}`, `Added: ${added}, skipped: ${skipped}`), added ? 'ok' : 'err');
+          if (!toAdd.length) {
+            toast(tr(`Добавлено: 0, пропущено: ${skipped}`, `Added: 0, skipped: ${skipped}`), 'err');
+            return;
+          }
+          commitUsersChange(
+            () => { toAdd.forEach(([n, p]) => { users[n] = p; }); },
+            `Импортировано: ${toAdd.length}` + (skipped ? `, пропущено: ${skipped}` : '') + ' — применено',
+            `Imported: ${toAdd.length}` + (skipped ? `, skipped: ${skipped}` : '') + ' — applied',
+          );
         } }, tr('Импортировать', 'Import')));
     } else {
       const incPw = h('input', { type: 'checkbox', checked: false });

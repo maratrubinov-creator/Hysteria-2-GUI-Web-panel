@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.5.0
+- **Mobile burger / slide-in drawer navigation:** on viewports ≤ `780px`, replaced the wrapped sidebar links with a slide-in off-canvas drawer toggled via `☰`, complete with a dimmed backdrop, domain/TLS footer strip, and close on navigation, backdrop click, or `Esc`.
+- **Complete English localization (EN):** translated all remaining technical sections (`Main`, `Obfuscation`, `QUIC`, `Bandwidth`, `Authentication`, `DNS Resolver`, `Sniff`, `ACL`, `Outbounds`, `Masquerade`, `Statistics`), field labels, hints, buttons, YAML backups, confirmation prompts, and toast messages.
+- **Keyboard shortcuts & Command Palette (`Ctrl+K` / `Ctrl+S`):** added a **Quick Jump** palette (`Ctrl+K` / `Cmd+K` or sidebar button) to search across all 16 sections, key actions (test, reset, diff, theme, language), and active users with arrow-key + `Enter` navigation; added `Ctrl+S` / `Cmd+S` save shortcut.
+- Updated docs.
+
 ## 1.4.0
 - **Two-Factor Authentication (2FA / TOTP RFC 6238):** added a 2FA setup card in *Panel Settings* with an offline SVG QR code, copyable Base32 secret, and 6-digit verification. The login screen reveals the TOTP input only after a valid password when 2FA is enabled (`401 totp_required` without incrementing the lockout counter). `totp_secret` is never exposed in `public_panel()`, `/api/2fa`, audit logs, or `.hy2bak` backups.
 - **Audit Log (`GET /api/audit`):** security and change events (`login_ok`, `login_fail`, `login_locked`, `logout`, `config_save`, `config_reset`, `password_change`, `user_disable`/`enable`/`kick`, `quota_disable`, `backup_export`/`import`, `panel_update`, `system_update`, `2fa_enable`/`disable`) are written to `<data>/audit.json` (max 150, newest-first, mode `0600`) with zero raw secrets or tokens. *Panel Settings* shows the latest 15 entries plus a *Show all* modal.

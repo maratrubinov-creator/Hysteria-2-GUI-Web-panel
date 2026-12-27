@@ -2,6 +2,16 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.6.0
+- **4 switchable design systems:** added a 2×2 style picker in *Panel Settings* (*Appearance & Language*) persisted in `localStorage` (`hy2_ds`), each fully supporting Light, Dark, and Auto modes:
+  - **Fluent 2 Design** *(default)* — clean neutral layers, `shadow4`, bottom focus hairline.
+  - **Fluent Design** — translucent Acrylic/Mica surfaces, ambient glow, and deeper elevation.
+  - **Carbon Design System** — strict IBM geometry (`0px` corners, flat surfaces, crisp contrast).
+  - **Atlassian Design System** — compact Jira/Confluence density (`3–4px` radii, lozenge status badges).
+- All 4 styles are also switchable from the **`Ctrl+K`** command palette.
+- Added a `matchMedia` listener so Auto mode dynamically updates `data-mode` when the OS theme changes.
+- Updated docs.
+
 ## 1.5.0
 - **Mobile burger / slide-in drawer navigation:** on viewports ≤ `780px`, replaced the wrapped sidebar links with a slide-in off-canvas drawer toggled via `☰`, complete with a dimmed backdrop, domain/TLS footer strip, and close on navigation, backdrop click, or `Esc`.
 - **Complete English localization (EN):** translated all remaining technical sections (`Main`, `Obfuscation`, `QUIC`, `Bandwidth`, `Authentication`, `DNS Resolver`, `Sniff`, `ACL`, `Outbounds`, `Masquerade`, `Statistics`), field labels, hints, buttons, YAML backups, confirmation prompts, and toast messages.

@@ -55,6 +55,19 @@
   --shadow-lg:0 12px 32px rgba(0,0,0,.44),0 0 2px rgba(0,0,0,.32);
   --radius-card:8px;
   --radius-ctrl:4px;
+  --radius-pill:9999px;
+  --radius-mark:6px;
+  --nav-rail-inset:7px;
+  --nav-rail-r:9999px;
+  --nav-on-tx:var(--tx);
+  --bg-img:none;
+  --blur:none;
+  --card-top-border:var(--stroke);
+  --btn-bg:var(--card);
+  --btn-border:var(--stroke-strong);
+  --input-border:var(--stroke-strong);
+  --focus-ring:0 -2px 0 0 var(--acc) inset;
+  --brand-mark-bg:var(--acc-btn);
   --font:'Segoe UI Variable','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
   --mono:'Cascadia Code',ui-monospace,Menlo,Consolas,monospace;
 }
@@ -164,6 +177,402 @@
   color-scheme:light;
 }
 
+/* ───────── Design System: Fluent Design (Acrylic / Mica) ───────── */
+:root[data-ds="fluent1"][data-mode="light"]{
+  --font:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
+  --mono:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+  --bg:#f3f3f6;
+  --bg-img:radial-gradient(ellipse 68% 55% at 12% 8%,rgba(0,103,192,.11),transparent 70%),radial-gradient(ellipse 60% 50% at 88% 92%,rgba(98,100,220,.09),transparent 70%);
+  --blur:blur(20px) saturate(140%);
+  --nav-bg:rgba(249,249,252,.78);
+  --nav-hover:rgba(255,255,255,.92);
+  --nav-on-bg:rgba(0,103,192,.10);
+  --nav-on-tx:#1a1a1f;
+  --nav-rail-inset:7px;
+  --nav-rail-r:3px;
+  --card:rgba(255,255,255,.80);
+  --card-solid:#ffffff;
+  --card-subtle:rgba(255,255,255,.55);
+  --card-top-border:rgba(255,255,255,.92);
+  --sticky-bg:rgba(249,249,252,.78);
+  --input-bg:rgba(255,255,255,.82);
+  --input-hover:#ffffff;
+  --input-focus:#ffffff;
+  --input-border:rgba(0,0,0,.10);
+  --stroke:rgba(0,0,0,.075);
+  --stroke-strong:rgba(0,0,0,.12);
+  --stroke-input-b:rgba(0,0,0,.22);
+  --tx:#1a1a1f;
+  --tx2:#3d3d45;
+  --mut:#60606b;
+  --acc:#0067c0;
+  --acc-btn:#0067c0;
+  --acc-hover:#1072c6;
+  --acc-press:#005299;
+  --acc-tx:#ffffff;
+  --acc-soft:rgba(0,103,192,.10);
+  --brand-mark-bg:linear-gradient(135deg,#0067c0,#8a6cff);
+  --btn-bg:rgba(255,255,255,.82);
+  --btn-border:rgba(0,0,0,.10);
+  --focus-ring:0 0 0 1px #0067c0 inset,0 -2px 0 0 #0067c0 inset;
+  --ok:#0f7b0f;
+  --ok-bg:rgba(15,123,15,.10);
+  --ok-tx:#0f7b0f;
+  --ok-border:rgba(15,123,15,.22);
+  --bad:#c42b1c;
+  --bad-bg:rgba(196,43,28,.09);
+  --bad-border:rgba(196,43,28,.25);
+  --warn:#9d5d00;
+  --warn-bg:rgba(157,93,0,.10);
+  --warn-tx:#824d00;
+  --warn-border:rgba(157,93,0,.24);
+  --info-bg:rgba(0,103,192,.08);
+  --info-tx:#004e92;
+  --info-border:rgba(0,103,192,.22);
+  --log-bg:#1e1e24;
+  --log-tx:#e4e4eb;
+  --log-dim:#8a8a98;
+  --log-ok:#6ccb5f;
+  --log-info:#60cdff;
+  --log-warn:#fce100;
+  --shadow:0 6px 20px rgba(0,0,0,.07),0 1px 3px rgba(0,0,0,.05);
+  --shadow-lg:0 14px 36px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.06);
+  --radius-card:8px;
+  --radius-ctrl:5px;
+  --radius-pill:9999px;
+  --radius-mark:7px;
+  color-scheme:light;
+}
+:root[data-ds="fluent1"][data-mode="dark"]{
+  --font:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
+  --mono:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+  --bg:#1b1b1d;
+  --bg-img:radial-gradient(ellipse 68% 55% at 12% 8%,rgba(76,194,255,.12),transparent 70%),radial-gradient(ellipse 60% 50% at 88% 92%,rgba(130,90,255,.09),transparent 70%);
+  --blur:blur(20px) saturate(140%);
+  --nav-bg:rgba(36,36,40,.76);
+  --nav-hover:rgba(255,255,255,.085);
+  --nav-on-bg:rgba(96,205,255,.14);
+  --nav-on-tx:#f5f5f7;
+  --nav-rail-inset:7px;
+  --nav-rail-r:3px;
+  --card:rgba(42,42,46,.74);
+  --card-solid:#2a2a2e;
+  --card-subtle:rgba(255,255,255,.04);
+  --card-top-border:rgba(255,255,255,.14);
+  --sticky-bg:rgba(36,36,40,.78);
+  --input-bg:rgba(255,255,255,.055);
+  --input-hover:rgba(255,255,255,.085);
+  --input-focus:rgba(24,24,28,.95);
+  --input-border:rgba(255,255,255,.09);
+  --stroke:rgba(255,255,255,.08);
+  --stroke-strong:rgba(255,255,255,.12);
+  --stroke-input-b:rgba(255,255,255,.22);
+  --tx:#f5f5f7;
+  --tx2:#c8c8cf;
+  --mut:#9b9ba6;
+  --acc:#60cdff;
+  --acc-btn:#60cdff;
+  --acc-hover:#73d4ff;
+  --acc-press:#4cc2ff;
+  --acc-tx:#0a1922;
+  --acc-soft:rgba(96,205,255,.14);
+  --brand-mark-bg:linear-gradient(135deg,#60cdff,#8a6cff);
+  --btn-bg:rgba(255,255,255,.06);
+  --btn-border:rgba(255,255,255,.10);
+  --focus-ring:0 0 0 1px #60cdff inset,0 -2px 0 0 #60cdff inset;
+  --ok:#6ccb5f;
+  --ok-bg:rgba(108,203,95,.13);
+  --ok-tx:#6ccb5f;
+  --ok-border:rgba(108,203,95,.25);
+  --bad:#ff99a4;
+  --bad-bg:rgba(255,153,164,.12);
+  --bad-border:rgba(255,153,164,.28);
+  --warn:#fce100;
+  --warn-bg:rgba(252,225,0,.12);
+  --warn-tx:#fce100;
+  --warn-border:rgba(252,225,0,.26);
+  --info-bg:rgba(96,205,255,.11);
+  --info-tx:#9be0ff;
+  --info-border:rgba(96,205,255,.26);
+  --log-bg:#111113;
+  --log-tx:#e4e4eb;
+  --log-dim:#7f7f8c;
+  --log-ok:#6ccb5f;
+  --log-info:#60cdff;
+  --log-warn:#fce100;
+  --shadow:0 8px 28px rgba(0,0,0,.32),0 2px 6px rgba(0,0,0,.20);
+  --shadow-lg:0 16px 40px rgba(0,0,0,.46),0 2px 8px rgba(0,0,0,.28);
+  --radius-card:8px;
+  --radius-ctrl:5px;
+  --radius-pill:9999px;
+  --radius-mark:7px;
+  color-scheme:dark;
+}
+
+/* ───────── Design System: Carbon Design System (IBM Carbon v11) ───────── */
+:root[data-ds="carbon"][data-mode="light"]{
+  --font:'IBM Plex Sans','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+  --bg:#f4f4f4;
+  --bg-img:none;
+  --blur:none;
+  --nav-bg:#ffffff;
+  --nav-hover:#e8e8e8;
+  --nav-on-bg:#e0e0e0;
+  --nav-on-tx:#161616;
+  --nav-rail-inset:0px;
+  --nav-rail-r:0px;
+  --card:#ffffff;
+  --card-solid:#ffffff;
+  --card-subtle:#e8e8e8;
+  --card-top-border:#e0e0e0;
+  --sticky-bg:#ffffff;
+  --input-bg:#f4f4f4;
+  --input-hover:#e8e8e8;
+  --input-focus:#f4f4f4;
+  --input-border:transparent;
+  --stroke:#e0e0e0;
+  --stroke-strong:#c6c6c6;
+  --stroke-input-b:#8d8d8d;
+  --tx:#161616;
+  --tx2:#525252;
+  --mut:#6f6f6f;
+  --acc:#0f62fe;
+  --acc-btn:#0f62fe;
+  --acc-hover:#0353e9;
+  --acc-press:#002d9c;
+  --acc-tx:#ffffff;
+  --acc-soft:#edf5ff;
+  --brand-mark-bg:#0f62fe;
+  --btn-bg:#ffffff;
+  --btn-border:#8d8d8d;
+  --focus-ring:0 0 0 2px #0f62fe inset;
+  --ok:#198038;
+  --ok-bg:#defbe6;
+  --ok-tx:#0e6027;
+  --ok-border:#24a148;
+  --bad:#da1e28;
+  --bad-bg:#fff1f1;
+  --bad-border:#da1e28;
+  --warn:#b28600;
+  --warn-bg:#fcf4d6;
+  --warn-tx:#684e00;
+  --warn-border:#f1c21b;
+  --info-bg:#edf5ff;
+  --info-tx:#0043ce;
+  --info-border:#0f62fe;
+  --log-bg:#161616;
+  --log-tx:#f4f4f4;
+  --log-dim:#8d8d8d;
+  --log-ok:#42be65;
+  --log-info:#78a9ff;
+  --log-warn:#f1c21b;
+  --shadow:none;
+  --shadow-lg:0 4px 16px rgba(0,0,0,.22);
+  --radius-card:0px;
+  --radius-ctrl:0px;
+  --radius-pill:9999px;
+  --radius-mark:0px;
+  color-scheme:light;
+}
+:root[data-ds="carbon"][data-mode="dark"]{
+  --font:'IBM Plex Sans','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+  --bg:#161616;
+  --bg-img:none;
+  --blur:none;
+  --nav-bg:#262626;
+  --nav-hover:#353535;
+  --nav-on-bg:#393939;
+  --nav-on-tx:#f4f4f4;
+  --nav-rail-inset:0px;
+  --nav-rail-r:0px;
+  --card:#262626;
+  --card-solid:#262626;
+  --card-subtle:#353535;
+  --card-top-border:#393939;
+  --sticky-bg:#262626;
+  --input-bg:#393939;
+  --input-hover:#474747;
+  --input-focus:#393939;
+  --input-border:transparent;
+  --stroke:#393939;
+  --stroke-strong:#525252;
+  --stroke-input-b:#6f6f6f;
+  --tx:#f4f4f4;
+  --tx2:#c6c6c6;
+  --mut:#a8a8a8;
+  --acc:#78a9ff;
+  --acc-btn:#0f62fe;
+  --acc-hover:#0353e9;
+  --acc-press:#002d9c;
+  --acc-tx:#ffffff;
+  --acc-soft:#16243d;
+  --brand-mark-bg:#0f62fe;
+  --btn-bg:#393939;
+  --btn-border:#6f6f6f;
+  --focus-ring:0 0 0 2px #ffffff inset;
+  --ok:#42be65;
+  --ok-bg:#152b1c;
+  --ok-tx:#6fdc8c;
+  --ok-border:#42be65;
+  --bad:#fa4d56;
+  --bad-bg:#2d1416;
+  --bad-border:#fa4d56;
+  --warn:#f1c21b;
+  --warn-bg:#2c250f;
+  --warn-tx:#fddc69;
+  --warn-border:#f1c21b;
+  --info-bg:#16243d;
+  --info-tx:#a6c8ff;
+  --info-border:#4589ff;
+  --log-bg:#0b0b0b;
+  --log-tx:#f4f4f4;
+  --log-dim:#8d8d8d;
+  --log-ok:#42be65;
+  --log-info:#78a9ff;
+  --log-warn:#f1c21b;
+  --shadow:none;
+  --shadow-lg:0 4px 16px rgba(0,0,0,.44);
+  --radius-card:0px;
+  --radius-ctrl:0px;
+  --radius-pill:9999px;
+  --radius-mark:0px;
+  color-scheme:dark;
+}
+
+/* ───────── Design System: Atlassian Design System (ADS) ───────── */
+:root[data-ds="atlassian"][data-mode="light"]{
+  --font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',sans-serif;
+  --mono:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;
+  --bg:#f7f8f9;
+  --bg-img:none;
+  --blur:none;
+  --nav-bg:#ffffff;
+  --nav-hover:#f1f2f4;
+  --nav-on-bg:#e9f2ff;
+  --nav-on-tx:#0c66e4;
+  --nav-rail-inset:6px;
+  --nav-rail-r:2px;
+  --card:#ffffff;
+  --card-solid:#ffffff;
+  --card-subtle:#f1f2f4;
+  --card-top-border:#dcdfe4;
+  --sticky-bg:#ffffff;
+  --input-bg:#ffffff;
+  --input-hover:#f7f8f9;
+  --input-focus:#ffffff;
+  --input-border:#8590a2;
+  --stroke:#dcdfe4;
+  --stroke-strong:#c1c7d0;
+  --stroke-input-b:#8590a2;
+  --tx:#172b4d;
+  --tx2:#44546f;
+  --mut:#626f86;
+  --acc:#0c66e4;
+  --acc-btn:#0c66e4;
+  --acc-hover:#0055cc;
+  --acc-press:#09326c;
+  --acc-tx:#ffffff;
+  --acc-soft:#e9f2ff;
+  --brand-mark-bg:#0c66e4;
+  --btn-bg:#f1f2f4;
+  --btn-border:transparent;
+  --focus-ring:0 0 0 2px #388bff inset;
+  --ok:#216e4e;
+  --ok-bg:#dcfff1;
+  --ok-tx:#216e4e;
+  --ok-border:#baf3db;
+  --bad:#ae2e24;
+  --bad-bg:#ffeceb;
+  --bad-border:#ffd5d2;
+  --warn:#7f5f01;
+  --warn-bg:#fff7d6;
+  --warn-tx:#7f5f01;
+  --warn-border:#f8e6a0;
+  --info-bg:#e9f2ff;
+  --info-tx:#0055cc;
+  --info-border:#cce0ff;
+  --log-bg:#1d2125;
+  --log-tx:#c7d1db;
+  --log-dim:#738496;
+  --log-ok:#7ee2b8;
+  --log-info:#85b8ff;
+  --log-warn:#f5cd47;
+  --shadow:0 1px 1px rgba(9,30,66,.08),0 0 1px rgba(9,30,66,.12);
+  --shadow-lg:0 8px 16px rgba(9,30,66,.16),0 0 1px rgba(9,30,66,.20);
+  --radius-card:4px;
+  --radius-ctrl:3px;
+  --radius-pill:3px;
+  --radius-mark:4px;
+  color-scheme:light;
+}
+:root[data-ds="atlassian"][data-mode="dark"]{
+  --font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',sans-serif;
+  --mono:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;
+  --bg:#1d2125;
+  --bg-img:none;
+  --blur:none;
+  --nav-bg:#1d2125;
+  --nav-hover:#282e33;
+  --nav-on-bg:#1c2b41;
+  --nav-on-tx:#579dff;
+  --nav-rail-inset:6px;
+  --nav-rail-r:2px;
+  --card:#22272b;
+  --card-solid:#22272b;
+  --card-subtle:#282e33;
+  --card-top-border:#38414a;
+  --sticky-bg:#22272b;
+  --input-bg:#22272b;
+  --input-hover:#282e33;
+  --input-focus:#22272b;
+  --input-border:#738496;
+  --stroke:#38414a;
+  --stroke-strong:#454f59;
+  --stroke-input-b:#738496;
+  --tx:#dee4ea;
+  --tx2:#b6c2cf;
+  --mut:#8c9bab;
+  --acc:#579dff;
+  --acc-btn:#579dff;
+  --acc-hover:#85b8ff;
+  --acc-press:#388bff;
+  --acc-tx:#1d2125;
+  --acc-soft:#1c2b41;
+  --brand-mark-bg:#579dff;
+  --btn-bg:#2c333a;
+  --btn-border:transparent;
+  --focus-ring:0 0 0 2px #85b8ff inset;
+  --ok:#4bce97;
+  --ok-bg:#1c3329;
+  --ok-tx:#7ee2b8;
+  --ok-border:#216e4e;
+  --bad:#f87168;
+  --bad-bg:#42221f;
+  --bad-border:#ae2e24;
+  --warn:#f5cd47;
+  --warn-bg:#332e1b;
+  --warn-tx:#f8e6a0;
+  --warn-border:#7f5f01;
+  --info-bg:#1c2b41;
+  --info-tx:#85b8ff;
+  --info-border:#09326c;
+  --log-bg:#161a1d;
+  --log-tx:#c7d1db;
+  --log-dim:#738496;
+  --log-ok:#7ee2b8;
+  --log-info:#85b8ff;
+  --log-warn:#f5cd47;
+  --shadow:0 1px 1px rgba(0,0,0,.35),0 0 1px rgba(0,0,0,.40);
+  --shadow-lg:0 8px 16px rgba(0,0,0,.48),0 0 1px rgba(0,0,0,.45);
+  --radius-card:4px;
+  --radius-ctrl:3px;
+  --radius-pill:3px;
+  --radius-mark:4px;
+  color-scheme:dark;
+}
+
 *{box-sizing:border-box}
 [hidden]{display:none !important}
 html,body{min-height:100%}
@@ -172,6 +581,8 @@ body{
   color:var(--tx);
   font:14px/1.5 var(--font);
   background-color:var(--bg);
+  background-image:var(--bg-img);
+  background-attachment:fixed;
   -webkit-font-smoothing:antialiased;
 }
 button,input,select,textarea{font:inherit;color:inherit}
@@ -181,6 +592,7 @@ a{color:var(--acc)}
 .app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
 nav{
   background:var(--nav-bg);
+  backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
   border-right:1px solid var(--stroke);
   padding:12px 10px 10px;
   position:sticky;top:0;height:100vh;overflow:auto;
@@ -191,9 +603,9 @@ nav .brand{
   padding:4px 10px 10px;margin-bottom:2px;
 }
 nav .brand-mark{
-  width:28px;height:28px;border-radius:6px;flex:0 0 auto;
-  background:var(--acc-btn);
-  display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;
+  width:28px;height:28px;border-radius:var(--radius-mark);flex:0 0 auto;
+  background:var(--brand-mark-bg);
+  display:grid;place-items:center;color:var(--acc-tx);font-weight:700;font-size:12px;
 }
 nav h1{font-size:15.5px;font-weight:600;margin:0;letter-spacing:-.01em;line-height:1.15}
 nav h1 span{color:var(--acc)}
@@ -208,11 +620,11 @@ nav a{
 }
 nav a .nav-ic{flex:0 0 16px;width:16px;height:16px;opacity:.82}
 nav a:hover{background:var(--nav-hover);color:var(--tx)}
-nav a.on{background:var(--nav-on-bg);color:var(--tx);font-weight:600}
+nav a.on{background:var(--nav-on-bg);color:var(--nav-on-tx);font-weight:600}
 nav a.on .nav-ic{color:var(--acc);opacity:1}
 nav a.on::before{
-  content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;
-  border-radius:9999px;background:var(--acc);
+  content:"";position:absolute;left:0;top:var(--nav-rail-inset);bottom:var(--nav-rail-inset);width:3px;
+  border-radius:var(--nav-rail-r);background:var(--acc);
 }
 nav .sep{height:1px;background:var(--stroke);margin:6px 8px}
 nav .nav-foot{margin-top:auto;padding-top:4px}
@@ -230,6 +642,7 @@ main{padding:0 24px 40px;width:100%;min-width:0}
 .top{
   position:sticky;top:0;z-index:5;
   background:var(--sticky-bg);
+  backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
   margin:0 -24px 20px;
   padding:14px 24px;
   display:flex;gap:10px;align-items:center;flex-wrap:wrap;
@@ -239,8 +652,8 @@ main{padding:0 24px 40px;width:100%;min-width:0}
 
 /* ───────── кнопки Fluent 2 ───────── */
 .btn{
-  border:1px solid var(--stroke-strong);
-  background:var(--card);
+  border:1px solid var(--btn-border);
+  background:var(--btn-bg);
   color:var(--tx);
   padding:6px 14px;
   border-radius:var(--radius-ctrl);
@@ -274,22 +687,24 @@ main{padding:0 24px 40px;width:100%;min-width:0}
 /* ───────── Fluent 2 Segmented Control ───────── */
 .seg{
   display:inline-flex;padding:2px;gap:2px;
-  border-radius:6px;background:var(--card-subtle);border:1px solid var(--stroke);
+  border-radius:var(--radius-ctrl);background:var(--card-subtle);border:1px solid var(--stroke);
   flex-wrap:wrap;
 }
 .seg button{
   border:0;background:transparent;color:var(--tx2);
-  padding:5px 12px;border-radius:4px;
+  padding:5px 12px;border-radius:calc(var(--radius-ctrl) / 1.5);
   font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;
   transition:background .12s ease,color .12s ease;
 }
 .seg button:hover{background:var(--nav-hover);color:var(--tx)}
-.seg button.on{background:var(--acc-btn);color:#fff;font-weight:600}
+.seg button.on{background:var(--acc-btn);color:var(--acc-tx);font-weight:600}
 
-/* ───────── карточки Fluent 2 Layer ───────── */
+/* ───────── карточки ───────── */
 .card{
   background:var(--card);
+  backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
   border:1px solid var(--stroke);
+  border-top-color:var(--card-top-border);
   border-radius:var(--radius-card);
   padding:20px 22px;
   margin-bottom:16px;
@@ -343,7 +758,7 @@ input[type=file]::file-selector-button:hover{background:var(--nav-hover)}
 input[type=text],input[type=number],input[type=password],input[type=date],select,textarea{
   width:100%;
   background:var(--input-bg);
-  border:1px solid var(--stroke-strong);
+  border:1px solid var(--input-border);
   border-bottom-color:var(--stroke-input-b);
   border-radius:var(--radius-ctrl);
   padding:7px 12px;
@@ -360,7 +775,7 @@ input:focus,select:focus,textarea:focus{
   outline:0;
   background:var(--input-focus);
   border-bottom-color:var(--acc);
-  box-shadow:0 -2px 0 0 var(--acc) inset;
+  box-shadow:var(--focus-ring);
 }
 input[readonly]{opacity:.86;font-family:var(--mono);font-size:12.5px}
 input:disabled{opacity:.62;cursor:not-allowed}
@@ -394,7 +809,7 @@ textarea{min-height:92px;resize:vertical;font-family:var(--mono);font-size:12.5p
 }
 .sw input[type=checkbox]:hover::after{background:var(--tx)}
 .sw input[type=checkbox]:checked{background:var(--acc-btn);border-color:var(--acc-btn)}
-.sw input[type=checkbox]:checked::after{transform:translateX(20px);background:#fff}
+.sw input[type=checkbox]:checked::after{transform:translateX(20px);background:var(--acc-tx)}
 .sw input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .sw input[type=checkbox]:disabled{opacity:.5;cursor:not-allowed}
 .sw.disabled{opacity:.7;cursor:not-allowed}
@@ -402,7 +817,7 @@ textarea{min-height:92px;resize:vertical;font-family:var(--mono);font-size:12.5p
 /* ───────── статусные метки, выноски и таблицы ───────── */
 .pill{
   display:inline-flex;align-items:center;gap:5px;
-  padding:2px 9px;border-radius:9999px;font-size:12px;font-weight:600;
+  padding:2px 9px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;
   background:var(--card-subtle);border:1px solid var(--stroke);color:var(--tx2);
   white-space:nowrap;line-height:1.4;
 }
@@ -430,7 +845,7 @@ textarea{min-height:92px;resize:vertical;font-family:var(--mono);font-size:12.5p
 
 .dirty{
   display:inline-flex;align-items:center;gap:6px;
-  padding:3px 10px;border-radius:9999px;
+  padding:3px 10px;border-radius:var(--radius-pill);
   background:var(--warn-bg);color:var(--warn-tx);border:1px solid var(--warn-border);
   font-size:12px;font-weight:600;
 }
@@ -492,7 +907,8 @@ pre{
 .health-bar{
   display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px;
   padding:11px 16px;margin-bottom:16px;
-  background:var(--card);border:1px solid var(--stroke);border-radius:var(--radius-card);
+  background:var(--card);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
+  border:1px solid var(--stroke);border-top-color:var(--card-top-border);border-radius:var(--radius-card);
   box-shadow:var(--shadow);font-size:12.5px;color:var(--tx2);
 }
 .health-item{display:flex;align-items:center;gap:8px;white-space:nowrap}
@@ -511,6 +927,9 @@ pre{
 .preset-opt.on{border-color:var(--acc);background:var(--acc-soft);box-shadow:0 0 0 1px var(--acc) inset}
 .preset-opt-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:600;color:var(--tx)}
 .preset-opt-desc{font-size:12.5px;color:var(--tx2);line-height:1.45}
+.ds-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:640px){.ds-grid{grid-template-columns:1fr}}
+.ds-swatch{display:inline-block;width:14px;height:14px;flex:0 0 14px;border:1px solid rgba(127,127,127,.28)}
 
 /* ───────── Fluent 2 Modal Dialog ───────── */
 .modal-backdrop{
@@ -522,6 +941,7 @@ pre{
 .modal{
   width:100%;max-width:560px;max-height:calc(100vh - 40px);
   background:var(--card);
+  backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
   border:1px solid var(--stroke-strong);
   border-radius:var(--radius-card);
   box-shadow:var(--shadow-lg);
@@ -572,9 +992,9 @@ pre{
 }
 .login-head{display:flex;align-items:center;gap:12px;margin-bottom:24px}
 .login-mark{
-  width:36px;height:36px;border-radius:8px;flex:0 0 auto;
-  background:var(--acc-btn);
-  display:grid;place-items:center;color:#fff;font-weight:700;font-size:14px;
+  width:36px;height:36px;border-radius:var(--radius-mark);flex:0 0 auto;
+  background:var(--brand-mark-bg);
+  display:grid;place-items:center;color:var(--acc-tx);font-weight:700;font-size:14px;
 }
 .login-title{margin:0;font-size:20px;font-weight:600;letter-spacing:-.015em;line-height:1.2}
 .login-sub{margin:3px 0 0;font-size:12.5px;color:var(--mut)}
@@ -596,7 +1016,9 @@ pre{
 @media(max-width:520px){.kpi-grid{grid-template-columns:1fr}}
 .kpi{
   background:var(--card);
+  backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
   border:1px solid var(--stroke);
+  border-top-color:var(--card-top-border);
   border-radius:var(--radius-card);
   padding:15px 16px;
   box-shadow:var(--shadow);
@@ -631,7 +1053,7 @@ pre{
 .test-ic.ok{color:var(--ok)}
 .test-ic.bad{color:var(--bad)}
 .qr-wrap{
-  margin-top:12px;padding:12px;border-radius:8px;
+  margin-top:12px;padding:12px;border-radius:var(--radius-card);
   background:#fff;border:1px solid var(--stroke);
   display:inline-flex;align-items:center;justify-content:center;
 }
@@ -775,10 +1197,29 @@ function setLang(lang) {
   try { localStorage.setItem('hy2_lang', S.lang); } catch (e) {}
   render();
 }
+const DESIGN_SYSTEMS = [
+  { id: 'fluent2', name: 'Fluent 2 Design', badgeRu: 'По умолчанию', badgeEn: 'Default', descRu: 'Чистые слои, shadow4, нижний акцент фокуса (WinUI 3 / Fluent 2 Web).', descEn: 'Clean neutral layers, shadow4, bottom focus hairline (WinUI 3 / Fluent 2 Web).', swatch: '#0f6cbd', r: '6px' },
+  { id: 'fluent1', name: 'Fluent Design', descRu: 'Полупрозрачный Acrylic/Mica, мягкое свечение фона и глубина теней.', descEn: 'Translucent Acrylic/Mica surfaces, ambient glow, and deeper elevation.', swatch: '#0067c0', r: '7px' },
+  { id: 'carbon', name: 'Carbon Design System', descRu: 'Строгая геометрия IBM (0px углы, без теней, чёткая сетка и контраст).', descEn: 'Strict IBM geometry (0px corners, flat surfaces, crisp grid and contrast).', swatch: '#0f62fe', r: '0px' },
+  { id: 'atlassian', name: 'Atlassian Design System', descRu: 'Компактные формы Jira/Confluence, скругление 3–4px и бейджи-лозенжи.', descEn: 'Compact Jira/Confluence density, 3–4px radii, and lozenge status badges.', swatch: '#0c66e4', r: '3px' },
+];
+const validDs = v => DESIGN_SYSTEMS.some(x => x.id === v) ? v : 'fluent2';
+function applyDesignSystem(ds) {
+  document.documentElement.dataset.ds = validDs(ds);
+}
+function setDesignSystem(ds) {
+  S.ds = validDs(ds);
+  applyDesignSystem(S.ds);
+  try { localStorage.setItem('hy2_ds', S.ds); } catch (e) {}
+  render();
+}
 function applyTheme(t) {
   const v = (t === 'light' || t === 'dark') ? t : 'auto';
   if (v === 'auto') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = v;
+  document.documentElement.dataset.mode = (v === 'light' || v === 'dark') ? v : (() => {
+    try { return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; } catch (e) { return 'dark'; }
+  })();
 }
 function effectiveTheme() {
   if (S.theme === 'light' || S.theme === 'dark') return S.theme;
@@ -842,8 +1283,16 @@ const S = {
   navOpen: false,
   lang: (() => { try { return localStorage.getItem('hy2_lang') === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; } })(),
   theme: (() => { try { const v = localStorage.getItem('hy2_theme'); return (v === 'light' || v === 'dark') ? v : 'auto'; } catch (e) { return 'auto'; } })(),
+  ds: (() => { try { return validDs(localStorage.getItem('hy2_ds')); } catch (e) { return 'fluent2'; } })(),
 };
+applyDesignSystem(S.ds);
 applyTheme(S.theme);
+try {
+  const mq = window.matchMedia('(prefers-color-scheme: light)');
+  const onMq = () => { if (S.theme === 'auto') applyTheme('auto'); };
+  if (mq.addEventListener) mq.addEventListener('change', onMq);
+  else if (mq.addListener) mq.addListener(onMq);
+} catch (e) {}
 let overviewTimer = null;
 let overviewVisFn = null;
 let modalEscFn = null;
@@ -2673,7 +3122,7 @@ async function viewSettings(m) {
     ? h('label', { class: 'sw disabled' }, h('input', { type: 'checkbox', checked: false, disabled: true }), tr('Отключено для доверенного сертификата домена (совместимо с v2rayN / v2rayNG)', 'Disabled for trusted domain certificate (v2rayN / v2rayNG compatible)'))
     : h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), tr('Добавлять insecure=1 в ссылку (по умолчанию выключено — для v2rayNG / Xray-core с pinSHA256 должно быть выключено; включите только если клиент вроде hysteria CLI или sing-box требует insecure=1)', 'Include insecure=1 in link (off by default — keep off for v2rayNG / Xray-core with pinSHA256)'));
   const roHint = tr('Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.', 'Read-only in web UI; configured via CLI flags (--config / --service / --binary) or panel.json.');
-  m.append(h('div', { class: 'card' }, h('h3', {}, tr('Язык и тема оформления', 'Language & Theme')),
+  m.append(h('div', { class: 'card' }, h('h3', {}, tr('Оформление и язык', 'Appearance & Language')),
     h('div', { class: 'f' },
       h('label', {}, tr('Язык интерфейса', 'Interface language')),
       h('div', {},
@@ -2686,7 +3135,25 @@ async function viewSettings(m) {
         h('div', { class: 'seg' },
           h('button', { class: S.theme === 'auto' ? 'on' : '', type: 'button', onclick: () => setTheme('auto') }, tr('Авто', 'Auto')),
           h('button', { class: S.theme === 'light' ? 'on' : '', type: 'button', onclick: () => setTheme('light') }, tr('Светлая', 'Light')),
-          h('button', { class: S.theme === 'dark' ? 'on' : '', type: 'button', onclick: () => setTheme('dark') }, tr('Тёмная', 'Dark')))))));
+          h('button', { class: S.theme === 'dark' ? 'on' : '', type: 'button', onclick: () => setTheme('dark') }, tr('Тёмная', 'Dark'))))),
+    h('div', { style: 'padding-top:13px;border-top:1px solid var(--stroke)' },
+      h('div', { style: 'font-weight:600;font-size:13px;color:var(--tx);margin-bottom:10px' }, tr('Дизайн-система', 'Design system')),
+      h('div', { class: 'ds-grid' }, DESIGN_SYSTEMS.map(ds => {
+        const active = S.ds === ds.id;
+        return h('button', {
+          type: 'button',
+          class: 'preset-opt' + (active ? ' on' : ''),
+          onclick: () => setDesignSystem(ds.id),
+        },
+          h('div', { class: 'preset-opt-head' },
+            h('span', { style: 'display:inline-flex;align-items:center;gap:8px;min-width:0' },
+              h('span', { class: 'ds-swatch', style: `background:${ds.swatch};border-radius:${ds.r}` }),
+              ds.name),
+            active
+              ? h('span', { class: 'pill ok', style: 'font-size:11px;padding:1px 7px' }, tr('Активна', 'Active'))
+              : (ds.badgeRu ? h('span', { class: 'pill info', style: 'font-size:11px;padding:1px 7px' }, tr(ds.badgeRu, ds.badgeEn)) : null)),
+          h('div', { class: 'preset-opt-desc' }, tr(ds.descRu, ds.descEn)));
+      })))));
   m.append(h('div', { class: 'card' }, h('h3', {}, tr('Панель', 'Panel')), h('p', { class: 'sub' }, tr('Пути и параметры для генерации клиентских ссылок.', 'Paths and parameters used for client links.')),
     inpf('public_host', tr('Адрес сервера', 'Server Host'), 'vpn.example.com', tr('Попадает в hysteria2://…@ХОСТ:порт', 'Used in hysteria2://…@HOST:port')),
     inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', tr('Опционально. Диапазон UDP-портов для клиентов.', 'Optional UDP port range for clients.')),
@@ -2794,6 +3261,13 @@ function openCommandPalette() {
     { icon: 'main', label: tr('Сбросить настройки (профили)', 'Reset defaults (presets)'), hint: tr('Действие', 'Action'), search: 'reset preset defaults сброс профиль базовые рекомендуемые', run: () => { closeModal(); setNavOpen(false); openResetPresetModal(); } },
     { icon: 'settings', label: tr('Сменить тему оформления', 'Toggle theme'), hint: tr('Действие', 'Action'), search: 'theme dark light auto тема светлая тёмная', run: () => { closeModal(); toggleThemeQuick(); } },
     { icon: 'settings', label: tr('Сменить язык (RU / EN)', 'Switch language (RU / EN)'), hint: tr('Действие', 'Action'), search: 'lang language ru en язык русский english', run: () => { closeModal(); setLang(S.lang === 'ru' ? 'en' : 'ru'); } },
+    ...DESIGN_SYSTEMS.map(ds => ({
+      icon: 'settings',
+      label: tr('Стиль: ', 'Style: ') + ds.name,
+      hint: S.ds === ds.id ? tr('Активна', 'Active') : tr('Дизайн', 'Design'),
+      search: `design style theme ds дизайн стиль тема ${ds.id} ${ds.name}`.toLowerCase(),
+      run: () => { closeModal(); setDesignSystem(ds.id); },
+    })),
   ];
   if (S.dirty) {
     acts.unshift({ icon: 'yaml', label: tr('Показать изменения (diff)', 'Show config diff'), hint: tr('Действие', 'Action'), search: 'diff changes изменения правки', run: () => { closeModal(); openConfigDiffModal(); } });

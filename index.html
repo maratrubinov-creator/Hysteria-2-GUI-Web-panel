@@ -461,6 +461,20 @@ pre{
 .log-info{color:var(--log-info)}
 .log-warn{color:var(--log-warn)}
 .log-bad{color:var(--log-bad)}
+.diff-pre{
+  background:var(--log-bg);color:var(--log-tx);
+  border:1px solid var(--stroke);border-radius:var(--radius-ctrl);
+  padding:12px 0;overflow:auto;max-height:480px;
+  font-family:var(--mono);font-size:12px;line-height:1.55;margin:0;
+}
+.diff-ln{display:block;padding:0 14px;white-space:pre-wrap;word-break:break-word}
+.diff-add{background:rgba(16,124,16,.24);color:#b7f0b7}
+.diff-del{background:rgba(209,52,56,.24);color:#ffb3b5}
+.diff-ctx{color:var(--log-dim)}
+.audit-tbl td{font-size:12.5px;vertical-align:top}
+.audit-tbl .mono{font-family:var(--mono);font-size:12px;color:var(--tx2)}
+.dirty-acts{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dirty-acts[hidden]{display:none}
 
 /* ───────── прогресс-бар квоты и live-индикатор ───────── */
 .bar-track{
@@ -672,7 +686,7 @@ async function api(path, method = 'GET', body) {
   const r = await fetch(url, o);
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (r.status === 401 && path !== '/api/login') { S.authed = false; render(); throw new Error('Сессия истекла'); }
-  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  if (!r.ok) { const err = new Error(j.error || ('HTTP ' + r.status)); err.status = r.status; err.data = j; throw err; }
   return j;
 }
 let toastT;
@@ -836,7 +850,84 @@ function certSourceMode(cfg = S.cfg) {
   if (cert.endsWith('/caddy-tls/current/chain.crt') || (S.managedTls && !cert)) return 'caddy';
   return 'custom';
 }
-const markDirty = () => { if (!S.dirty) { S.dirty = true; const d = $('#dirty'); if (d) d.hidden = false; } };
+function setDirty(on) {
+  S.dirty = !!on;
+  const d = $('#dirty'); if (d) d.hidden = !S.dirty;
+  const da = $('#dirty-acts'); if (da) da.hidden = !S.dirty;
+}
+const markDirty = () => { if (!S.dirty) setDirty(true); };
+
+function computeLineDiff(oldText, newText) {
+  const a = String(oldText || '').replace(/\r\n/g, '\n').split('\n');
+  const b = String(newText || '').replace(/\r\n/g, '\n').split('\n');
+  if (a.length === 1 && a[0] === '' && b.length === 1 && b[0] === '') return [];
+  const n = a.length, m = b.length;
+  if (n * m > 160000) {
+    const out = [];
+    a.forEach(l => out.push(['del', l]));
+    b.forEach(l => out.push(['add', l]));
+    return out;
+  }
+  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : (dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1]);
+    }
+  }
+  const ops = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { ops.push(['ctx', a[i]]); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push(['del', a[i]]); i++; }
+    else { ops.push(['add', b[j]]); j++; }
+  }
+  while (i < n) ops.push(['del', a[i++]]);
+  while (j < m) ops.push(['add', b[j++]]);
+  return ops;
+}
+
+async function openConfigDiffModal() {
+  let nextRaw = '';
+  try {
+    if (S.tab === 'yaml' && $('#rawta')) nextRaw = $('#rawta').value;
+    else { const r = await api('/api/preview', 'POST', { config: S.cfg }); nextRaw = r.raw || ''; }
+  } catch (e) { return toast(e.message, 'err'); }
+  const ops = computeLineDiff(S.raw, nextRaw);
+  let added = 0, removed = 0;
+  ops.forEach(([k]) => { if (k === 'add') added++; else if (k === 'del') removed++; });
+  const pre = h('pre', { class: 'diff-pre' });
+  ops.forEach(([k, line]) => {
+    const pfx = k === 'add' ? '+ ' : (k === 'del' ? '− ' : '  ');
+    pre.append(h('span', { class: 'diff-ln diff-' + k }, pfx + line));
+  });
+  const body = h('div', {},
+    h('div', { style: 'display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap' },
+      h('span', { class: 'pill ok' }, `+${added}`),
+      h('span', { class: 'pill bad' }, `−${removed}`),
+      (!added && !removed) ? h('span', { class: 'hint', style: 'margin:0' }, tr('Отличий от сохранённого config.yaml нет.', 'No differences from saved config.yaml.')) : null),
+    pre);
+  openModal({
+    title: tr('Изменения конфигурации (diff)', 'Configuration Changes (diff)'),
+    subtitle: tr('Сравнение сохранённого config.yaml с текущими правками.', 'Comparison of saved config.yaml with your unsaved edits.'),
+    body,
+    wide: true,
+    footer: [
+      h('button', { class: 'btn bad', type: 'button', onclick: async () => { closeModal(); await revertUnsaved(); } }, tr('Отменить изменения', 'Revert changes')),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close')),
+    ],
+  });
+}
+
+async function revertUnsaved() {
+  if (!S.dirty) return;
+  if (!confirm(tr('Отменить все несохранённые изменения и вернуть сохранённую конфигурацию?', 'Discard all unsaved changes and reload saved config?'))) return;
+  try {
+    await reload();
+    renderBody();
+    toast(tr('Изменения отменены', 'Changes discarded'));
+  } catch (e) { toast(e.message, 'err'); }
+}
 
 /* ───────── схема параметров Hysteria 2 (сервер) ───────── */
 const authIs = (t) => (c) => (getP(c, 'auth.type') || '') === t;
@@ -2310,21 +2401,33 @@ function buildAlertsCard() {
   const box = h('div', { class: 'card' }, h('h3', {}, tr('Уведомления Telegram', 'Telegram Alerts')), h('p', { class: 'sub' }, tr('Загрузка…', 'Loading…')));
   const paint = a => {
     const enChk = h('input', { type: 'checkbox', checked: !!a.enabled });
+    const lockChk = h('input', { type: 'checkbox', checked: a.notify_login_lock !== false });
+    const quotaChk = h('input', { type: 'checkbox', checked: a.notify_quota !== false });
     const tokIn = h('input', { type: 'password', placeholder: a.has_bot_token ? tr('Сохранён (введите новый для замены)', 'Saved (enter new to replace)') : '123456:ABC-DEF…' });
     const cidIn = h('input', { type: 'text', value: a.chat_id || '', placeholder: '-1001234567890' });
     const daysIn = h('input', { type: 'number', min: '1', max: '60', value: String(a.tls_warn_days || 14) });
     box.replaceChildren(
       h('h3', {}, tr('Уведомления Telegram', 'Telegram Alerts')),
-      h('p', { class: 'sub' }, tr('Опциональные оповещения о падении Hysteria, скором истечении TLS и сбое hy2-domain-tls.timer (повтор не чаще раза в 12 ч).', 'Optional alerts for Hysteria downtime, expiring TLS, and hy2-domain-tls.timer failures (12h cooldown).')),
+      h('p', { class: 'sub' }, tr('Опциональные оповещения о падении Hysteria, скором истечении TLS, сбое hy2-domain-tls.timer, блокировке входа и автоотключении пользователей.', 'Optional alerts for Hysteria downtime, expiring TLS, hy2-domain-tls.timer failures, login lockouts, and user auto-disable.')),
       h('div', { class: 'f' }, h('label', {}, tr('Статус', 'Status')),
         h('div', {}, h('label', { class: 'sw' }, enChk, tr('Включить уведомления', 'Enable alerts')))),
       h('div', { class: 'f' }, h('label', {}, 'Bot Token'), h('div', {}, tokIn)),
       h('div', { class: 'f' }, h('label', {}, 'Chat ID'), h('div', {}, cidIn)),
       h('div', { class: 'f' }, h('label', {}, tr('Предупреждать о TLS за (дней)', 'TLS warning threshold (days)')), h('div', {}, daysIn)),
+      h('div', { class: 'f' }, h('label', {}, tr('Блокировка входа', 'Login lockout')),
+        h('div', {}, h('label', { class: 'sw' }, lockChk, tr('Оповещать после 5 неудачных попыток входа', 'Alert after 5 failed login attempts')))),
+      h('div', { class: 'f' }, h('label', {}, tr('Квоты и сроки', 'Quotas & expiry')),
+        h('div', {}, h('label', { class: 'sw' }, quotaChk, tr('Оповещать при автоотключении пользователя', 'Alert when a user is auto-disabled')))),
       h('div', { class: 'card-foot' },
         h('button', { class: 'btn pri', type: 'button', onclick: async () => {
           try {
-            const payload = { enabled: enChk.checked, chat_id: cidIn.value.trim(), tls_warn_days: Number(daysIn.value) || 14 };
+            const payload = {
+              enabled: enChk.checked,
+              chat_id: cidIn.value.trim(),
+              tls_warn_days: Number(daysIn.value) || 14,
+              notify_login_lock: lockChk.checked,
+              notify_quota: quotaChk.checked,
+            };
             if (tokIn.value.trim()) payload.bot_token = tokIn.value.trim();
             const r = await api('/api/alerts', 'POST', payload);
             paint(r.alerts);
@@ -2342,6 +2445,177 @@ function buildAlertsCard() {
         } }, tr('Удалить токен', 'Clear token')) : null));
   };
   api('/api/alerts').then(paint).catch(e => { box.replaceChildren(h('h3', {}, tr('Уведомления Telegram', 'Telegram Alerts')), h('p', { class: 'sub', style: 'color:var(--bad)' }, e.message)); });
+  return box;
+}
+
+const AUDIT_LABELS = {
+  login_ok: ['Вход выполнен', 'Login OK', 'ok'],
+  login_fail: ['Ошибка входа', 'Login failed', 'warn'],
+  login_locked: ['Блокировка входа', 'Login locked', 'bad'],
+  logout: ['Выход', 'Logout', ''],
+  config_save: ['Сохранение конфига', 'Config saved', 'info'],
+  config_reset: ['Сброс к профилю', 'Config reset', 'warn'],
+  password_change: ['Смена пароля', 'Password changed', 'warn'],
+  user_disable: ['Отключение пользователя', 'User disabled', 'warn'],
+  user_enable: ['Включение пользователя', 'User enabled', 'ok'],
+  user_kick: ['Кик пользователя', 'User kicked', ''],
+  quota_disable: ['Автоотключение (лимит/срок)', 'Auto-disabled (quota/expiry)', 'bad'],
+  backup_export: ['Экспорт снимка', 'Backup exported', ''],
+  backup_import: ['Импорт снимка', 'Backup imported', 'warn'],
+  panel_update: ['Обновление панели', 'Panel updated', 'info'],
+  system_update: ['Системное обновление', 'System update', 'info'],
+  '2fa_enable': ['2FA включена', '2FA enabled', 'ok'],
+  '2fa_disable': ['2FA отключена', '2FA disabled', 'warn'],
+};
+
+function _renderAuditTable(items) {
+  if (!items || !items.length) {
+    return h('div', { class: 'hint' }, tr('Событий пока нет.', 'No audit events yet.'));
+  }
+  const rows = items.map(ev => {
+    const meta = AUDIT_LABELS[ev.action] || [ev.action, ev.action, ''];
+    const lbl = S.lang === 'en' ? meta[1] : meta[0];
+    const cls = meta[2] ? 'pill ' + meta[2] : 'pill';
+    const ts = String(ev.ts || '').replace('T', ' ').replace('Z', ' UTC');
+    return h('tr', {},
+      h('td', { class: 'mono', style: 'white-space:nowrap' }, ts),
+      h('td', {}, h('span', { class: cls, style: 'font-size:11.5px;padding:1px 8px' }, lbl)),
+      h('td', { class: 'mono' }, ev.ip || '—'),
+      h('td', { class: 'mono' }, ev.detail || '—'));
+  });
+  return h('div', { style: 'overflow-x:auto' },
+    h('table', { class: 'audit-tbl' },
+      h('thead', {}, h('tr', {},
+        h('th', {}, tr('Время', 'Time')),
+        h('th', {}, tr('Событие', 'Event')),
+        h('th', {}, 'IP'),
+        h('th', {}, tr('Детали', 'Details')))),
+      h('tbody', {}, rows)));
+}
+
+function buildAuditCard() {
+  const box = h('div', { class: 'card' });
+  const body = h('div', {}, h('div', { class: 'hint' }, tr('Загрузка…', 'Loading…')));
+  const load = async () => {
+    try {
+      const r = await api('/api/audit?limit=15');
+      if (!box.isConnected) return;
+      body.replaceChildren(_renderAuditTable(r.items));
+    } catch (e) {
+      if (!box.isConnected) return;
+      body.replaceChildren(h('div', { class: 'hint', style: 'color:var(--bad)' }, e.message));
+    }
+  };
+  const showAll = async () => {
+    try {
+      const r = await api('/api/audit?limit=150');
+      openModal({
+        title: tr('Журнал аудита', 'Audit Log'),
+        subtitle: tr('Последние события безопасности и изменений (максимум 150). Секреты и пароли не записываются.', 'Recent security and config events (up to 150). Secrets and passwords are never logged.'),
+        body: _renderAuditTable(r.items),
+        wide: true,
+        footer: [h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close'))],
+      });
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  box.append(
+    h('div', { class: 'card-head' },
+      h('div', {},
+        h('h3', {}, tr('Журнал аудита', 'Audit Log')),
+        h('p', { class: 'sub' }, tr('Последние 15 событий входов и изменений. Пароли, ключи и токены не сохраняются.', 'Latest 15 sign-ins and changes. Passwords, keys, and tokens are never logged.'))),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn sm', type: 'button', onclick: load }, tr('Обновить', 'Refresh')),
+        h('button', { class: 'btn sm', type: 'button', onclick: showAll }, tr('Показать все', 'Show all')))),
+    body);
+  setTimeout(load, 0);
+  return box;
+}
+
+function build2faCard() {
+  const box = h('div', { class: 'card' });
+  const body = h('div', {}, h('div', { class: 'hint' }, tr('Загрузка…', 'Loading…')));
+  const paint = enabled => {
+    const openSetup = async () => {
+      try {
+        const s = await api('/api/2fa/setup', 'POST', {});
+        const qrSrc = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s.qr_svg);
+        const secIn = h('input', { type: 'text', readonly: true, value: s.secret });
+        const codeIn = h('input', { type: 'text', inputmode: 'numeric', maxlength: '6', placeholder: '123456', autocomplete: 'one-time-code' });
+        const submit = async () => {
+          try {
+            await api('/api/2fa/enable', 'POST', { code: codeIn.value.trim() });
+            closeModal();
+            paint(true);
+            toast(tr('Двухфакторная аутентификация включена', 'Two-factor authentication enabled'));
+          } catch (e) { toast(e.message, 'err'); }
+        };
+        codeIn.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+        openModal({
+          title: tr('Настройка 2FA (TOTP)', 'Set up 2FA (TOTP)'),
+          subtitle: tr('Отсканируйте QR-код в приложении (Google Authenticator, Aegis, 2FAS, Bitwarden) и введите 6-значный код.', 'Scan the QR code in your authenticator app and enter the 6-digit code.'),
+          body: h('div', {},
+            h('div', { style: 'text-align:center;margin-bottom:14px' },
+              h('div', { class: 'qr-wrap', style: 'margin-top:0' },
+                h('img', { class: 'qr-img', src: qrSrc, alt: '2FA QR' }))),
+            h('div', { class: 'mf' },
+              h('label', {}, tr('Секретный ключ (для ручного ввода)', 'Secret key (manual entry)')),
+              h('div', { class: 'row' }, secIn,
+                h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                  try { await navigator.clipboard.writeText(s.secret); toast(tr('Ключ скопирован', 'Key copied')); }
+                  catch (e) { secIn.select(); }
+                } }, tr('Копировать', 'Copy')))),
+            h('div', { class: 'mf' },
+              h('label', {}, tr('Код подтверждения', 'Verification code')),
+              codeIn)),
+          footer: [
+            h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Отмена', 'Cancel')),
+            h('button', { class: 'btn pri', type: 'button', onclick: submit }, tr('Включить 2FA', 'Enable 2FA')),
+          ],
+        });
+        setTimeout(() => codeIn.focus(), 30);
+      } catch (e) { toast(e.message, 'err'); }
+    };
+    const openDisable = () => {
+      const pwIn = h('input', { type: 'password', autocomplete: 'current-password', placeholder: tr('Текущий пароль', 'Current password') });
+      const codeIn = h('input', { type: 'text', inputmode: 'numeric', maxlength: '6', placeholder: '123456', autocomplete: 'one-time-code' });
+      const submit = async () => {
+        try {
+          await api('/api/2fa/disable', 'POST', { password: pwIn.value, code: codeIn.value.trim() });
+          closeModal();
+          paint(false);
+          toast(tr('2FA отключена', '2FA disabled'));
+        } catch (e) { toast(e.message, 'err'); }
+      };
+      codeIn.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+      openModal({
+        title: tr('Отключение 2FA', 'Disable 2FA'),
+        subtitle: tr('Для отключения подтвердите текущий пароль и одноразовый код.', 'Confirm with your current password and a one-time code.'),
+        body: h('div', {},
+          h('div', { class: 'mf' }, h('label', {}, tr('Пароль администратора', 'Admin password')), pwIn),
+          h('div', { class: 'mf' }, h('label', {}, tr('Код 2FA (6 цифр)', '2FA code (6 digits)')), codeIn)),
+        footer: [
+          h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Отмена', 'Cancel')),
+          h('button', { class: 'btn bad', type: 'button', onclick: submit }, tr('Отключить 2FA', 'Disable 2FA')),
+        ],
+      });
+      setTimeout(() => pwIn.focus(), 30);
+    };
+    body.replaceChildren(
+      h('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap' },
+        h('span', { class: 'pill ' + (enabled ? 'ok' : 'warn') }, enabled ? tr('Включена', 'Enabled') : tr('Не включена', 'Disabled')),
+        h('span', { class: 'hint', style: 'margin:0;flex:1' },
+          enabled
+            ? tr('При каждом входе дополнительно запрашивается 6-значный код TOTP (RFC 6238).', 'A 6-digit TOTP code (RFC 6238) is required on every sign-in.')
+            : tr('Рекомендуется включить для защиты панели (QR генерируется локально, без внешних сервисов).', 'Recommended to protect panel access (QR is generated offline).')),
+        enabled
+          ? h('button', { class: 'btn bad', type: 'button', onclick: openDisable }, tr('Отключить', 'Disable'))
+          : h('button', { class: 'btn pri', type: 'button', onclick: openSetup }, tr('Настроить 2FA', 'Set up 2FA'))));
+  };
+  box.append(
+    h('h3', {}, tr('Двухфакторная аутентификация (2FA)', 'Two-Factor Authentication (2FA)')),
+    h('p', { class: 'sub' }, tr('Одноразовые коды TOTP по стандарту RFC 6238.', 'Time-based one-time passwords (RFC 6238).')),
+    body);
+  api('/api/2fa').then(r => paint(!!r.enabled)).catch(e => { body.replaceChildren(h('div', { class: 'hint', style: 'color:var(--bad)' }, e.message)); });
   return box;
 }
 
@@ -2423,8 +2697,10 @@ async function viewSettings(m) {
       } catch (e) { toast(e.message, 'err'); }
     } }, tr('Сохранить настройки', 'Save settings')))));
   m.append(buildUpdateCard());
+  m.append(build2faCard());
   m.append(buildBackupCard());
   m.append(buildAlertsCard());
+  m.append(buildAuditCard());
   const o = h('input', { type: 'password', placeholder: tr('Текущий пароль', 'Current password') }), n = h('input', { type: 'password', placeholder: tr('Новый пароль (≥ 8 символов)', 'New password (≥ 8 chars)') });
   m.append(h('div', { class: 'card' }, h('h3', {}, tr('Пароль администратора', 'Admin Password')), h('p', { class: 'sub' }, tr('После смены пароля все активные сеансы завершатся.', 'Changing the password logs out all active sessions.')),
     h('div', { class: 'f' }, h('label', {}, tr('Текущий пароль', 'Current password')), h('div', {}, o)),
@@ -2438,8 +2714,8 @@ async function save(restart) {
   if (S.busy) return; S.busy = true;
   try {
     const r = await api('/api/config', 'PUT', { config: S.cfg, restart });
-    S.raw = r.raw; S.dirty = false; S.needsRestart = !restart; S.exists = true;
-    const d = $('#dirty'); if (d) d.hidden = true;
+    S.raw = r.raw; S.needsRestart = !restart; S.exists = true;
+    setDirty(false);
     if (restart) { const a = r.restart; toast(a.code ? 'Ошибка рестарта: ' + a.out : 'Сохранено, сервис: ' + a.active, a.code ? 'err' : 'ok'); }
     else toast('Сохранено без перезапуска. Нажмите «Сохранить и применить», чтобы изменения вступили в силу.');
   } catch (e) { toast(e.message, 'err'); }
@@ -2449,8 +2725,8 @@ async function reload() {
   const [r, mr] = await Promise.all([api('/api/config'), api('/api/users/meta').catch(() => ({ users: {} }))]);
   S.cfg = r.config; S.raw = r.raw; S.panel = r.panel; S.exists = r.exists; S.managedTls = Boolean(r.managed_tls);
   if (r.managed_cert_paths && r.managed_cert_paths.cert && r.managed_cert_paths.key) S.managedCertPaths = r.managed_cert_paths;
-  S.usersMeta = mr.users || {}; S.dirty = false;
-  const d = $('#dirty'); if (d) d.hidden = true;
+  S.usersMeta = mr.users || {};
+  setDirty(false);
 }
 
 /* ───────── каркас ───────── */
@@ -2458,8 +2734,28 @@ function render() {
   const root = $('#root'); root.replaceChildren();
   if (S.authed === null) return;
   if (!S.authed) {
+    let needTotp = false;
     const pw = h('input', { id: 'login-pw', type: 'password', placeholder: tr('Введите пароль', 'Enter password'), autocomplete: 'current-password', autofocus: true, onkeydown: e => e.key === 'Enter' && go() });
-    const go = async () => { try { await api('/api/login', 'POST', { password: pw.value }); S.authed = true; await boot(); } catch (e) { toast(e.message, 'err'); } };
+    const totpIn = h('input', { id: 'login-totp', type: 'text', inputmode: 'numeric', maxlength: '6', placeholder: '123456', autocomplete: 'one-time-code', onkeydown: e => e.key === 'Enter' && go() });
+    const totpWrap = h('div', { class: 'login-field', hidden: true },
+      h('label', { for: 'login-totp' }, tr('Код 2FA (6 цифр)', '2FA code (6 digits)')),
+      totpIn);
+    const go = async () => {
+      try {
+        const payload = { password: pw.value };
+        if (needTotp || totpIn.value.trim()) payload.totp = totpIn.value.trim();
+        await api('/api/login', 'POST', payload);
+        S.authed = true;
+        await boot();
+      } catch (e) {
+        if (e.data && e.data.totp_required) {
+          needTotp = true;
+          totpWrap.hidden = false;
+          setTimeout(() => totpIn.focus(), 20);
+        }
+        toast(e.message, 'err');
+      }
+    };
     root.append(h('div', { class: 'login-wrap' },
       h('div', { class: 'card login-card' },
         h('div', { class: 'login-head' },
@@ -2472,6 +2768,7 @@ function render() {
         h('div', { class: 'login-field' },
           h('label', { for: 'login-pw' }, tr('Пароль администратора', 'Admin password')),
           pw),
+        totpWrap,
         h('button', { class: 'btn pri login-btn', onclick: go }, tr('Войти', 'Sign in')),
         S.version ? h('p', { class: 'login-foot' }, tr('Версия ', 'Version ') + S.version) : null)));
     return;
@@ -2504,7 +2801,11 @@ function render() {
   const title = tabTitle(TABS.find(t => t.id === S.tab));
   const showSave = CFG_TABS.has(S.tab);
   root.append(h('div', { class: 'app' }, nav, h('main', {},
-    h('div', { class: 'top' }, h('h2', {}, title), h('span', { id: 'dirty', class: 'dirty', hidden: !S.dirty }, tr('● есть несохранённые изменения', '● unsaved changes')),
+    h('div', { class: 'top' }, h('h2', {}, title),
+      h('span', { id: 'dirty', class: 'dirty', hidden: !S.dirty }, tr('● есть несохранённые изменения', '● unsaved changes')),
+      h('div', { id: 'dirty-acts', class: 'dirty-acts', hidden: !S.dirty },
+        h('button', { class: 'btn sm', type: 'button', onclick: openConfigDiffModal }, tr('Изменения', 'Diff')),
+        h('button', { class: 'btn sm bad', type: 'button', onclick: revertUnsaved }, tr('Отменить', 'Revert'))),
       showSave && S.tab !== 'yaml' ? [h('button', { class: 'btn', onclick: () => save(false) }, tr('Сохранить', 'Save')), h('button', { class: 'btn pri', onclick: () => save(true) }, tr('Сохранить и применить', 'Save & apply'))] : null),
     !S.exists ? h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Файл конфига ещё не создан — показан рекомендованный шаблон. Настройте параметры и сохраните.', 'Config file does not exist yet — showing recommended template. Configure and save.'))) : null,
     h('div', { id: 'body' }))));

@@ -114,8 +114,8 @@ flowchart LR
 | **Clients** | `hysteria2://` URIs, **Share Access** dialog, offline **QR codes**, downloadable configs (`Hysteria 2 .yaml`, `v2rayN/v2rayNG .json`, `sing-box .json`), and **subscription URLs** (`/<key>/sub/<token>?format=base64\|uri\|hysteria\|xray\|singbox`) |
 | **Port Hopping** | Optional `mport` in *Panel Settings* + **live rule status** for `nftables` / `iptables` (`GET /api/port-hopping/status`) and copyable `tools/port-hopping.sh` commands |
 | **Hysteria 2** | Full form coverage without manual YAML: TLS/ACME, Salamander obfs, QUIC, BBR/Brutal, auth, DNS resolver, Sniff, **ACL presets**, Outbounds, masquerade, traffic stats |
-| **Logs & YAML** | `journalctl` viewer for **4 services** (`Hysteria 2`, `hy2-domain-tls`, `Caddy`, `hy2-panel`) with live filter & copy; YAML preview, raw editor, and 30 rolling backups |
-| **Backup & Alerts** | Encrypted **`.hy2bak`** server snapshots (`AES-256-CBC + PBKDF2 + HMAC-SHA256`) preserving admin credentials; optional **Telegram alerts** (downtime, expiring TLS, timer failure) |
+| **Logs & YAML** | `journalctl` viewer for **4 services** (`Hysteria 2`, `hy2-domain-tls`, `Caddy`, `hy2-panel`) with live filter & copy; YAML preview, **line-by-line diff & revert**, raw editor, and 30 rolling backups |
+| **Security & Alerts** | **2FA (TOTP RFC 6238)** with offline QR, **audit log** (150 events, zero secrets), encrypted **`.hy2bak`** snapshots (`AES-256-CBC + PBKDF2 + HMAC-SHA256`); optional **Telegram alerts** (downtime, TLS, timer, login lockouts, quota auto-disable) |
 | **Updates** | One-click web updates or `sudo hy2-panel-update`, with `SHA256SUMS` verification and automatic rollback on failure |
 
 ---

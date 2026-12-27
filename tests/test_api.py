@@ -1382,6 +1382,170 @@ class Api(unittest.TestCase):
                 self.assertFalse(r_none["active"])
                 self.assertEqual(r_none["backend"], "none")
 
+    def test_20_totp_2fa_and_audit_log(self):
+        import time as _time
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+        import yaml
+
+        # RFC 6238 official test vector (SHA1, 6 digits): secret "12345678901234567890" at t=59
+        self.assertEqual(hy_server._totp_code("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59 // 30), "287082")
+        self.assertTrue(hy_server._verify_totp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "287082", now_ts=59))
+        self.assertFalse(hy_server._verify_totp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "000000", now_ts=59))
+
+        # Изолированный экземпляр сервера (без rate-limit из test_07)
+        port = free_port()
+        with tempfile.TemporaryDirectory() as td_srv:
+            base = f"http://127.0.0.1:{port}"
+            proc = subprocess.Popen(
+                [
+                    sys.executable, str(ROOT / "server.py"),
+                    "--listen", f"127.0.0.1:{port}",
+                    "--data", td_srv + "/data",
+                    "--config", td_srv + "/hy.yaml",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            try:
+                pw = None
+                for line in proc.stdout:
+                    if "Пароль администратора" in line:
+                        pw = line.split(":", 1)[1].strip()
+                    if line.startswith("Hy2 Panel:"):
+                        break
+                self.assertTrue(pw)
+
+                def call2(path, method="GET", body=None, cookie=None, ctype="application/json"):
+                    headers = {}
+                    data = None
+                    if body is not None:
+                        data = json.dumps(body).encode("utf-8")
+                        headers["Content-Type"] = ctype
+                    elif method != "GET":
+                        data = b"{}"
+                        headers["Content-Type"] = ctype
+                    if cookie:
+                        headers["Cookie"] = cookie
+                    req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+                    try:
+                        with self.opener.open(req, timeout=10) as resp:
+                            return resp.status, json.loads(resp.read().decode("utf-8") or "{}"), resp.headers
+                    except urllib.error.HTTPError as e:
+                        return e.code, json.loads(e.read().decode("utf-8") or "{}"), e.headers
+
+                # Авторизация и Content-Type на всех новых эндпоинтах
+                for ep in ("/api/2fa", "/api/audit"):
+                    self.assertEqual(call2(ep)[0], 401, ep)
+                for ep in ("/api/2fa/setup", "/api/2fa/enable", "/api/2fa/disable"):
+                    self.assertEqual(call2(ep, "POST", {})[0], 401, ep)
+                    self.assertEqual(call2(ep, "POST", {}, ctype="text/plain")[0], 415, ep)
+
+                st_l, _, hdrs_l = call2("/api/login", "POST", {"password": pw})
+                self.assertEqual(st_l, 200)
+                ck = hdrs_l.get("Set-Cookie", "").split(";", 1)[0]
+                self.assertEqual(call2("/api/2fa", cookie=ck)[1], {"enabled": False})
+                self.assertEqual(call2("/api/audit?limit=bad", cookie=ck)[0], 400)
+
+                # Настройка 2FA (до подтверждения не включена)
+                st, su, _ = call2("/api/2fa/setup", "POST", {}, cookie=ck)
+                self.assertEqual(st, 200)
+                totp_sec = su["secret"]
+                self.assertTrue(len(totp_sec) >= 26)
+                self.assertTrue(su["uri"].startswith("otpauth://totp/"))
+                self.assertTrue(su["qr_svg"].startswith("<svg") and su["qr_svg"].endswith("</svg>"))
+                self.assertFalse(call2("/api/2fa", cookie=ck)[1]["enabled"])
+
+                # Ошибка с неверным кодом
+                self.assertEqual(call2("/api/2fa/enable", "POST", {"code": "000000"}, cookie=ck)[0], 422)
+
+                # Включение с корректным кодом
+                valid_code = hy_server._totp_code(totp_sec, int(_time.time() // 30))
+                st, en, _ = call2("/api/2fa/enable", "POST", {"code": valid_code}, cookie=ck)
+                self.assertEqual(st, 200)
+                self.assertTrue(en["enabled"])
+
+                # Секрет 2FA не раскрывается через API
+                self.assertEqual(call2("/api/2fa", cookie=ck)[1], {"enabled": True})
+                cfg_d = call2("/api/config", cookie=ck)[1]
+                self.assertNotIn("totp_secret", cfg_d["panel"])
+                self.assertNotIn(totp_sec, json.dumps(cfg_d))
+
+                # Сценарий входа при включённой 2FA
+                st_np, d_np, _ = call2("/api/login", "POST", {"password": pw})
+                self.assertEqual(st_np, 401)
+                self.assertTrue(d_np.get("totp_required"))
+
+                st_bt, d_bt, _ = call2("/api/login", "POST", {"password": pw, "totp": "000000"})
+                self.assertEqual(st_bt, 403)
+                self.assertTrue(d_bt.get("totp_required"))
+
+                st_ok, d_ok, hdrs_ok = call2("/api/login", "POST", {"password": pw, "totp": valid_code})
+                self.assertEqual(st_ok, 200)
+                self.assertTrue(d_ok.get("ok"))
+                self.assertIn("hy2s=", hdrs_ok.get("Set-Cookie", ""))
+
+                # Отключение 2FA требует верного пароля И кода
+                self.assertEqual(call2("/api/2fa/disable", "POST", {"password": "wrong", "code": valid_code}, cookie=ck)[0], 403)
+                self.assertEqual(call2("/api/2fa/disable", "POST", {"password": pw, "code": "000000"}, cookie=ck)[0], 403)
+                st_dis, dis_d, _ = call2("/api/2fa/disable", "POST", {"password": pw, "code": valid_code}, cookie=ck)
+                self.assertEqual(st_dis, 200)
+                self.assertFalse(dis_d["enabled"])
+                self.assertEqual(call2("/api/2fa", cookie=ck)[1], {"enabled": False})
+
+                # Журнал аудита не содержит секретов
+                st_a, aud, _ = call2("/api/audit?limit=50", cookie=ck)
+                self.assertEqual(st_a, 200)
+                actions = {row["action"] for row in aud["items"]}
+                for exp in ("login_ok", "login_fail", "2fa_enable", "2fa_disable"):
+                    self.assertIn(exp, actions)
+                aud_dump = json.dumps(aud, ensure_ascii=False)
+                self.assertNotIn(pw, aud_dump)
+                self.assertNotIn(totp_sec, aud_dump)
+
+                # Новые флаги Telegram alerts
+                al = call2("/api/alerts", cookie=ck)[1]
+                self.assertTrue(al["notify_login_lock"])
+                self.assertTrue(al["notify_quota"])
+                st_al, al_u, _ = call2("/api/alerts", "POST", {"notify_login_lock": False, "notify_quota": True}, cookie=ck)
+                self.assertEqual(st_al, 200)
+                self.assertFalse(al_u["alerts"]["notify_login_lock"])
+                self.assertTrue(al_u["alerts"]["notify_quota"])
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(5)
+                if proc.stdout:
+                    proc.stdout.close()
+
+        # Аудит автоотключения по квоте/сроку
+        with tempfile.TemporaryDirectory() as td_dir:
+            p_obj = hy_server.Panel(Path(td_dir))
+            cfg_path = Path(td_dir) / "cfg.yaml"
+            p_obj.data["config_path"] = str(cfg_path)
+            cfg_path.write_text(
+                yaml.safe_dump({
+                    "listen": ":443",
+                    "tls": {"cert": "/c", "key": "/k"},
+                    "auth": {"type": "userpass", "userpass": {"alice": "a-pw", "expuser": "e-pw"}},
+                }),
+                encoding="utf-8",
+            )
+            hy_server.update_user_meta(p_obj, "expuser", {"expires_at": "2020-01-01"})
+            with patch.object(hy_server, "stats_call", return_value={}):
+                res = hy_server.enforce_user_limits(
+                    p_obj, now_utc=datetime(2026, 12, 27, tzinfo=timezone.utc), restart=False
+                )
+            self.assertEqual(res["disabled"], ["expuser"])
+            items = hy_server.get_audit_log(p_obj, 10)
+            self.assertTrue(any(i["action"] == "quota_disable" and "expuser" in i["detail"] for i in items))
+
 
 if __name__ == "__main__":
     unittest.main()

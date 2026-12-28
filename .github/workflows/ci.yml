@@ -76,8 +76,8 @@ jobs:
       - name: Review synthetic previews
         if: always()
         run: |
-          for f in ui/*.png; do
+          for f in ui/*.jpg; do
             test -f "$f" || continue
             echo "PREVIEW $f"
-            convert "$f" -resize '820x620>' -quality 62 jpg:- | base64 -w 512 | sed 's/^/IMAGE /'
+            base64 -w 512 "$f" | sed 's/^/IMAGE /'
           done

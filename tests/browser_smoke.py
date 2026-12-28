@@ -52,7 +52,7 @@ def check(browser, width):
         if tab == "Пользователи":
             expect(page.locator("tbody tr")).to_have_count(1)
             expect(page.locator("#body")).not_to_contain_text("Импорт / экспорт")
-        page.screenshot(path=f"ui/{width}-{tab}.png", animations="disabled")
+        page.screenshot(path=f"ui/{width}-{tab}.jpg", quality=42, animations="disabled")
         actual = page.evaluate("document.documentElement.scrollWidth")
         print(width, tab, actual, flush=True)
         if actual > width:
@@ -62,7 +62,7 @@ def check(browser, width):
             dialog = page.get_by_role("dialog")
             expect(dialog).to_contain_text("Заметка")
             expect(dialog).not_to_contain_text("Подписка")
-            dialog.get_by_role("button", name="Закрыть", exact=True).click()
+            dialog.locator(".modal-foot").get_by_role("button", name="Закрыть", exact=True).click()
     page.close()
     return errors
 

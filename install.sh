@@ -536,8 +536,12 @@ sums_code=$(curl --proto '=https' --proto-redir '=https' -sSL --max-time 15 \
   -w '%{http_code}' -o "$tmp/SHA256SUMS" \
   "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS" || echo "000")
 if [[ "$sums_code" == 200 ]]; then
+  for file in server.py index.html install.sh sync_tls.py; do
+    awk -v file="$file" 'length($1)==64 && $2==file {found=1} END {exit !found}' "$tmp/SHA256SUMS" ||
+      die "Нет контрольной суммы $file"
+  done
   (cd "$tmp/src" && sha256sum -c "$tmp/SHA256SUMS") || die "Несовпадение контрольной суммы SHA-256"
-elif [[ "$sums_code" != 404 ]]; then
+else
   die "Не удалось проверить контрольные суммы релиза (HTTP $sums_code)"
 fi
 bash -n "$tmp/src/install.sh" || die "Ошибка синтаксиса install.sh"

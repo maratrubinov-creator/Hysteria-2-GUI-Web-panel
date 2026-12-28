@@ -48,10 +48,22 @@ case "$cmd" in
   apply)
     range="${2:-}"
     target="${3:-443}"
-    [[ "$range" =~ ^([0-9]{1,5})-([0-9]{1,5})$ ]] || die "Ожидается диапазон вида 20000-50000"
-    start=$((10#${BASH_REMATCH[1]}))
-    end=$((10#${BASH_REMATCH[2]}))
-    (( start >= 1 && start < end && end <= 65535 )) || die "Неверный диапазон портов: $range"
+    [[ "$range" =~ ^[0-9,-]+$ && "$range" != *, && "$range" != ,* && "$range" != *,,* ]] || die "Неверные порты"
+    IFS=, read -ra parts <<<"$range"
+    (( ${#parts[@]} <= 16 )) || die "Слишком много диапазонов"
+    ports=()
+    for part in "${parts[@]}"; do
+      [[ "$part" =~ ^([0-9]{1,5})(-([0-9]{1,5}))?$ ]] || die "Неверный диапазон"
+      start=$((10#${BASH_REMATCH[1]}))
+      (( start >= 1 && start <= 65535 )) || die "Неверный порт"
+      if [[ -n ${BASH_REMATCH[3]:-} ]]; then
+        end=$((10#${BASH_REMATCH[3]}))
+        (( start < end && end <= 65535 )) || die "Неверный диапазон"
+        ports+=("$start-$end")
+      else
+        ports+=("$start")
+      fi
+    done
     [[ "$target" =~ ^[0-9]{1,5}$ ]] || die "Неверный целевой порт: $target"
     target=$((10#$target))
     (( target >= 1 && target <= 65535 )) || die "Неверный целевой порт: $target"
@@ -61,16 +73,18 @@ case "$cmd" in
 table inet $NFT_TABLE {
   chain prerouting {
     type nat hook prerouting priority dstnat; policy accept;
-    udp dport $start-$end redirect to :$target
+$(printf "    udp dport %s redirect to :$target\n" "${ports[@]}")
   }
 }
 EOF
-      echo "nftables: UDP $start-$end -> :$target"
+      echo "nftables: UDP $range -> :$target"
     elif have_ipt; then
       iptables -t nat -N "$IPT_CHAIN"
-      iptables -t nat -A "$IPT_CHAIN" -p udp --dport "$start:$end" -j REDIRECT --to-ports "$target"
+      for part in "${ports[@]}"; do
+        iptables -t nat -A "$IPT_CHAIN" -p udp --dport "${part/-/:}" -j REDIRECT --to-ports "$target"
+      done
       iptables -t nat -A PREROUTING -j "$IPT_CHAIN"
-      echo "iptables: UDP $start-$end -> :$target"
+      echo "iptables: UDP $range -> :$target"
     else
       die "Не найдены nft или iptables"
     fi

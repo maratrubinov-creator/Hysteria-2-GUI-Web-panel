@@ -1339,6 +1339,8 @@ function h(tag, attrs, ...kids) {
 }
 const BASE = location.pathname.replace(/\/index\.html$/, '/').replace(/\/?$/, '/');
 async function api(path, method = 'GET', body) {
+  if (method !== 'GET' && S.revision && ['/api/config', '/api/config/reset', '/api/users/toggle', '/api/backup/import'].includes(path))
+    body = { ...body, revision: S.revision };
   const o = { method, headers: {} };
   if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
   else if (method !== 'GET') { o.headers['Content-Type'] = 'application/json'; o.body = '{}'; }
@@ -1347,6 +1349,7 @@ async function api(path, method = 'GET', body) {
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (r.status === 401 && path !== '/api/login') { S.authed = false; render(); throw new Error(tr('Сессия истекла', 'Session expired')); }
   if (!r.ok) { const err = new Error(j.error || ('HTTP ' + r.status)); err.status = r.status; err.data = j; throw err; }
+  if (method !== 'GET' && j.revision) S.revision = j.revision;
   return j;
 }
 let toastT;
@@ -1417,15 +1420,6 @@ function setDesignSystem(ds) {
   try { localStorage.setItem('hy2_ds', S.ds); } catch (e) {}
   render();
 }
-function applyDensity(d) {
-  document.documentElement.dataset.density = d === 'normal' ? 'normal' : 'compact';
-}
-function setDensity(d) {
-  S.density = d === 'normal' ? 'normal' : 'compact';
-  applyDensity(S.density);
-  try { localStorage.setItem('hy2_density', S.density); } catch (e) {}
-  render();
-}
 function applyTheme(t) {
   const v = (t === 'light' || t === 'dark') ? t : 'auto';
   if (v === 'auto') delete document.documentElement.dataset.theme;
@@ -1492,15 +1486,14 @@ const S = {
   managedCertPaths: { cert: '/etc/hysteria/caddy-tls/current/chain.crt', key: '/etc/hysteria/caddy-tls/current/server.key' },
   showTlsPaths: false,
   histRange: '24h',
-  usersMeta: {}, userSearch: '',
+  usersMeta: {}, revision: null,
   navOpen: false,
   lang: (() => { try { return localStorage.getItem('hy2_lang') === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; } })(),
   theme: (() => { try { const v = localStorage.getItem('hy2_theme'); return (v === 'light' || v === 'dark') ? v : 'auto'; } catch (e) { return 'auto'; } })(),
   ds: (() => { try { return validDs(localStorage.getItem('hy2_ds')); } catch (e) { return 'fluent2'; } })(),
-  density: (() => { try { return localStorage.getItem('hy2_density') === 'normal' ? 'normal' : 'compact'; } catch (e) { return 'compact'; } })(),
 };
 applyDesignSystem(S.ds);
-applyDensity(S.density);
+document.documentElement.dataset.density = 'normal';
 applyTheme(S.theme);
 try {
   const mq = window.matchMedia('(prefers-color-scheme: light)');
@@ -1958,18 +1951,7 @@ function _userMetaBadges(meta, isDisabled) {
   if (isDisabled) tags.push(h('span', { class: 'pill warn', style: 'font-size:11px;padding:1px 7px' }, tr('Отключён', 'Disabled')));
   if (meta.expired) tags.push(h('span', { class: 'pill bad', style: 'font-size:11px;padding:1px 7px' }, tr('Истёк', 'Expired')));
   else if (meta.quota_exceeded) tags.push(h('span', { class: 'pill bad', style: 'font-size:11px;padding:1px 7px' }, tr('Лимит', 'Quota')));
-  let barEl = null;
-  if (meta.quota_gb > 0) {
-    const pct = Math.min(100, Math.round(((meta.used_bytes || 0) / (meta.quota_gb * 1024 * 1024 * 1024)) * 100));
-    const fillCls = (meta.quota_exceeded || pct >= 100) ? 'bad' : (pct >= 85 ? 'warn' : '');
-    tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, `${fmtB(meta.used_bytes)} / ${meta.quota_gb} ${tr('ГБ', 'GB')}`));
-    barEl = h('div', { class: 'bar-track', title: `${pct}%` }, h('div', { class: 'bar-fill ' + fillCls, style: `width:${pct}%` }));
-  } else if (meta.used_bytes > 0) {
-    tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, fmtB(meta.used_bytes)));
-  }
-  if (meta.quota_reset_day > 0) tags.push(h('span', { class: 'pill info', style: 'font-size:11px;padding:1px 7px' }, tr(`Сброс: ${meta.quota_reset_day}-го`, `Reset: day ${meta.quota_reset_day}`)));
-  if (meta.expires_at) tags.push(h('span', { class: 'pill', style: 'font-size:11px;padding:1px 7px' }, tr('до ', 'until ') + meta.expires_at));
-  if (meta.sub_token) tags.push(h('span', { class: 'pill ok', style: 'font-size:11px;padding:1px 7px' }, tr('Подписка', 'Subscription')));
+  const barEl = null;
   if (meta.note) tags.push(h('span', { class: 'hint', style: 'margin:0' }, meta.note));
   if (!tags.length && !barEl) return null;
   return h('div', { style: 'display:flex;flex-direction:column;gap:5px;margin-top:6px' },
@@ -1977,7 +1959,7 @@ function _userMetaBadges(meta, isDisabled) {
     barEl);
 }
 
-async function commitUsersChange(mutateFn, okMsgRu, okMsgEn) {
+async function commitUsersChange(mutateFn, okMsgRu, okMsgEn, rename) {
   if (S.busy) {
     toast(tr('Подождите, изменения сохраняются…', 'Please wait, saving changes…'), 'err');
     return false;
@@ -1989,7 +1971,8 @@ async function commitUsersChange(mutateFn, okMsgRu, okMsgEn) {
   markDirty();
   renderBody();
   try {
-    const r = await api('/api/config', 'PUT', { config: S.cfg, restart: true });
+    const r = await api('/api/config', 'PUT', { config: S.cfg, restart: true, rename });
+    S.usersMeta = r.users;
     S.raw = r.raw;
     S.needsRestart = false;
     S.exists = true;
@@ -2035,16 +2018,9 @@ function renderUsers() {
   const activeNames = Object.keys(users);
   const disabledNames = Object.keys(S.usersMeta || {}).filter(k => S.usersMeta[k]?.disabled && !(k in users));
   const tbody = h('tbody', {});
-  const search = h('input', { type: 'text', placeholder: tr('Поиск по имени или заметке…', 'Search by username or note…'), value: S.userSearch, style: 'max-width:300px' });
   const paintRows = () => {
     tbody.replaceChildren();
-    const q = S.userSearch.trim().toLowerCase();
-    const match = name => {
-      if (!q) return true;
-      const note = String(S.usersMeta[name]?.note || '').toLowerCase();
-      return name.toLowerCase().includes(q) || note.includes(q);
-    };
-    activeNames.filter(match).forEach(name => {
+    activeNames.forEach(name => {
       let cur = name;
       const origPw = users[name];
       const meta = S.usersMeta[name] || {};
@@ -2055,12 +2031,13 @@ function renderUsers() {
         onkeydown: e => { if (e.key === 'Enter') e.target.blur(); },
         onchange: e => {
           const n = e.target.value.trim();
-          if (!n || (n !== cur && n in users)) { e.target.value = cur; return; }
+          if (!n || (n !== cur && (n in users || S.usersMeta[n]?.disabled))) { e.target.value = cur; return; }
           if (n === cur) return;
           commitUsersChange(
             () => { const nu = {}; Object.keys(users).forEach(k => nu[k === cur ? n : k] = users[k]); a.userpass = nu; },
             `Пользователь ${cur} переименован в ${n} и применён`,
             `User ${cur} renamed to ${n} and applied`,
+            { from: cur, to: n },
           );
         },
       });
@@ -2116,7 +2093,7 @@ function renderUsers() {
             );
           } }, '✕'))));
     });
-    disabledNames.filter(match).forEach(name => {
+    disabledNames.forEach(name => {
       const meta = S.usersMeta[name] || {};
       tbody.append(h('tr', { style: 'opacity:.78' },
         h('td', { style: 'vertical-align:top' }, h('strong', {}, name), _userMetaBadges(meta, true)),
@@ -2135,18 +2112,15 @@ function renderUsers() {
           } }, '✕'))));
     });
     if (!tbody.childNodes.length) {
-      const emptyMsg = (!activeNames.length && !disabledNames.length)
-        ? tr('Нет активных пользователей — добавьте пользователя ниже, чтобы запустить Hysteria 2', 'No active users — add a user below to start Hysteria 2')
-        : tr('Пользователи по фильтру не найдены', 'No users match the filter');
+      const emptyMsg = tr('Нет активных пользователей — добавьте пользователя ниже, чтобы запустить Hysteria 2', 'No active users — add a user below to start Hysteria 2');
       tbody.append(h('tr', {}, h('td', { colspan: '3', style: 'text-align:center;color:var(--mut);padding:20px 12px' }, emptyMsg)));
     }
   };
-  search.oninput = () => { S.userSearch = search.value; paintRows(); };
   paintRows();
   const addUser = () => {
     const n = nn.value.trim();
     if (!n) return toast(tr('Введите имя пользователя', 'Enter username'), 'err');
-    if (n in users) return toast(tr('Пользователь уже существует', 'User already exists'), 'err');
+    if (n in users || S.usersMeta[n]?.disabled) return toast(tr('Пользователь уже существует', 'User already exists'), 'err');
     commitUsersChange(
       () => { users[n] = rnd(20); },
       `Пользователь ${n} добавлен и применён`,
@@ -2160,11 +2134,8 @@ function renderUsers() {
     h('div', { class: 'card-head' },
       h('div', {},
         h('h3', {}, tr('Пользователи', 'Users')),
-        h('p', { class: 'sub' }, tr('userpass: добавление, изменение, удаление и импорт пользователей сохраняются и применяются автоматически. «Параметры» открывают окно квот, заметок, сроков и подписок.', 'userpass: adding, editing, deleting, and importing users are saved and applied automatically. Settings opens a dialog for quotas, notes, expiry, and subscriptions.'))),
-      h('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap' },
-        counters,
-        h('button', { class: 'btn sm', type: 'button', disabled: S.busy, onclick: () => openBulkUsersModal() }, tr('Импорт / экспорт', 'Import / export')))),
-    h('div', { class: 'row', style: 'margin-bottom:12px;flex-wrap:wrap;align-items:center' }, search, h('span', { class: 'spacer' })),
+        h('p', { class: 'sub' }, tr('Изменения применяются автоматически.', 'Changes are applied automatically.'))),
+      h('div', { class: 'row' }, counters)),
     h('div', { class: 'table-wrap' },
       h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, tr('Имя', 'Username')), h('th', {}, tr('Пароль', 'Password')), h('th', { style: 'text-align:right' }, tr('Действия', 'Actions')))), tbody)),
     h('div', { class: 'card-foot' }, nn,
@@ -2179,6 +2150,7 @@ async function toggleUserState(u, disable) {
   if (!confirm(msg)) return;
   try {
     const r = await api('/api/users/toggle', 'POST', { user: u, disabled: disable, restart: true });
+    S.raw = r.raw;
     S.cfg = r.config;
     S.usersMeta = r.users || {};
     S.needsRestart = false;
@@ -2194,64 +2166,8 @@ async function toggleUserState(u, disable) {
 function openUserMeta(u, isDisabled) {
   const meta = S.usersMeta[u] || {};
   const noteIn = h('input', { type: 'text', maxlength: '200', value: meta.note || '', placeholder: tr('например, телефон или офис', 'e.g. phone or office') });
-  const quotaIn = h('input', { type: 'number', min: '0', step: '0.1', value: meta.quota_gb ? String(meta.quota_gb) : '', placeholder: tr('0 — без лимита', '0 — unlimited') });
-  const resetDayIn = h('input', { type: 'number', min: '0', max: '28', step: '1', value: meta.quota_reset_day ? String(meta.quota_reset_day) : '', placeholder: tr('0 — вручную', '0 — manual') });
-  const expIn = h('input', { type: 'date', value: meta.expires_at || '' });
-  const subBox = h('div', { class: 'upd-box', style: 'margin-top:0' });
-  const paintSub = m => {
-    subBox.replaceChildren();
-    if (m.sub_token) {
-      const subUrl = location.origin + BASE + 'sub/' + m.sub_token;
-      const urlIn = h('input', { type: 'text', readonly: true, value: subUrl });
-      subBox.append(
-        h('div', { class: 'hint', style: 'margin:0' }, tr('Ссылка-подписка (?format=base64, uri, hysteria, xray, singbox):', 'Subscription URL (?format=base64, uri, hysteria, xray, singbox):')),
-        h('div', { class: 'row', style: 'flex-wrap:wrap' }, urlIn,
-          h('button', { class: 'btn pri sm', type: 'button', onclick: async () => {
-            try { await navigator.clipboard.writeText(subUrl); toast(tr('Ссылка подписки скопирована', 'Subscription URL copied')); }
-            catch (e) { prompt(tr('Подписка:', 'Subscription:'), subUrl); }
-          } }, tr('Копировать', 'Copy')),
-          h('button', { class: 'btn sm', type: 'button', onclick: () => doSub('rotate') }, tr('Перевыпустить', 'Rotate')),
-          h('button', { class: 'btn sm bad', type: 'button', onclick: () => doSub('disable') }, tr('Отключить', 'Disable'))));
-    } else {
-      subBox.append(
-        h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
-          h('span', { class: 'hint', style: 'margin:0' }, tr('Подписка не создана.', 'No subscription URL created.')),
-          h('span', { class: 'spacer' }),
-          h('button', { class: 'btn sm pri', type: 'button', onclick: () => doSub('enable') }, tr('Создать ссылку подписки', 'Create subscription URL'))));
-    }
-  };
-  const doSub = async action => {
-    try {
-      const r = await api('/api/users/meta', 'POST', { user: u, sub_action: action });
-      S.usersMeta = r.users || {};
-      paintSub(S.usersMeta[u] || {});
-      toast(action === 'disable' ? tr('Подписка отключена', 'Subscription disabled') : tr('Токен подписки обновлён', 'Subscription token updated'));
-    } catch (e) { toast(e.message, 'err'); }
-  };
-  paintSub(meta);
-  const quotaPct = meta.quota_gb > 0 ? Math.min(100, Math.round(((meta.used_bytes || 0) / (meta.quota_gb * 1024 * 1024 * 1024)) * 100)) : 0;
-  const body = h('div', {},
-    h('div', { class: 'mf' }, h('label', {}, tr('Заметка', 'Note')), noteIn),
-    h('div', { class: 'mf' }, h('label', {}, tr('Лимит трафика (ГБ)', 'Traffic quota (GB)')), quotaIn,
-      h('div', { class: 'hint' }, tr(`Использовано: ${fmtB(meta.used_bytes || 0)} (учёт переживает перезапуски Hysteria).`, `Used: ${fmtB(meta.used_bytes || 0)} (persists across Hysteria restarts).`)),
-      meta.quota_gb > 0 ? h('div', { class: 'bar-track', style: 'width:100%' }, h('div', { class: 'bar-fill ' + ((meta.quota_exceeded || quotaPct >= 100) ? 'bad' : (quotaPct >= 85 ? 'warn' : '')), style: `width:${quotaPct}%` })) : null),
-    h('div', { class: 'mf' }, h('label', {}, tr('День ежемесячного автосброса (1–28)', 'Monthly auto-reset day (1–28)')), resetDayIn,
-      h('div', { class: 'hint' }, tr('0 или пусто — сбрасывать только вручную.', '0 or empty — manual reset only.'))),
-    h('div', { class: 'mf' }, h('label', {}, tr('Срок действия', 'Expiration date')), expIn,
-      h('div', { class: 'hint' }, tr('Оставьте пустым для бессрочного доступа.', 'Leave empty for unlimited access.'))),
-    h('div', { class: 'mf', style: 'margin-top:16px' }, h('label', {}, tr('Подписка', 'Subscription')), subBox));
+  const body = [h('div', { class: 'mf' }, h('label', {}, tr('Заметка', 'Note')), noteIn)];
   const footer = [
-    h('button', { class: 'btn sm', type: 'button', onclick: async () => {
-      try {
-        const r = await api('/api/users/meta', 'POST', { user: u, reset_usage: true });
-        S.usersMeta = r.users || {};
-        renderBody();
-        openUserMeta(u, isDisabled);
-        toast(tr('Счётчик трафика пользователя сброшен', 'User traffic counter reset'));
-      } catch (e) { toast(e.message, 'err'); }
-    } }, tr('Сбросить трафик', 'Reset usage')),
-    h('button', { class: 'btn sm ' + (isDisabled ? 'pri' : 'bad'), type: 'button', onclick: () => { closeModal(); toggleUserState(u, !isDisabled); } },
-      isDisabled ? tr('Включить', 'Enable') : tr('Отключить', 'Disable')),
     !isDisabled ? h('button', { class: 'btn sm', type: 'button', onclick: () => openShareUser(u) }, tr('Поделиться', 'Share')) : null,
     h('span', { class: 'spacer' }),
     h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close')),
@@ -2260,9 +2176,6 @@ function openUserMeta(u, isDisabled) {
         const r = await api('/api/users/meta', 'POST', {
           user: u,
           note: noteIn.value.trim(),
-          quota_gb: quotaIn.value === '' ? 0 : Number(quotaIn.value),
-          quota_reset_day: resetDayIn.value === '' ? 0 : Number(resetDayIn.value),
-          expires_at: expIn.value.trim(),
         });
         S.usersMeta = r.users || {};
         renderBody();
@@ -2273,7 +2186,6 @@ function openUserMeta(u, isDisabled) {
   ];
   openModal({
     title: tr('Параметры: ', 'Settings: ') + u,
-    subtitle: isDisabled ? tr('Доступ отключён (пароль сохранён)', 'Access disabled (password preserved)') : tr('Заметка, квота трафика, срок действия и подписка', 'Note, traffic quota, expiration date, and subscription'),
     body,
     footer,
   });
@@ -2367,90 +2279,6 @@ async function openShareUser(u) {
     ta.value = e.message;
     toast(e.message, 'err');
   }
-}
-
-function openBulkUsersModal(mode = 'import') {
-  const a = S.cfg.auth || {};
-  const users = a.userpass = a.userpass || {};
-  const body = h('div', {});
-  const footer = h('div', { style: 'display:contents' });
-  const render = (tab) => {
-    const seg = h('div', { class: 'seg', style: 'margin-bottom:14px' },
-      h('button', { class: tab === 'import' ? 'on' : '', type: 'button', onclick: () => render('import') }, tr('Импорт', 'Import')),
-      h('button', { class: tab === 'export' ? 'on' : '', type: 'button', onclick: () => render('export') }, tr('Экспорт', 'Export')));
-    if (tab === 'import') {
-      const ta = h('textarea', { rows: 9, placeholder: tr('по одному на строку:\nalice\nbob:MyPass123', 'one per line:\nalice\nbob:MyPass123') });
-      body.replaceChildren(seg,
-        h('div', { class: 'mf' },
-          h('label', {}, tr('Список пользователей', 'User list')),
-          ta,
-          h('div', { class: 'hint' }, tr('Формат: имя или имя:пароль. Если пароль не указан, он сгенерируется автоматически. Дубликаты пропускаются.', 'Format: username or username:password. Missing passwords are auto-generated. Duplicates are skipped.'))));
-      footer.replaceChildren(
-        h('span', { class: 'spacer' }),
-        h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close')),
-        h('button', { class: 'btn pri', type: 'button', onclick: () => {
-          const toAdd = [];
-          const seen = new Set(Object.keys(users));
-          let skipped = 0;
-          ta.value.split(/\r?\n/).forEach(line => {
-            const s = line.trim();
-            if (!s) return;
-            const idx = s.indexOf(':');
-            const name = (idx > 0 ? s.slice(0, idx) : s).trim();
-            const pw = (idx > 0 ? s.slice(idx + 1) : '').trim() || rnd(20);
-            if (!name || seen.has(name)) { skipped++; return; }
-            seen.add(name);
-            toAdd.push([name, pw]);
-          });
-          closeModal();
-          if (!toAdd.length) {
-            toast(tr(`Добавлено: 0, пропущено: ${skipped}`, `Added: 0, skipped: ${skipped}`), 'err');
-            return;
-          }
-          commitUsersChange(
-            () => { toAdd.forEach(([n, p]) => { users[n] = p; }); },
-            `Импортировано: ${toAdd.length}` + (skipped ? `, пропущено: ${skipped}` : '') + ' — применено',
-            `Imported: ${toAdd.length}` + (skipped ? `, skipped: ${skipped}` : '') + ' — applied',
-          );
-        } }, tr('Импортировать', 'Import')));
-    } else {
-      const incPw = h('input', { type: 'checkbox', checked: false });
-      const outTa = h('textarea', { rows: 9, readonly: true });
-      const fill = () => {
-        outTa.value = Object.keys(users).map(u => {
-          if (incPw.checked) return `${u}:${users[u]}`;
-          const m = S.usersMeta[u] || {};
-          const parts = [u];
-          if (m.note) parts.push(`#${m.note}`);
-          if (m.quota_gb > 0) parts.push(`${m.quota_gb}GB`);
-          if (m.expires_at) parts.push(`exp:${m.expires_at}`);
-          return parts.join(' ');
-        }).join('\n');
-      };
-      incPw.onchange = fill;
-      fill();
-      body.replaceChildren(seg,
-        h('label', { class: 'sw', style: 'margin-bottom:10px;padding-top:0' }, incPw, tr('Включить пароли (формат имя:пароль)', 'Include passwords (username:password)')),
-        outTa);
-      footer.replaceChildren(
-        h('button', { class: 'btn', type: 'button', onclick: () => {
-          const blob = new Blob([outTa.value + '\n'], { type: 'text/plain;charset=utf-8' });
-          const url = URL.createObjectURL(blob);
-          const lnk = h('a', { href: url, download: 'hy2-users.txt' });
-          document.body.append(lnk); lnk.click(); lnk.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-          toast(tr('Список сохранён в hy2-users.txt', 'Exported to hy2-users.txt'));
-        } }, tr('Скачать .txt', 'Download .txt')),
-        h('span', { class: 'spacer' }),
-        h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Закрыть', 'Close')),
-        h('button', { class: 'btn pri', type: 'button', onclick: async () => {
-          try { await navigator.clipboard.writeText(outTa.value); toast(tr('Список скопирован', 'List copied')); }
-          catch (e) { outTa.select(); toast(tr('Не удалось скопировать', 'Failed to copy'), 'err'); }
-        } }, tr('Копировать', 'Copy')));
-    }
-  };
-  render(mode);
-  openModal({ title: tr('Массовый импорт / экспорт пользователей', 'Bulk Import / Export Users'), body, footer });
 }
 
 async function openClientCfg(u, fmt = 'hysteria') {
@@ -2629,12 +2457,11 @@ function buildTrafficSvg(data) {
 
 async function viewOverview(m) {
   const kpiBox = h('div', { class: 'kpi-grid' });
-  const healthBox = h('div', { class: 'health-bar', hidden: true });
   const tlsCard = h('div', { class: 'card', hidden: true });
   const chartCard = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка графика трафика…', 'Loading traffic chart…')));
   const svcBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка состояния службы…', 'Loading service status…')));
   const stBox = h('div', { class: 'card' }, h('p', { class: 'sub' }, tr('Загрузка статистики…', 'Loading statistics…')));
-  m.append(kpiBox, healthBox, tlsCard, chartCard, svcBox, stBox);
+  m.append(kpiBox, tlsCard, chartCard, svcBox, stBox);
   const testBox = h('div', { class: 'test-box' });
   let lastSvc = null, lastStats = null, prevTotals = null, liveRate = null;
   const paintKpis = () => {
@@ -2679,30 +2506,9 @@ async function viewOverview(m) {
         h('div', { class: 'kpi-val' }, tx != null ? fmtB(tx + rx) : '—'),
         h('div', { class: 'kpi-sub' }, trafficSub)));
   };
-  const loadHealth = () => api('/api/system').then(sy => {
-    if (!healthBox.isConnected) return;
-    const parts = [];
-    if (sy.load_1 != null) {
-      parts.push(h('div', { class: 'health-item' }, h('span', {}, 'CPU:'), h('b', {}, `${sy.load_1.toFixed(2)} / ${sy.cpu_cores || 1} vCPU`)));
-    }
-    if (sy.ram_total_mb != null && sy.ram_used_mb != null) {
-      const pct = sy.ram_pct || 0;
-      parts.push(h('div', { class: 'health-item' },
-        h('span', {}, 'RAM:'),
-        h('b', {}, `${sy.ram_used_mb} / ${sy.ram_total_mb} ${tr('МБ', 'MB')} (${pct}%)`),
-        h('div', { class: 'bar-track', style: 'width:68px' }, h('div', { class: 'bar-fill ' + (pct >= 90 ? 'bad' : (pct >= 75 ? 'warn' : '')), style: `width:${pct}%` }))));
-    }
-    if (sy.uptime_sec != null) {
-      parts.push(h('div', { class: 'health-item' }, h('span', {}, tr('Аптайм:', 'Uptime:')), h('b', {}, fmtUptime(sy.uptime_sec))));
-    }
-    if (sy.caddy && sy.caddy !== 'unknown') {
-      parts.push(h('div', { class: 'health-item' }, h('span', {}, 'Caddy:'), h('span', { class: 'pill ' + (sy.caddy === 'active' ? 'ok' : 'bad'), style: 'font-size:11px;padding:1px 7px' }, sy.caddy)));
-    }
-    if (parts.length) { healthBox.replaceChildren(...parts); healthBox.hidden = false; }
-  }).catch(() => {});
   const loadChart = () => api('/api/stats/history?range=' + encodeURIComponent(S.histRange)).then(d => {
     if (!chartCard.isConnected) return;
-    const ranges = [['24h', tr('24 ч', '24h')], ['7d', tr('7 д', '7d')], ['30d', tr('30 д', '30d')]];
+    const ranges = [['24h', tr('24 ч', '24h')], ['7d', tr('7 д', '7d')]];
     chartCard.replaceChildren(
       h('div', { class: 'card-head', style: 'align-items:center;margin-bottom:10px' },
         h('div', {},
@@ -2848,7 +2654,6 @@ async function viewOverview(m) {
     };
     document.addEventListener('visibilitychange', overviewVisFn);
   };
-  loadHealth();
   loadChart();
   loadStats();
   startTimer();
@@ -3014,6 +2819,16 @@ async function waitRestartAndReload(targetVer) {
   toast(tr('Панель перезапускается — обновите страницу вручную через пару секунд.', 'Panel is restarting — refresh the page in a few seconds.'), 'ok');
 }
 
+let updateRequest = 0;
+async function refreshUpdate(force = false) {
+  const request = ++updateRequest;
+  const result = await api(force ? '/api/update?force=1' : '/api/update');
+  if (request !== updateRequest || !S.authed) return;
+  S.upd = result;
+  const badge = $('#update-badge');
+  if (badge) badge.hidden = !result.update_available;
+  document.dispatchEvent(new Event('hy2-update'));
+}
 function buildUpdateCard() {
   const box = h('div', { id: 'upd-card', class: 'card' });
   const statusEl = h('div', {});
@@ -3150,8 +2965,7 @@ function buildUpdateCard() {
     checkBtn.disabled = true;
     checkBtn.textContent = tr('Проверка…', 'Checking…');
     try {
-      S.upd = await api('/api/update?force=1');
-      paintStatus();
+      await refreshUpdate(true);
     } catch (e) {
       toast(e.message, 'err');
     }
@@ -3169,6 +2983,11 @@ function buildUpdateCard() {
       checkBtn),
     statusEl, systemBox
   );
+  const watcher = new AbortController();
+  document.addEventListener('hy2-update', () => {
+    if (!box.isConnected) watcher.abort();
+    else if (!pending) paintStatus();
+  }, { signal: watcher.signal });
   setTimeout(poll, 0);
   paintStatus();
   return box;
@@ -3451,45 +3270,6 @@ async function viewSettings(m) {
     ? h('label', { class: 'sw disabled' }, h('input', { type: 'checkbox', checked: false, disabled: true }), tr('Отключено для доверенного сертификата домена (совместимо с v2rayN / v2rayNG)', 'Disabled for trusted domain certificate (v2rayN / v2rayNG compatible)'))
     : h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!draft.insecure, onchange: e => draft.insecure = e.target.checked }), tr('Добавлять insecure=1 в ссылку (по умолчанию выключено — для v2rayNG / Xray-core с pinSHA256 должно быть выключено; включите только если клиент вроде hysteria CLI или sing-box требует insecure=1)', 'Include insecure=1 in link (off by default — keep off for v2rayNG / Xray-core with pinSHA256)'));
   const roHint = tr('Только чтение в веб-интерфейсе; задаётся флагами запуска (--config / --service / --binary) или в panel.json.', 'Read-only in web UI; configured via CLI flags (--config / --service / --binary) or panel.json.');
-  m.append(h('div', { class: 'card' }, h('h3', {}, tr('Оформление и язык', 'Appearance & Language')),
-    h('div', { class: 'f' },
-      h('label', {}, tr('Язык интерфейса', 'Interface language')),
-      h('div', {},
-        h('div', { class: 'seg' },
-          h('button', { class: S.lang === 'ru' ? 'on' : '', type: 'button', onclick: () => setLang('ru') }, 'Русский'),
-          h('button', { class: S.lang === 'en' ? 'on' : '', type: 'button', onclick: () => setLang('en') }, 'English')))),
-    h('div', { class: 'f' },
-      h('label', {}, tr('Тема оформления', 'Color theme')),
-      h('div', {},
-        h('div', { class: 'seg' },
-          h('button', { class: S.theme === 'auto' ? 'on' : '', type: 'button', onclick: () => setTheme('auto') }, tr('Авто', 'Auto')),
-          h('button', { class: S.theme === 'light' ? 'on' : '', type: 'button', onclick: () => setTheme('light') }, tr('Светлая', 'Light')),
-          h('button', { class: S.theme === 'dark' ? 'on' : '', type: 'button', onclick: () => setTheme('dark') }, tr('Тёмная', 'Dark'))))),
-    h('div', { class: 'f' },
-      h('label', {}, tr('Плотность интерфейса', 'Interface density')),
-      h('div', {},
-        h('div', { class: 'seg' },
-          h('button', { class: S.density === 'compact' ? 'on' : '', type: 'button', onclick: () => setDensity('compact') }, tr('Компактный', 'Compact')),
-          h('button', { class: S.density === 'normal' ? 'on' : '', type: 'button', onclick: () => setDensity('normal') }, tr('Обычный', 'Normal'))),
-        h('div', { class: 'hint' }, tr('По умолчанию — «Компактный» (текущая плотная компоновка). «Обычный» — шире и просторнее: увеличенные отступы, поля, кнопки и строки таблиц.', 'Compact is the default dense layout. Normal is wider and roomier with larger padding, inputs, buttons, and table rows.')))),
-    h('div', { style: 'padding-top:13px;border-top:1px solid var(--stroke)' },
-      h('div', { style: 'font-weight:600;font-size:13px;color:var(--tx);margin-bottom:10px' }, tr('Дизайн-система', 'Design system')),
-      h('div', { class: 'ds-grid' }, DESIGN_SYSTEMS.map(ds => {
-        const active = S.ds === ds.id;
-        return h('button', {
-          type: 'button',
-          class: 'preset-opt' + (active ? ' on' : ''),
-          onclick: () => setDesignSystem(ds.id),
-        },
-          h('div', { class: 'preset-opt-head' },
-            h('span', { style: 'display:inline-flex;align-items:center;gap:8px;min-width:0' },
-              h('span', { class: 'ds-swatch', style: `background:${ds.swatch};border-radius:${ds.r}` }),
-              ds.name),
-            active
-              ? h('span', { class: 'pill ok', style: 'font-size:11px;padding:1px 7px' }, tr('Активна', 'Active'))
-              : (ds.badgeRu ? h('span', { class: 'pill info', style: 'font-size:11px;padding:1px 7px' }, tr(ds.badgeRu, ds.badgeEn)) : null)),
-          h('div', { class: 'preset-opt-desc' }, tr(ds.descRu, ds.descEn)));
-      })))));
   m.append(h('div', { class: 'card' }, h('h3', {}, tr('Панель', 'Panel')), h('p', { class: 'sub' }, tr('Пути и параметры для генерации клиентских ссылок.', 'Paths and parameters used for client links.')),
     inpf('public_host', tr('Адрес сервера', 'Server Host'), 'vpn.example.com', tr('Попадает в hysteria2://…@ХОСТ:порт', 'Used in hysteria2://…@HOST:port')),
     inpf('port_hopping', 'Port Hopping (mport)', '20000-50000', tr('Опционально. Диапазон UDP-портов для клиентов.', 'Optional UDP port range for clients.')),
@@ -3559,6 +3339,7 @@ async function save(restart) {
   if (S.busy) return; S.busy = true;
   try {
     const r = await api('/api/config', 'PUT', { config: S.cfg, restart });
+    S.usersMeta = r.users;
     S.raw = r.raw; S.needsRestart = !restart; S.exists = true;
     setDirty(false);
     if (restart) {
@@ -3572,6 +3353,7 @@ async function save(restart) {
 }
 async function reload() {
   const [r, mr] = await Promise.all([api('/api/config'), api('/api/users/meta').catch(() => ({ users: {} }))]);
+  S.revision = r.revision;
   S.cfg = r.config; S.raw = r.raw; S.panel = r.panel; S.exists = r.exists; S.managedTls = Boolean(r.managed_tls);
   if (r.managed_cert_paths && r.managed_cert_paths.cert && r.managed_cert_paths.key) S.managedCertPaths = r.managed_cert_paths;
   S.usersMeta = mr.users || {};
@@ -3601,7 +3383,6 @@ function openCommandPalette() {
     { icon: 'main', label: tr('Сбросить настройки (профили)', 'Reset defaults (presets)'), hint: tr('Действие', 'Action'), search: 'reset preset defaults сброс профиль базовые рекомендуемые', run: () => { closeModal(); setNavOpen(false); openResetPresetModal(); } },
     { icon: 'settings', label: tr('Сменить тему оформления', 'Toggle theme'), hint: tr('Действие', 'Action'), search: 'theme dark light auto тема светлая тёмная', run: () => { closeModal(); toggleThemeQuick(); } },
     { icon: 'settings', label: tr('Сменить язык (RU / EN)', 'Switch language (RU / EN)'), hint: tr('Действие', 'Action'), search: 'lang language ru en язык русский english', run: () => { closeModal(); setLang(S.lang === 'ru' ? 'en' : 'ru'); } },
-    { icon: 'settings', label: S.density === 'normal' ? tr('Плотность: Компактный', 'Density: Compact') : tr('Плотность: Обычный', 'Density: Normal'), hint: tr('Вид', 'Layout'), search: 'density compact normal плотность компактный обычный', run: () => { closeModal(); setDensity(S.density === 'normal' ? 'compact' : 'normal'); } },
     ...DESIGN_SYSTEMS.map(ds => ({
       icon: 'settings',
       label: tr('Стиль: ', 'Style: ') + ds.name,
@@ -3614,19 +3395,9 @@ function openCommandPalette() {
     acts.unshift({ icon: 'yaml', label: tr('Показать изменения (diff)', 'Show config diff'), hint: tr('Действие', 'Action'), search: 'diff changes изменения правки', run: () => { closeModal(); openConfigDiffModal(); } });
   }
   items.push(...acts);
-  const up = getP(S.cfg, 'auth.type') === 'userpass' ? (getP(S.cfg, 'auth.userpass') || {}) : {};
-  Object.keys(up).forEach(u => {
-    items.push({
-      icon: 'users',
-      label: u,
-      hint: tr('Пользователь', 'User'),
-      search: `user пользователь ${u} ${S.usersMeta[u]?.note || ''}`.toLowerCase(),
-      run: () => { closeModal(); stopOverviewTimer(); setNavOpen(false); S.userSearch = u; S.tab = 'users'; render(); },
-    });
-  });
 
   let filtered = items.slice(), sel = 0;
-  const inp = h('input', { type: 'text', placeholder: tr('Раздел, действие или пользователь…', 'Section, action, or user…'), autocomplete: 'off' });
+  const inp = h('input', { type: 'text', placeholder: tr('Раздел или действие…', 'Section or action…'), autocomplete: 'off' });
   const listEl = h('div', { class: 'cmd-list' });
   const paint = () => {
     listEl.replaceChildren();
@@ -3747,7 +3518,9 @@ function render() {
       h('span', { class: 'cmd-kbd' }, 'Ctrl+K')));
   TABS.forEach((t) => {
     if (t.id === 'yaml') nav.append(h('div', { class: 'sep' }));
-    nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { closeModal(); stopOverviewTimer(); setNavOpen(false); S.tab = t.id; render(); } }, svgIcon(t.id), h('span', {}, tabTitle(t))));
+    nav.append(h('a', { class: S.tab === t.id ? 'on' : '', onclick: () => { closeModal(); stopOverviewTimer(); setNavOpen(false); S.tab = t.id; render(); } }, svgIcon(t.id), h('span', {}, tabTitle(t)),
+      t.id === 'settings' ? h('span', { id: 'update-badge', class: 'pill warn', hidden: !S.upd?.update_available,
+        title: tr('Доступно обновление', 'Update available'), 'aria-label': tr('Доступно обновление', 'Update available') }, '↑') : null));
   });
   const tlsTrusted = certSourceMode(S.cfg) !== 'custom';
   nav.append(h('div', { class: 'nav-foot' },
@@ -3789,7 +3562,11 @@ document.addEventListener('keydown', e => {
     setNavOpen(false);
   }
 });
-async function boot() { try { await reload(); } catch (e) { toast(e.message, 'err'); } render(); }
+async function boot() {
+  try { await reload(); } catch (e) { toast(e.message, 'err'); }
+  render();
+  refreshUpdate().catch(() => {});
+}
 window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 (async () => { try { const ss = await api('/api/session'); S.authed = ss.authed; S.version = ss.version || ''; } catch (e) { S.authed = false; } S.authed ? boot() : render(); })();
 </script>

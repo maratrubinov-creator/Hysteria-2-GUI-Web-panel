@@ -10,7 +10,12 @@ permissions:
   contents: write
 concurrency: releases
 jobs:
+  verify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
   releases:
+    needs: verify
     if: github.repository == 'maratrubinov-creator/Hysteria-2-GUI-Web-panel' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

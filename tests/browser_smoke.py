@@ -53,11 +53,18 @@ def check(browser, width):
             expect(page.locator("tbody tr")).to_have_count(1)
             expect(page.locator("#body")).not_to_contain_text("Импорт / экспорт")
         page.screenshot(path=f"ui/{width}-{tab}.jpg", quality=42, animations="disabled")
+        if tab == "Обзор" and page.locator(".tls-heading > div").bounding_box()["width"] < 210:
+            errors.append(f"TLS text column too narrow at {width}px")
         actual = page.evaluate("document.documentElement.scrollWidth")
         print(width, tab, actual, flush=True)
         if actual > width:
             errors.append(f"{tab} overflows by {actual - width}px")
         if tab == "Пользователи":
+            table = page.locator(".users-list")
+            if table.evaluate("el => el.scrollWidth > el.clientWidth"):
+                errors.append(f"User controls overflow at {width}px")
+            if table.locator('input[type="text"]').first.bounding_box()["width"] < 125:
+                errors.append(f"Username too narrow at {width}px")
             page.get_by_role("button", name="Параметры", exact=True).click()
             dialog = page.get_by_role("dialog")
             expect(dialog).to_contain_text("Заметка")
@@ -70,6 +77,6 @@ def check(browser, width):
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome")
-        errors = [e for width in (1366, 390, 320) for e in check(browser, width)]
+        errors = [e for width in (1366, 1024, 390, 320) for e in check(browser, width)]
         browser.close()
         assert not errors, errors

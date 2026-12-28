@@ -263,7 +263,9 @@ def check(family, kind, addr, p):
             if kind == socket.SOCK_STREAM:
                 s.listen(1)
         except OSError as e:
-            sys.exit(f'Порт {p} недоступен ({e.strerror})')
+            proto = 'TCP' if kind == socket.SOCK_STREAM else 'UDP'
+            ip = 'IPv6' if family == socket.AF_INET6 else 'IPv4'
+            sys.exit(f'Порт {p} недоступен ({proto}, {ip}, {e.strerror})')
 if panel_active == '0':
     check(socket.AF_INET, socket.SOCK_STREAM, host, int(port))
 if is_fresh == '1':

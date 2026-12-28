@@ -73,11 +73,3 @@ jobs:
           persist-credentials: false
       - run: pip install playwright==1.55.0
       - run: python3 tests/browser_smoke.py
-      - name: Review synthetic previews
-        if: always()
-        run: |
-          for f in ui/*.jpg; do
-            test -f "$f" || continue
-            echo "PREVIEW $f"
-            base64 -w 512 "$f" | sed 's/^/IMAGE /'
-          done

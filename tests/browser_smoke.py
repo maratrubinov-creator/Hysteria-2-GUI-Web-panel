@@ -52,7 +52,6 @@ def check(browser, width):
         if tab == "Пользователи":
             expect(page.locator("tbody tr")).to_have_count(1)
             expect(page.locator("#body")).not_to_contain_text("Импорт / экспорт")
-        page.screenshot(path=f"ui/{width}-{tab}.jpg", quality=42, animations="disabled")
         if tab == "Обзор" and page.locator(".tls-heading > div").bounding_box()["width"] < 210:
             errors.append(f"TLS text column too narrow at {width}px")
         actual = page.evaluate("document.documentElement.scrollWidth")

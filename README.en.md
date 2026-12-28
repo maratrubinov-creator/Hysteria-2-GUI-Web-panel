@@ -35,7 +35,7 @@
 
 ## Why Hy2 Panel
 
-A single `server.py` (PyYAML only) and a single `index.html` — no bundlers, no Node.js, no database. Manage every Hysteria 2 setting, users, QR codes, subscriptions, encrypted backups, and TLS certificates from a responsive UI with **4 design systems** (**Fluent 2 Design** default, **Fluent M365**, **Carbon**, **Atlassian**), a unified desktop top bar, **Compact (default) / Normal** density, **Auto / Light / Dark** themes, and built-in **RU / EN** localization.
+A single `server.py` (PyYAML only) and a single `index.html` — no bundlers, no Node.js, no database. Manage every Hysteria 2 setting, users, QR codes, encrypted backups, and TLS certificates from a responsive UI with **4 design systems** (**Fluent 2 Design** default, **Fluent M365**, **Carbon**, **Atlassian**), a unified desktop top bar, normal spacing, **Auto / Light / Dark** themes, and built-in **RU / EN** localization.
 
 - **Single trusted TLS out of the box:** Caddy obtains a Let's Encrypt certificate over TCP `443` and shares it with Hysteria 2 (UDP `443`) via `sync_tls.py` and `hy2-domain-tls.timer`. Generated links and configs require no `insecure` or `pinSHA256` flags in **v2rayN**, **v2rayNG**, **sing-box**, or the official **Hysteria 2 CLI**.
 - **Stealth access:** reachable only under a random secret path `https://<your-domain>/<key>/`; the root domain and all unmatched URLs serve the masquerade page from `/var/www/masq/index.html`.
@@ -44,6 +44,8 @@ A single `server.py` (PyYAML only) and a single `index.html` — no bundlers, no
 ---
 
 ## Screenshots
+
+Screenshots show version 1.7.3. See the table below for changes in 1.7.4.
 
 <table>
   <tr>
@@ -108,9 +110,9 @@ flowchart LR
 
 | Area | Highlights |
 | --- | --- |
-| **Interface** | **4 design systems** (**Fluent 2** default, **Fluent M365**, **Carbon**, **Atlassian** horizontal top-nav), unified desktop top bar, **Compact (default) / Normal** density, **Auto / Light / Dark** themes, full **RU / EN**, mobile drawer, **`Ctrl+K`**, and **`Ctrl+S`** |
-| **Overview** | 4 KPI cards, live throughput `↑/↓` (5s), **SVG traffic chart** (`24h / 7d / 30d`), **server health** (CPU/RAM/Uptime/Caddy), TLS expiry & `hy2-domain-tls.timer`, manual **Sync TLS**, traffic counter reset, session **Kick**, and self-test (`POST /api/test`) |
-| **Users** | **Auto-save & apply**, deleting/disabling down to the last user (with automatic Hysteria 2 stop/start), search by username/note, masked passwords with `👁` toggle, **bulk import/export**, **persistent traffic usage**, **quotas (GB)**, **monthly auto-reset**, and expiration dates |
+| **Interface** | **4 design systems** (**Fluent 2** default, **Fluent M365**, **Carbon**, **Atlassian** horizontal top-nav), unified desktop top bar, normal spacing, **Auto / Light / Dark** themes, full **RU / EN**, mobile drawer, **`Ctrl+K`**, and **`Ctrl+S`** |
+| **Overview** | 4 KPI cards, live throughput `↑/↓` (5s), **SVG traffic chart** (`24h / 7d`), TLS expiry & `hy2-domain-tls.timer`, manual **Sync TLS**, traffic counter reset, session **Kick**, and self-test (`POST /api/test`) |
+| **Users** | Auto-apply, masked passwords, notes, QR codes and links. Deleting the last active user stops Hysteria. Manage quotas, expiration and subscriptions through the API. |
 | **Clients** | `hysteria2://` URIs, **Share Access** dialog, offline **QR codes**, downloadable configs (`Hysteria 2 .yaml`, `v2rayN/v2rayNG .json`, `sing-box .json`), and **subscription URLs** (`/<key>/sub/<token>?format=base64\|uri\|hysteria\|xray\|singbox`) |
 | **Port Hopping** | Optional `mport` in *Panel Settings* + **live rule status** for `nftables` / `iptables` (`GET /api/port-hopping/status`) and copyable `tools/port-hopping.sh` commands |
 | **Hysteria 2** | Full form coverage without manual YAML: TLS/ACME, Salamander obfs, QUIC, BBR/Brutal, auth, DNS resolver, Sniff, **ACL presets**, Outbounds, masquerade, traffic stats |
@@ -142,7 +144,7 @@ flowchart LR
 # CLI updater (or one-click in Panel Settings)
 sudo hy2-panel-update
 # or a specific tag:
-sudo hy2-panel-update --tag v1.7.3
+sudo hy2-panel-update --tag v1.7.4
 
 # Rotate the secret URL path key (old URL immediately serves the masquerade page)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path

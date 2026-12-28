@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.7.4
+**28 December 2026**
+
+- The panel checks Hysteria’s actual service state after applying a configuration and attempts recovery on failure. Stale browser edits are rejected.
+- Deleting a user removes their metadata and subscription token. Renaming through the user list preserves them. Fixed traffic resets and reduced repeated YAML parsing.
+- Request paths are omitted from panel logs. Updates require SHA256SUMS. Port Hopping status now checks the configured ports and target.
+- Simplified the overview, users and settings. Normal spacing is now fixed. Settings shows an update indicator and release notes. Existing quotas and subscriptions remain active and are managed through the API.
+- Before updating, save an encrypted backup. To revert the panel, run `sudo hy2-panel-update --tag v1.7.3`. Reverting the software does not restore deleted users.
+
 ## 1.7.3
 - **Unified desktop top bar across all design systems:** added the global `.shell-bar` header on desktop (`> 780px`) to **Fluent 2 Design** with translucent light/dark `backdrop-filter: blur(16px)` styling. **Quick jump… `Ctrl+K`**, branding, domain status, theme/language toggles, and sign-out now live in the same position across all 4 styles. Mobile (`≤ 780px`) continues to keep everything inside the slide-in drawer with no double header.
 

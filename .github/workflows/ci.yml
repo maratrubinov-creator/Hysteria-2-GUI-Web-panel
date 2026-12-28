@@ -64,3 +64,20 @@ jobs:
           persist-credentials: false
       - name: Установка и восстановление на одноразовой Ubuntu
         run: sudo env HY2_TEST_VM=1 bash tests/install-ubuntu.sh
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: pip install playwright==1.55.0
+      - run: python3 tests/browser_smoke.py
+      - name: Review synthetic previews
+        if: always()
+        run: |
+          for f in ui/*.png; do
+            test -f "$f" || continue
+            echo "PREVIEW $f"
+            convert "$f" -resize '820x620>' -quality 62 jpg:- | base64 -w 512 | sed 's/^/IMAGE /'
+          done

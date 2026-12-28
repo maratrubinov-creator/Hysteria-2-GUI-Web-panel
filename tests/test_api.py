@@ -1382,11 +1382,11 @@ class Api(unittest.TestCase):
             p = hy_server.Panel(Path(td))
             p.data["config_path"] = str(self.cfg)
             p.data["port_hopping"] = "20000-30000"
-            with patch.object(hy_server, "run", return_value=(0, "table inet hy2_port_hop {}")):
+            with patch.object(hy_server, "run", return_value=(0, "table inet hy2_port_hop { chain prerouting { type nat hook prerouting priority dstnat; udp dport 20000-30000 redirect to :8443 } }")):
                 r_nft = hy_server.port_hopping_status(p)
                 self.assertTrue(r_nft["active"])
                 self.assertEqual(r_nft["backend"], "nftables")
-            with patch.object(hy_server, "run", side_effect=[(1, ""), (0, "Chain HY2_PORT_HOP")]):
+            with patch.object(hy_server, "run", side_effect=[(1, ""), (0, "-A HY2_PORT_HOP -p udp -m udp --dport 20000:30000 -j REDIRECT --to-ports 8443"), (0, "")]):
                 r_ipt = hy_server.port_hopping_status(p)
                 self.assertTrue(r_ipt["active"])
                 self.assertEqual(r_ipt["backend"], "iptables")
@@ -1645,6 +1645,7 @@ class Api(unittest.TestCase):
                 calls.clear()
                 hy_server.update_user_meta(p_obj, "alice", {"expires_at": "2020-01-01"})
                 with patch.object(hy_server, "run", side_effect=fake_run), \
+                     patch.object(hy_server, "service_status", side_effect=fake_status), \
                      patch.object(hy_server, "stats_call", return_value={}):
                     res_lim = hy_server.enforce_user_limits(
                         p_obj, now_utc=datetime(2026, 12, 27, tzinfo=timezone.utc), restart=True

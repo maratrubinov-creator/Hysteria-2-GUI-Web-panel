@@ -1,8 +1,10 @@
 # Проверка на каждый пуш: синтаксис Python, JS, bash (shellcheck), тесты API.
 name: ci
 on:
+  workflow_call:
   push:
     branches: [main]
+    paths-ignore: [CHANGELOG.md, CHANGELOG.en.md, tools/releases.py, .github/workflows/releases.yml]
   pull_request:
 permissions:
   contents: read
@@ -25,7 +27,7 @@ jobs:
           open(sys.argv[1], 'w', encoding='utf-8').write(js)
           PY
           node --check "$tmp_js"
-          bash -n install.sh tools/release.sh tools/port-hopping.sh tests/install-ubuntu.sh
+          for script in install.sh tools/release.sh tools/port-hopping.sh tests/install-ubuntu.sh; do bash -n "$script"; done
           shellcheck -S warning install.sh tools/release.sh tools/port-hopping.sh tests/install-ubuntu.sh
       - name: Тесты
         run: python3 -m unittest discover -s tests -v

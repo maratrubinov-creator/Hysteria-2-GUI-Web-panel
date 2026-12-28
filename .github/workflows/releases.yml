@@ -10,7 +10,12 @@ permissions:
   contents: write
 concurrency: releases
 jobs:
+  verify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
   releases:
+    needs: verify
     if: github.repository == 'maratrubinov-creator/Hysteria-2-GUI-Web-panel' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -21,3 +26,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/releases.py
+      - name: Проверить манифест опубликованного выпуска
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(awk -F'"' '/^VERSION = / {print $2; exit}' server.py)"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          gh release download "$tag" -p SHA256SUMS -D "$tmp"
+          sha256sum server.py index.html sync_tls.py install.sh > "$tmp/expected"
+          diff -u "$tmp/expected" "$tmp/SHA256SUMS"
+          sha256sum -c "$tmp/SHA256SUMS"

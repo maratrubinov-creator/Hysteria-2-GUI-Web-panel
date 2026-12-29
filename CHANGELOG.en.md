@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.7.6
+**29 December 2026**
+
+- Traffic and online counts are fetched in parallel. Concurrent readers share pending requests. The panel waits up to 4.5 seconds and shows available data if one source fails.
+- Background polling releases the configuration lock while waiting for statistics. Stale samples are discarded after configuration changes and counter resets.
+- Access expiration checks continue when statistics are unavailable. Users disabled together are disconnected in one request. New traffic cannot be counted while statistics are unavailable.
+
+Before updating, save an encrypted backup. To revert the panel software, run `sudo hy2-panel-update --tag v1.7.5`. This does not restore user data.
+
 ## 1.7.5
 **29 December 2026**
 

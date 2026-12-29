@@ -2,6 +2,17 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.7.5
+**29 December 2026**
+
+- User fields and actions now fit narrow screens. The TLS sync button wraps below the description when needed.
+- Clearing live counters preserves traffic accrued since the last poll in user totals and traffic history.
+- Manual start, restart and stop commands now check the resulting service state. The panel rejects stale user metadata edits when the configuration has changed.
+- Installation errors identify the transport protocol and IP family of an occupied port.
+- The release checks now include Chrome at widths of 320, 390, 1024 and 1366 pixels using a simulated API.
+
+Save an encrypted backup before updating. To revert the panel software, run `sudo hy2-panel-update --tag v1.7.4`. This does not restore user data.
+
 ## 1.7.4
 **28 December 2026**
 

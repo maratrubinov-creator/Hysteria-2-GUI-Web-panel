@@ -111,7 +111,7 @@ flowchart LR
 | Area | Highlights |
 | --- | --- |
 | **Interface** | **4 design systems** (**Fluent 2** default, **Fluent M365**, **Carbon**, **Atlassian** horizontal top-nav), unified desktop top bar, normal spacing, **Auto / Light / Dark** themes, full **RU / EN**, mobile drawer, **`Ctrl+K`**, and **`Ctrl+S`** |
-| **Overview** | 4 KPI cards, live throughput `↑/↓` (5s), **SVG traffic chart** (`24h / 7d`), TLS expiry & `hy2-domain-tls.timer`, manual **Sync TLS**, traffic counter reset, session **Kick**, and self-test (`POST /api/test`) |
+| **Overview** | 4 KPI cards, live throughput `↑/↓` (5s), **SVG traffic chart** (`24h / 7d`), TLS expiry & `hy2-domain-tls.timer`, manual **Sync TLS**, traffic counter reset, session **Kick**, and self-test (`POST /api/test`). Traffic and online counts are requested in parallel. If one source fails, the panel displays the available data after waiting up to 4.5 seconds. |
 | **Users** | Auto-apply, masked passwords, notes, QR codes and links. Deleting the last active user stops Hysteria. Manage quotas, expiration and subscriptions through the API. |
 | **Clients** | `hysteria2://` URIs, **Share Access** dialog, offline **QR codes**, downloadable configs (`Hysteria 2 .yaml`, `v2rayN/v2rayNG .json`, `sing-box .json`), and **subscription URLs** (`/<key>/sub/<token>?format=base64\|uri\|hysteria\|xray\|singbox`) |
 | **Port Hopping** | Optional `mport` in *Panel Settings* + **live rule status** for `nftables` / `iptables` (`GET /api/port-hopping/status`) and copyable `tools/port-hopping.sh` commands |
@@ -144,7 +144,7 @@ flowchart LR
 # CLI updater (or one-click in Panel Settings)
 sudo hy2-panel-update
 # or a specific tag:
-sudo hy2-panel-update --tag v1.7.5
+sudo hy2-panel-update --tag v1.7.6
 
 # Rotate the secret URL path key (old URL immediately serves the masquerade page)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path

@@ -29,7 +29,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -320,7 +320,7 @@ def _config_snapshot(panel: Panel):
     """Read-only view. Keep cached YAML private to the configuration and statistics readers."""
     path = Path(panel.data["config_path"])
     if not path.exists():
-        return copy.deepcopy(DEFAULT_HY_CONFIG), yaml.safe_dump(DEFAULT_HY_CONFIG, sort_keys=False, allow_unicode=True), False
+        return DEFAULT_HY_CONFIG, yaml.safe_dump(DEFAULT_HY_CONFIG, sort_keys=False, allow_unicode=True), False
     raw = path.read_text("utf-8")
     cached = panel._config_cache
     if cached is None or cached[0] != raw:
@@ -865,7 +865,7 @@ class StatsPoller:
     def __init__(self):
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hy2-stats")
-        self._pending = None
+        self._pending = {}
         self.generation = 0
 
     def invalidate(self):
@@ -876,27 +876,34 @@ class StatsPoller:
         with self._lock:
             cfg, raw, _ = _config_snapshot(panel)
             key = (self.generation, config_revision(raw))
-            if self._pending:
-                previous, jobs = self._pending
-                if not all(job.done() for job in jobs):
-                    # A different generation cannot use the old counters or queue unbounded work.
-                    return key, jobs if key == previous else None
             ts = cfg.get("trafficStats") or {}
-            jobs = tuple(self._pool.submit(_stats_request, ts, path)
-                         for path in ("/traffic", "/online"))
-            self._pending = (key, jobs)
-            return self._pending
+            jobs = {}
+            for name in ("traffic", "online"):
+                previous, job = self._pending.get(name, (None, None))
+                if job is None or job.done():
+                    job = self._pool.submit(_stats_request, ts, "/" + name)
+                    self._pending[name] = (key, job)
+                elif previous != key:
+                    # Do not reuse stale data or queue more work behind a stalled request.
+                    continue
+                jobs[name] = job
+            return key, jobs
 
     def read(self, panel):
         key, jobs = self._begin(panel)
-        if jobs is None:
-            return key, {"traffic": {"error": "Обновление статистики"}, "online": {"error": "Обновление статистики"}}
+        done, _ = wait(jobs.values(), timeout=4.5)
         result = {}
-        for name, job in zip(("traffic", "online"), jobs):
+        for name in ("traffic", "online"):
+            job = jobs.get(name)
+            if job not in done:
+                result[name] = {"error": "Нет свежего ответа API статистики"}
+                continue
             try:
                 result[name] = job.result()
             except Exception as exc:
                 result[name] = {"error": f"Ошибка API статистики: {type(exc).__name__}"}
+        if key[0] != self.generation:
+            result = {name: {"error": "Статистика изменилась"} for name in result}
         return key, result
 
 

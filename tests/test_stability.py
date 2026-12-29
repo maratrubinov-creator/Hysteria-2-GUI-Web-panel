@@ -2,7 +2,7 @@ import contextlib
 import io
 import tempfile
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import unittest
 import urllib.error
 from pathlib import Path
@@ -158,7 +158,7 @@ class Stability(unittest.TestCase):
             try:
                 started.wait(timeout=5)
                 for _ in range(12):
-                    self.assertIs(self.p.stats._begin(self.p)[1], jobs)
+                    self.assertEqual(self.p.stats._begin(self.p)[1], jobs)
                 self.assertEqual(call.call_count, 2)
                 self.p.stats.invalidate()
                 stale_key, stale = self.p.stats.read(self.p)
@@ -166,7 +166,7 @@ class Stability(unittest.TestCase):
                 self.assertIn("error", stale["traffic"])
             finally:
                 release.set()
-                for job in jobs:
+                for job in jobs.values():
                     job.result(timeout=5)
         with patch.object(s, "_stats_request", return_value={}) as poll:
             self.assertEqual(self.p.stats.read(self.p)[1]["traffic"], {})
@@ -246,3 +246,24 @@ class Stability(unittest.TestCase):
         with patch.object(self.p.stats, "read") as read:
             s.monitor_once(self.p)
             read.assert_not_called()
+
+    def test_deadline_preserves_finished_endpoint(self):
+        traffic, online = Future(), Future()
+        traffic.set_result({"alice": {"tx": 7}})
+        jobs = {"traffic": traffic, "online": online}
+        key = (self.p.stats.generation, "test")
+        with patch.object(self.p.stats, "_begin", return_value=(key, jobs)), \
+             patch.object(s, "wait", return_value=({traffic}, {online})) as barrier:
+            result = self.p.stats.read(self.p)[1]
+        self.assertEqual(barrier.call_args.kwargs["timeout"], 4.5)
+        self.assertEqual(result["traffic"]["alice"]["tx"], 7)
+        self.assertIn("error", result["online"])
+
+    def test_slow_online_does_not_prevent_new_traffic(self):
+        stale = Future()
+        self.p.stats._pending["online"] = ((-1, "old"), stale)
+        with patch.object(s, "_stats_request", return_value={"alice": {"rx": 8}}) as poll:
+            result = self.p.stats.read(self.p)[1]
+        self.assertEqual(result["traffic"]["alice"]["rx"], 8)
+        self.assertIn("error", result["online"])
+        poll.assert_called_once()

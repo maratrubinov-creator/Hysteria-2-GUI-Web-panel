@@ -9,6 +9,7 @@ import base64
 import copy
 import hashlib
 import hmac
+import http.client
 import io
 import ipaddress
 import json
@@ -28,6 +29,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -184,6 +186,7 @@ class Panel:
         self._lock = threading.RLock()
         self._config_lock = threading.RLock()
         self._config_cache = None
+        self.stats = StatsPoller()
         self._test_lock = threading.Lock()
         self.lock_fail = {}  # ip -> (count, until, last_seen)
         self.revoked = {}  # nonce -> exp
@@ -313,7 +316,8 @@ def run(cmd, timeout=15):
         return 124, "timeout"
 
 
-def read_hy_config(panel: Panel):
+def _config_snapshot(panel: Panel):
+    """Read-only view. Keep cached YAML private to the configuration and statistics readers."""
     path = Path(panel.data["config_path"])
     if not path.exists():
         return copy.deepcopy(DEFAULT_HY_CONFIG), yaml.safe_dump(DEFAULT_HY_CONFIG, sort_keys=False, allow_unicode=True), False
@@ -322,7 +326,12 @@ def read_hy_config(panel: Panel):
     if cached is None or cached[0] != raw:
         cached = (raw, yaml.safe_load(raw) or {})
         panel._config_cache = cached
-    return copy.deepcopy(cached[1]), raw, True
+    return cached[1], raw, True
+
+
+def read_hy_config(panel: Panel):
+    cfg, raw, exists = _config_snapshot(panel)
+    return copy.deepcopy(cfg), raw, exists
 
 
 def config_revision(raw):
@@ -790,16 +799,32 @@ def _parse_loopback_listen(listen: str):
     return f"[{ip}]:{port}" if ip.version == 6 else f"{ip}:{port}"
 
 
-def stats_call(panel: Panel, path: str):
-    cfg, _, _ = read_hy_config(panel)
-    ts = cfg.get("trafficStats") or {}
+def _valid_stats(data, online):
+    if not isinstance(data, dict):
+        return False
+
+    def counter(value):
+        return type(value) is int and value >= 0
+
+    if online:
+        return all(counter(value) for value in data.values())
+    return all(isinstance(row, dict) and ("tx" in row or "rx" in row)
+               and counter(row.get("tx", 0)) and counter(row.get("rx", 0))
+               for row in data.values())
+
+
+def _stats_request(ts, path, body=None):
+    if not isinstance(ts, dict):
+        return {"error": "Некорректная конфигурация trafficStats"}
     listen = ts.get("listen")
     if not listen:
         return {"error": "trafficStats.listen не задан — включите его в разделе «Статистика»"}
     host = _parse_loopback_listen(str(listen))
     if not host:
         return {"error": "trafficStats.listen должен указывать на локальный адрес (127.0.0.1 или ::1)"}
-    req = urllib.request.Request(f"http://{host}{path}")
+    req = urllib.request.Request(f"http://{host}{path}", data=body)
+    if body is not None:
+        req.add_header("Content-Type", "application/json")
     if ts.get("secret"):
         sec = str(ts["secret"])
         if not _valid_ascii_header(sec):
@@ -808,38 +833,71 @@ def stats_call(panel: Panel, path: str):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
     try:
         with opener.open(req, timeout=4) as r:
-            return json.loads(r.read().decode() or "{}")
-    except (urllib.error.URLError, OSError, ValueError, UnicodeEncodeError) as e:
-        return {"error": f"API статистики недоступен: {e}"}
+            if body is not None:
+                return {"ok": True}
+            data = json.loads(r.read().decode())
+            if not _valid_stats(data, path == "/online"):
+                return {"error": "Некорректный ответ API статистики"}
+            return data
+    except (OSError, ValueError, http.client.HTTPException, RecursionError) as exc:
+        return {"error": f"API статистики недоступен: {type(exc).__name__}"}
+
+
+def stats_call(panel: Panel, path: str):
+    cfg, _, _ = read_hy_config(panel)
+    return _stats_request(cfg.get("trafficStats") or {}, path)
 
 
 def stats_kick(panel: Panel, user: str) -> dict:
-    """Отключает активные сессии пользователя через loopback API /kick."""
     if not _is_nonempty_str(user):
         return {"error": "Укажите пользователя"}
+    return _kick_users(panel, [user.strip()])
+
+
+def _kick_users(panel, users):
     cfg, _, _ = read_hy_config(panel)
-    ts = cfg.get("trafficStats") or {}
-    listen = ts.get("listen")
-    if not listen:
-        return {"error": "trafficStats.listen не задан — включите его в разделе «Статистика»"}
-    host = _parse_loopback_listen(str(listen))
-    if not host:
-        return {"error": "trafficStats.listen должен указывать на локальный адрес (127.0.0.1 или ::1)"}
-    body = json.dumps([user.strip()]).encode("utf-8")
-    req = urllib.request.Request(f"http://{host}/kick", data=body, method="POST")
-    req.add_header("Content-Type", "application/json")
-    if ts.get("secret"):
-        sec = str(ts["secret"])
-        if not _valid_ascii_header(sec):
-            return {"error": "trafficStats.secret содержит недопустимые не-ASCII символы — откройте раздел «Статистика» и нажмите «Сгенерировать»"}
-        req.add_header("Authorization", sec)
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
-    try:
-        with opener.open(req, timeout=4) as r:
-            r.read()
-        return {"ok": True}
-    except (urllib.error.URLError, OSError, ValueError, UnicodeEncodeError) as e:
-        return {"error": f"Не удалось отключить пользователя: {e}"}
+    return _stats_request(cfg.get("trafficStats") or {}, "/kick", json.dumps(users).encode("utf-8"))
+
+
+class StatsPoller:
+    """Share only in-flight reads. Never combine resets or kicks with polling."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hy2-stats")
+        self._pending = None
+        self.generation = 0
+
+    def invalidate(self):
+        with self._lock:
+            self.generation += 1
+
+    def _begin(self, panel):
+        with self._lock:
+            cfg, raw, _ = _config_snapshot(panel)
+            key = (self.generation, config_revision(raw))
+            if self._pending:
+                previous, jobs = self._pending
+                if not all(job.done() for job in jobs):
+                    # A different generation cannot use the old counters or queue unbounded work.
+                    return key, jobs if key == previous else None
+            ts = cfg.get("trafficStats") or {}
+            jobs = tuple(self._pool.submit(_stats_request, ts, path)
+                         for path in ("/traffic", "/online"))
+            self._pending = (key, jobs)
+            return self._pending
+
+    def read(self, panel):
+        key, jobs = self._begin(panel)
+        if jobs is None:
+            return key, {"traffic": {"error": "Обновление статистики"}, "online": {"error": "Обновление статистики"}}
+        result = {}
+        for name, job in zip(("traffic", "online"), jobs):
+            try:
+                result[name] = job.result()
+            except Exception as exc:
+                result[name] = {"error": f"Ошибка API статистики: {type(exc).__name__}"}
+        return key, result
 
 
 def build_uri(panel: Panel, user: str):
@@ -2262,10 +2320,8 @@ class Handler(BaseHTTPRequestHandler):
             _, out = run(["journalctl", "-u", svc, "-n", str(n), "--no-pager", "-o", "short-iso"], 15)
             return self.send_json({"logs": out, "unit": unit_key, "service": svc})
         if u.path == "/api/stats":
-            return self.send_json({
-                "traffic": stats_call(p, "/traffic"),
-                "online": stats_call(p, "/online"),
-            })
+            _, snapshot = p.stats.read(p)
+            return self.send_json(snapshot)
         if u.path == "/api/stats/history":
             rng = q.get("range", ["24h"])[0].strip().lower() or "24h"
             try:
@@ -2472,7 +2528,12 @@ class Handler(BaseHTTPRequestHandler):
             with p._config_lock:
                 if "revision" in data and data["revision"] != config_revision(read_hy_config(p)[1]):
                     return self.send_json({"error": "Конфигурация изменилась. Обновите страницу."}, 409)
-                return self._authenticated(path, method, data, p)
+                try:
+                    return self._authenticated(path, method, data, p)
+                finally:
+                    if path in {"/api/config", "/api/config/reset", "/api/users/toggle", "/api/stats/clear",
+                                "/api/backup/import", "/api/system-update", "/api/service"} or data.get("reset_usage"):
+                        p.stats.invalidate()
         return self._authenticated(path, method, data, p)
 
     def _authenticated(self, path, method, data, p):
@@ -2633,7 +2694,7 @@ class Handler(BaseHTTPRequestHandler):
             res = stats_call(p, "/traffic?clear=1")
             if isinstance(res, dict) and "error" in res:
                 return self.send_json(res, 502)
-            if not isinstance(res, dict):
+            if not _valid_stats(res, False):
                 return self.send_json({"error": "Некорректный ответ API статистики"}, 502)
             if _count_usage(p, names, datetime.now(timezone.utc), res, cleared=True):
                 p.save()
@@ -2847,6 +2908,8 @@ def update_user_meta(panel: Panel, user: str, payload: dict) -> dict:
     if not _is_nonempty_str(user) or len(user.strip()) > 128:
         raise ValueError("Некорректное имя пользователя")
     u = user.strip()
+    if payload.get("reset_usage") is True and payload.get("delete") is not True:
+        live = stats_call(panel, "/traffic")
     with panel._lock:
         um = panel.data.setdefault("users_meta", {})
         if payload.get("delete") is True:
@@ -2884,8 +2947,7 @@ def update_user_meta(panel: Panel, user: str, payload: dict) -> dict:
             entry["expires_at"] = exp
         if payload.get("reset_usage") is True:
             entry["used_bytes"] = 0
-            live = stats_call(panel, "/traffic")
-            if isinstance(live, dict) and "error" not in live:
+            if _valid_stats(live, False):
                 entry.pop("baseline_pending", None)
                 row = live.get(u) or {}
                 entry["last_live_bytes"] = int(row.get("tx") or 0) + int(row.get("rx") or 0)
@@ -3062,28 +3124,25 @@ def _enforce_user_limits(panel, now_utc, restart, traffic):
     disabled_list = []
     kicked_list = []
     if violated:
-        to_disable = list(violated)
-        if to_disable:
-            saved_pws = {}
-            for u in to_disable:
-                saved_pws[u] = str(up.pop(u))
-            cfg["auth"]["userpass"] = up
-            result = apply_service_config(panel, dump_yaml(cfg), restart)
-            if "error" in result:
-                if changed:
-                    panel.save()
-                append_audit(panel, "quota_apply_failed", "", result["error"])
-                return {"disabled": [], "kicked": [], **result}
-            with panel._lock:
-                for u, pw in saved_pws.items():
-                    entry = _user_meta_entry(panel, u)
-                    entry["disabled"] = True
-                    entry["disabled_password"] = pw
-                changed = True
-            for u in to_disable:
-                disabled_list.append(u)
-                if up and stats_kick(panel, u).get("ok"):
-                    kicked_list.append(u)
+        saved_pws = {user: str(up.pop(user)) for user in violated}
+        cfg["auth"]["userpass"] = up
+        result = apply_service_config(panel, dump_yaml(cfg), restart)
+        panel.stats.invalidate()
+        if "error" in result:
+            if changed:
+                panel.save()
+            append_audit(panel, "quota_apply_failed", "", result["error"])
+            return {"disabled": [], "kicked": [], **result}
+        with panel._lock:
+            for user, pw in saved_pws.items():
+                entry = _user_meta_entry(panel, user)
+                entry["disabled"] = True
+                entry["disabled_password"] = pw
+            panel.save()
+            changed = False
+        disabled_list = violated
+        if up and _kick_users(panel, violated).get("ok"):
+            kicked_list = list(violated)
 
     if changed:
         with panel._lock:
@@ -3640,23 +3699,37 @@ def port_hopping_status(panel: Panel) -> dict:
     }
 
 
+def monitor_once(panel: Panel):
+    with panel._config_lock:
+        if system_busy(panel):
+            return
+    key, snapshot = panel.stats.read(panel)
+    with panel._config_lock:
+        if system_busy(panel):
+            return
+        current = (panel.stats.generation, config_revision(_config_snapshot(panel)[1]))
+        # Discard stale counters, but still enforce expiry and previously reached limits.
+        traffic = snapshot["traffic"] if key == current else {"error": "stale"}
+        try:
+            enforce_user_limits(panel, traffic=traffic)
+        except Exception as exc:
+            print("limit watcher:", type(exc).__name__, file=sys.stderr)
+        record_traffic_sample(panel, tr=traffic, on=snapshot["online"])
+
+
 def start_limit_watcher(panel: Panel):
     def _loop():
         while True:
             time.sleep(60)
             try:
-                with panel._config_lock:
-                    if system_busy(panel):
-                        continue
-                    traffic = stats_call(panel, "/traffic")
-                    enforce_user_limits(panel, traffic=traffic)
-                    record_traffic_sample(panel, tr=traffic)
+                monitor_once(panel)
             except Exception as exc:
-                print("limit watcher:", type(exc).__name__, file=sys.stderr)
+                print("stats monitor:", type(exc).__name__, file=sys.stderr)
             try:
-                check_health_alerts(panel)
+                if not system_busy(panel):
+                    check_health_alerts(panel)
             except Exception as exc:
-                print("monitor:", type(exc).__name__, file=sys.stderr)
+                print("health monitor:", type(exc).__name__, file=sys.stderr)
 
     t = threading.Thread(target=_loop, name="hy2-limit-watcher", daemon=True)
     t.start()

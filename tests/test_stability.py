@@ -1,6 +1,8 @@
 import contextlib
 import io
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 import urllib.error
 from pathlib import Path
@@ -14,6 +16,7 @@ class Stability(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.p = s.Panel(Path(tmp.name) / "panel")
+        self.addCleanup(self.p.stats._pool.shutdown)
         self.path = Path(tmp.name) / "config.yaml"
         self.p.data["config_path"] = str(self.path)
         self.cfg = s.build_default_hy_config(self.p)
@@ -140,3 +143,106 @@ class Stability(unittest.TestCase):
                 result, body = self.h._authenticated("/api/service", "POST", {"action": action}, self.p)
                 self.assertEqual(result, status)
                 self.assertEqual(body["active"], active)
+
+    def test_concurrent_reads_share_one_pair_and_refresh(self):
+        started = threading.Barrier(3)
+        release = threading.Event()
+
+        def request(_ts, path):
+            started.wait(timeout=5)
+            release.wait(timeout=5)
+            return {"alice": 1 if path == "/online" else {"tx": 70}}
+
+        with patch.object(s, "_stats_request", side_effect=request) as call:
+            key, jobs = self.p.stats._begin(self.p)
+            try:
+                started.wait(timeout=5)
+                for _ in range(12):
+                    self.assertIs(self.p.stats._begin(self.p)[1], jobs)
+                self.assertEqual(call.call_count, 2)
+                self.p.stats.invalidate()
+                stale_key, stale = self.p.stats.read(self.p)
+                self.assertNotEqual(stale_key, key)
+                self.assertIn("error", stale["traffic"])
+            finally:
+                release.set()
+                for job in jobs:
+                    job.result(timeout=5)
+        with patch.object(s, "_stats_request", return_value={}) as poll:
+            self.assertEqual(self.p.stats.read(self.p)[1]["traffic"], {})
+            self.assertEqual(poll.call_count, 2)
+
+    def test_clear_while_polling_does_not_restore_stale_counters(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def request(_ts, path):
+            if path == "/online":
+                return {}
+            entered.set()
+            release.wait(timeout=5)
+            return {"alice": {"tx": 90}}
+
+        with patch.object(s, "_stats_request", side_effect=request), ThreadPoolExecutor(1) as pool:
+            worker = pool.submit(s.monitor_once, self.p)
+            try:
+                self.assertTrue(entered.wait(timeout=5))
+                self.assertTrue(self.p._config_lock.acquire(timeout=1))
+                try:
+                    self.h.path = "/api/stats/clear"
+                    self.h.headers = {"Content-Type": "application/json"}
+                    self.h.authed = Mock(return_value=True)
+                    self.h.body = Mock(return_value={})
+                    with patch.object(s, "stats_call", return_value={"alice": {"tx": 100}}):
+                        self.assertEqual(self.h.mutate("POST")[0], 200)
+                finally:
+                    self.p._config_lock.release()
+            finally:
+                release.set()
+            worker.result(timeout=5)
+        self.assertEqual(s.public_users_meta(self.p)["alice"]["used_bytes"], 100)
+        self.assertEqual(s._load_history(self.p)["last_tx"], 0)
+
+    def test_partial_failure_and_recovery(self):
+        def request(_ts, path):
+            if path == "/online":
+                raise TimeoutError()
+            return {"alice": {"tx": 123}}
+
+        with patch.object(s, "_stats_request", side_effect=request):
+            s.monitor_once(self.p)
+        self.assertEqual(s.public_users_meta(self.p)["alice"]["used_bytes"], 123)
+        with patch.object(s, "_stats_request", return_value={}):
+            self.assertEqual(self.p.stats.read(self.p)[1]["online"], {})
+
+    def test_expiry_runs_even_when_stats_are_offline(self):
+        s.update_user_meta(self.p, "alice", {"expires_at": "2020-01-01"})
+        with patch.object(s, "_stats_request", side_effect=TimeoutError), \
+             patch.object(s, "apply_service_config", return_value={}) as apply:
+            s.monitor_once(self.p)
+        apply.assert_called_once()
+        self.assertTrue(s.public_users_meta(self.p)["alice"]["disabled"])
+
+    def test_invalid_stats(self):
+        for data in (None, [], {"a": None}, {"a": {}}, {"a": {"tx": -1}},
+                     {"a": {"rx": True}}, {"a": {"tx": "bad"}}):
+            self.assertFalse(s._valid_stats(data, False))
+        self.assertFalse(s._valid_stats({"a": -1}, True))
+        self.assertTrue(s._valid_stats({"a": 0}, True))
+        self.assertTrue(s._valid_stats({"a": {"tx": 0, "rx": 42}}, False))
+
+    def test_bulk_expiry_uses_one_kick_request(self):
+        self.save({"alice": "a", "bob": "b", "carol": "c"})
+        for user in ("alice", "bob"):
+            s.update_user_meta(self.p, user, {"expires_at": "2020-01-01"})
+        with patch.object(s, "_stats_request", return_value={"ok": True}) as request:
+            result = s.enforce_user_limits(self.p, restart=False, traffic={})
+        self.assertEqual(result["kicked"], ["alice", "bob"])
+        request.assert_called_once()
+        self.assertEqual(request.call_args.args[1:], ("/kick", b'["alice", "bob"]'))
+
+    def test_monitor_paused_for_update(self):
+        s.save_phase(self.p, "installing", False, "v" + s.VERSION)
+        with patch.object(self.p.stats, "read") as read:
+            s.monitor_once(self.p)
+            read.assert_not_called()

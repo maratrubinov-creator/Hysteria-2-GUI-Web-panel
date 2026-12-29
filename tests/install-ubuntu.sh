@@ -58,7 +58,8 @@ for kind in [socket.SOCK_STREAM, socket.SOCK_DGRAM]:
         if kind==socket.SOCK_STREAM:
             s.listen()
         p=subprocess.run(['bash','install.sh','127.0.0.1:'+port],env=dict(os.environ,HY2_PORT=port),capture_output=True)
-        assert p.returncode and ('Порт '+port+' недоступен').encode() in p.stderr
+        proto = 'TCP' if kind == socket.SOCK_STREAM else 'UDP'
+        assert p.returncode and f'Порт {port} недоступен ({proto}, IPv4,'.encode() in p.stderr
 PY
 test ! -e "$panel"
 echo "Failed download"

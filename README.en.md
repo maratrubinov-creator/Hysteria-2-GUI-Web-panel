@@ -45,7 +45,7 @@ A single `server.py` (PyYAML only) and a single `index.html` — no bundlers, no
 
 ## Screenshots
 
-Screenshots show version 1.7.3. See the table below for changes in 1.7.4.
+Screenshots show version 1.7.3. In 1.7.5, user fields and actions stack on narrow screens. Clearing live counters preserves accumulated usage for quotas and history.
 
 <table>
   <tr>
@@ -144,7 +144,7 @@ flowchart LR
 # CLI updater (or one-click in Panel Settings)
 sudo hy2-panel-update
 # or a specific tag:
-sudo hy2-panel-update --tag v1.7.4
+sudo hy2-panel-update --tag v1.7.5
 
 # Rotate the secret URL path key (old URL immediately serves the masquerade page)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path

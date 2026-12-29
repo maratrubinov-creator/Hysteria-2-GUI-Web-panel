@@ -43,7 +43,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.7.4"
+VERSION = "1.7.5"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -2629,9 +2629,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._apply_config(raw, restart, on_success=_restore_meta)
 
         if path == "/api/stats/clear" and method == "POST":
+            names = active_names(read_hy_config(p)[0])
             res = stats_call(p, "/traffic?clear=1")
             if isinstance(res, dict) and "error" in res:
                 return self.send_json(res, 502)
+            if not isinstance(res, dict):
+                return self.send_json({"error": "Некорректный ответ API статистики"}, 502)
+            if _count_usage(p, names, datetime.now(timezone.utc), res, cleared=True):
+                p.save()
+            record_traffic_sample(p, tr=res, on={}, cleared=True)
             return self.send_json({"ok": True, "traffic": res})
 
         if path == "/api/tls/sync" and method == "POST":
@@ -2660,7 +2666,12 @@ class Handler(BaseHTTPRequestHandler):
                     )
             code, out = run(["systemctl", act, "--", svc], 30)
             time.sleep(0.8)
-            return self.send_json({"code": code, "out": out, **service_status(p)})
+            status = service_status(p)
+            expected = {"start": "active", "restart": "active", "stop": "inactive"}.get(act)
+            if code or (expected and status.get("active") != expected):
+                return self.send_json({"error": out or "Служба не перешла в ожидаемое состояние",
+                                       "code": code, "out": out, **status}, 502)
+            return self.send_json({"code": code, "out": out, **status})
 
         if path == "/api/panel":
             updates = {}
@@ -2969,22 +2980,8 @@ def prepare_user_toggle(panel: Panel, user: str, disabled: bool):
     return cfg, dump_yaml(cfg), _commit_enable
 
 
-def enforce_user_limits(panel: Panel, now_utc: datetime = None, restart: bool = True, traffic=None):
-    with panel._config_lock:
-        return _enforce_user_limits(panel, now_utc, restart, traffic)
-
-
-def _enforce_user_limits(panel, now_utc, restart, traffic):
-    """Обновляет счётчики трафика всех пользователей, выполняет месячный автосброс и отключает нарушителей."""
-    cfg, _, exists = read_hy_config(panel)
-    if not exists or not isinstance(cfg, dict):
-        return {"disabled": [], "kicked": []}
-    auth = cfg.get("auth") if isinstance(cfg.get("auth"), dict) else {}
-    if auth.get("type") != "userpass":
-        return {"disabled": [], "kicked": []}
-    up = dict(auth.get("userpass") or {})
-    dt_now = now_utc or datetime.now(timezone.utc)
-    today = dt_now.strftime("%Y-%m-%d")
+def _count_usage(panel, up, dt_now, traffic, cleared=False):
+    """Count the final sample before a successful /traffic?clear=1 starts a new epoch."""
     ym = dt_now.strftime("%Y-%m")
 
     changed = False
@@ -3005,7 +3002,7 @@ def _enforce_user_limits(panel, now_utc, restart, traffic):
         if isinstance(tr, dict) and "error" not in tr:
             with panel._lock:
                 um = panel.data.setdefault("users_meta", {})
-                for u in up.keys():
+                for u in up:
                     row = tr.get(u, {})
                     if not isinstance(row, dict):
                         continue
@@ -3021,10 +3018,31 @@ def _enforce_user_limits(panel, now_utc, restart, traffic):
                         changed = True
                     last = int(m.get("last_live_bytes") or 0)
                     delta = (live - last) if live >= last else live
-                    if delta > 0 or live != last:
+                    if delta > 0 or live != last or (cleared and last):
                         m["used_bytes"] = int(m.get("used_bytes") or 0) + max(0, delta)
-                        m["last_live_bytes"] = live
+                        m["last_live_bytes"] = 0 if cleared else live
                         changed = True
+
+    return changed
+
+
+def enforce_user_limits(panel: Panel, now_utc: datetime = None, restart: bool = True, traffic=None):
+    with panel._config_lock:
+        return _enforce_user_limits(panel, now_utc, restart, traffic)
+
+
+def _enforce_user_limits(panel, now_utc, restart, traffic):
+    """Обновляет счётчики трафика всех пользователей, выполняет месячный автосброс и отключает нарушителей."""
+    cfg, _, exists = read_hy_config(panel)
+    if not exists or not isinstance(cfg, dict):
+        return {"disabled": [], "kicked": []}
+    auth = cfg.get("auth") if isinstance(cfg.get("auth"), dict) else {}
+    if auth.get("type") != "userpass":
+        return {"disabled": [], "kicked": []}
+    up = dict(auth.get("userpass") or {})
+    dt_now = now_utc or datetime.now(timezone.utc)
+    today = dt_now.strftime("%Y-%m-%d")
+    changed = _count_usage(panel, up, dt_now, traffic)
 
     violated = []
     with panel._lock:
@@ -3459,7 +3477,7 @@ def _save_history(panel: Panel, doc: dict):
     _atomic_write(_history_path(panel), json.dumps(doc, separators=(",", ":")), 0o600)
 
 
-def record_traffic_sample(panel: Panel, tr: dict = None, on: dict = None, now_ts: float = None) -> bool:
+def record_traffic_sample(panel: Panel, tr: dict = None, on: dict = None, now_ts: float = None, cleared=False) -> bool:
     """Сохраняет 5-минутную дельту общего трафика и пиковый онлайн в traffic-history.json."""
     if tr is None:
         tr = stats_call(panel, "/traffic")
@@ -3485,8 +3503,8 @@ def record_traffic_sample(panel: Panel, tr: dict = None, on: dict = None, now_ts
             tx_d = (live_tx - last_tx) if live_tx >= last_tx else live_tx
             rx_d = (live_rx - last_rx) if live_rx >= last_rx else live_rx
         doc["has_last"] = True
-        doc["last_tx"] = live_tx
-        doc["last_rx"] = live_rx
+        doc["last_tx"] = 0 if cleared else live_tx
+        doc["last_rx"] = 0 if cleared else live_rx
         buckets = doc.setdefault("buckets", [])
         if buckets and isinstance(buckets[-1], list) and int(buckets[-1][0]) == b_ts:
             buckets[-1][1] = int(buckets[-1][1]) + tx_d
@@ -3627,19 +3645,18 @@ def start_limit_watcher(panel: Panel):
         while True:
             time.sleep(60)
             try:
-                if system_busy(panel):
-                    continue
                 with panel._config_lock:
+                    if system_busy(panel):
+                        continue
                     traffic = stats_call(panel, "/traffic")
                     enforce_user_limits(panel, traffic=traffic)
+                    record_traffic_sample(panel, tr=traffic)
             except Exception as exc:
                 print("limit watcher:", type(exc).__name__, file=sys.stderr)
-                continue
-            for task in (lambda: record_traffic_sample(panel, tr=traffic), lambda: check_health_alerts(panel)):
-                try:
-                    task()
-                except Exception as exc:
-                    print("monitor:", type(exc).__name__, file=sys.stderr)
+            try:
+                check_health_alerts(panel)
+            except Exception as exc:
+                print("monitor:", type(exc).__name__, file=sys.stderr)
 
     t = threading.Thread(target=_loop, name="hy2-limit-watcher", daemon=True)
     t.start()

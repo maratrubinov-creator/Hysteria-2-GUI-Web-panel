@@ -102,3 +102,41 @@ class Stability(unittest.TestCase):
         for output in ["table inet hy2_port_hop {}", "hook prerouting; udp dport 20000-50000 redirect to :8443"]:
             with patch.object(s, "run", side_effect=[(0, output), (1, "")]):
                 self.assertFalse(s.port_hopping_status(self.p)["active"])
+
+    def test_clear_preserves_final_delta_and_resets_baselines(self):
+        def sample(n):
+            return {"alice": {"tx": n, "rx": 0}}
+
+        s.enforce_user_limits(self.p, restart=False, traffic=sample(100))
+        s.record_traffic_sample(self.p, sample(100), {})
+        with patch.object(s, "stats_call", return_value=sample(140)):
+            status, body = self.h._authenticated("/api/stats/clear", "POST", {}, self.p)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["traffic"], sample(140))
+        self.assertEqual(s.public_users_meta(self.p)["alice"]["used_bytes"], 140)
+        # A new counter may already be larger than the previous one at the next poll.
+        s.enforce_user_limits(self.p, restart=False, traffic=sample(200))
+        s.record_traffic_sample(self.p, sample(200), {})
+        self.assertEqual(s.public_users_meta(self.p)["alice"]["used_bytes"], 340)
+        self.assertEqual(s.get_traffic_history(self.p, "24h")["total_tx"], 240)
+
+    def test_clear_failure_does_not_change_baseline(self):
+        s.enforce_user_limits(self.p, restart=False, traffic={"alice": {"tx": 100}})
+        with patch.object(s, "stats_call", return_value={"error": "offline"}):
+            self.assertEqual(self.h._authenticated("/api/stats/clear", "POST", {}, self.p)[0], 502)
+        s.enforce_user_limits(self.p, restart=False, traffic={"alice": {"tx": 150}})
+        self.assertEqual(s.public_users_meta(self.p)["alice"]["used_bytes"], 150)
+
+    @patch.object(s.time, "sleep")
+    def test_manual_service_result_requires_expected_state(self, _sleep):
+        for action, code, active, status in (
+            ("stop", 0, "active", 502), ("start", 0, "failed", 502),
+            ("restart", 1, "active", 502), ("stop", 0, "inactive", 200),
+            ("restart", 0, "active", 200), ("enable", 0, "inactive", 200),
+        ):
+            with self.subTest(action=action, active=active), \
+                 patch.object(s, "run", return_value=(code, "")), \
+                 patch.object(s, "service_status", return_value={"active": active}):
+                result, body = self.h._authenticated("/api/service", "POST", {"action": action}, self.p)
+                self.assertEqual(result, status)
+                self.assertEqual(body["active"], active)

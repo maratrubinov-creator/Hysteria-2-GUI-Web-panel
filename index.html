@@ -993,6 +993,25 @@ textarea{min-height:92px;resize:vertical;font-family:var(--mono);font-size:12.5p
 }
 table{width:100%;border-collapse:collapse}
 .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+.users-list{container-type:inline-size}
+.users-list td:first-child{min-width:170px;overflow-wrap:anywhere}
+.users-list .pw-cell{min-width:220px}
+@container (max-width:820px){
+  .users-list table,.users-list tbody,.users-list tr{display:block;width:100%}
+  .users-list thead{display:none}
+  .users-list tbody tr{padding:16px 0;border-top:1px solid var(--stroke)}
+  .users-list tbody tr:hover td{background:transparent}
+  :root[data-density] .users-list tbody td{display:block;padding:0;border:0;min-width:0}
+  .users-list td+td{margin-top:12px}
+  .users-list td[data-label]::before{display:block;content:attr(data-label);font-size:12px;color:var(--tx2);margin-bottom:5px}
+  :root[data-density] .users-list td:last-child:not([colspan]){display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .users-list .pw-cell{min-width:0}
+  .users-list .pw-cell input{min-width:0}
+  .users-list .btn{min-height:38px}
+}
+.tls-heading{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:10px}
+.tls-heading>div{flex:1 1 320px;min-width:0}
+.tls-heading+.callout{overflow-wrap:anywhere}
 th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--stroke);font-size:13px}
 th{background:var(--card-subtle);color:var(--tx2);font-weight:600;font-size:12px}
 tbody tr:hover td{background:var(--nav-hover)}
@@ -1311,7 +1330,7 @@ pre{
   main{padding:0 14px 32px}
   .top{margin:0 -14px 16px;padding:12px 14px}
   .top h2{font-size:20px}
-  .card{padding:16px 16px}
+  :root[data-density="normal"] .card{padding:18px 16px}
   .f{grid-template-columns:1fr;gap:6px}
   .f label{padding-top:0}
   .login-wrap{padding:20px 14px}
@@ -1339,7 +1358,7 @@ function h(tag, attrs, ...kids) {
 }
 const BASE = location.pathname.replace(/\/index\.html$/, '/').replace(/\/?$/, '/');
 async function api(path, method = 'GET', body) {
-  if (method !== 'GET' && S.revision && ['/api/config', '/api/config/reset', '/api/users/toggle', '/api/backup/import'].includes(path))
+  if (method !== 'GET' && S.revision && ['/api/config', '/api/config/reset', '/api/users/toggle', '/api/users/meta', '/api/backup/import'].includes(path))
     body = { ...body, revision: S.revision };
   const o = { method, headers: {} };
   if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
@@ -2025,7 +2044,7 @@ function renderUsers() {
       const origPw = users[name];
       const meta = S.usersMeta[name] || {};
       const nm = h('input', {
-        type: 'text',
+        type: 'text', 'aria-label': tr('Имя', 'Username'),
         value: name,
         disabled: S.busy,
         onkeydown: e => { if (e.key === 'Enter') e.target.blur(); },
@@ -2042,7 +2061,7 @@ function renderUsers() {
         },
       });
       const pw = h('input', {
-        type: 'password',
+        type: 'password', 'aria-label': tr('Пароль', 'Password'),
         value: origPw,
         disabled: S.busy,
         autocomplete: 'new-password',
@@ -2067,8 +2086,8 @@ function renderUsers() {
         },
       });
       tbody.append(h('tr', {},
-        h('td', { style: 'vertical-align:top' }, nm, _userMetaBadges(meta, false)),
-        h('td', { style: 'vertical-align:top' },
+        h('td', { style: 'vertical-align:top', 'data-label': tr('Имя', 'Username') }, nm, _userMetaBadges(meta, false)),
+        h('td', { style: 'vertical-align:top', 'data-label': tr('Пароль', 'Password') },
           h('div', { class: 'pw-cell' }, pw,
             h('button', { class: 'btn subtle sm icon', type: 'button', title: tr('Показать/скрыть', 'Show/hide'), onclick: () => { pw.type = pw.type === 'password' ? 'text' : 'password'; } }, '👁'),
             h('button', { class: 'btn subtle sm icon', type: 'button', disabled: S.busy, title: tr('Новый пароль (сохранится и применится)', 'Generate password (auto-saved & applied)'), onclick: () => {
@@ -2136,7 +2155,7 @@ function renderUsers() {
         h('h3', {}, tr('Пользователи', 'Users')),
         h('p', { class: 'sub' }, tr('Изменения применяются автоматически.', 'Changes are applied automatically.'))),
       h('div', { class: 'row' }, counters)),
-    h('div', { class: 'table-wrap' },
+    h('div', { class: 'table-wrap users-list' },
       h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, tr('Имя', 'Username')), h('th', {}, tr('Пароль', 'Password')), h('th', { style: 'text-align:right' }, tr('Действия', 'Actions')))), tbody)),
     h('div', { class: 'card-foot' }, nn,
       h('button', { class: 'btn pri', type: 'button', disabled: S.busy, onclick: addUser }, S.busy ? tr('Применение…', 'Applying…') : tr('Добавить', 'Add'))));
@@ -2545,11 +2564,10 @@ async function viewOverview(m) {
       const ok = (d == null || d >= 14) && (!t.timer || t.timer === 'active');
       tlsCard.hidden = false;
       tlsCard.replaceChildren(
-        h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap;margin-bottom:10px' },
+        h('div', { class: 'tls-heading' },
           h('div', {},
             h('h3', { style: 'margin:0' }, tr('Сертификат домена (Caddy)', 'Domain Certificate (Caddy)')),
             h('p', { class: 'sub', style: 'margin:2px 0 0' }, tr('Единый доверенный сертификат для веб-панели (TCP 443) и Hysteria 2 (UDP 443).', 'Unified trusted certificate for the web panel (TCP 443) and Hysteria 2 (UDP 443).'))),
-          h('span', { class: 'spacer' }),
           h('button', { class: 'btn sm', type: 'button', onclick: e => syncDomainTls(e.currentTarget, paintSvc) }, tr('Синхронизировать TLS', 'Sync TLS'))),
         h('div', { class: 'callout ' + (ok ? 'ok' : 'warn') },
           tr('Цепочка доверия проверяется таймером ', 'Trust chain is checked by timer '),

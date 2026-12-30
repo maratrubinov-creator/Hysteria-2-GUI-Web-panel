@@ -140,11 +140,15 @@ flowchart LR
 
 ## Updating & Maintenance
 
+Starting in 1.7.8, the panel checks interrupted YAML and user data changes at startup. A conflict with manual edits stops startup. Keep private copies of the panel directory, current YAML and `config-transaction.json`. Do not delete the journal or downgrade until recovery is complete. See [recovery notes](PROJECT_STATE.md).
+
+External Hysteria restarts are detected by changes in systemd InvocationID between samples. Usage since the last sample before shutdown may be lost.
+
 ```bash
 # CLI updater (or one-click in Panel Settings)
 sudo hy2-panel-update
-# Roll back 1.7.7 to 1.7.6. Restore user data separately.
-sudo hy2-panel-update --tag v1.7.6
+# Roll back 1.7.8 to 1.7.7. Restore user data separately.
+sudo hy2-panel-update --tag v1.7.7
 
 # Rotate the secret URL path key (old URL immediately serves the masquerade page)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path

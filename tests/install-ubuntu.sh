@@ -569,7 +569,7 @@ assert result.returncode == 73 and p.journal.exists()
 assert not s._was_active(p)
 PY
 systemctl start hy2-panel
-for i in {1..30}; do
+for _ in {1..30}; do
   [[ -e /etc/hy2-panel/config-transaction.json ]] || break
   sleep 1
 done

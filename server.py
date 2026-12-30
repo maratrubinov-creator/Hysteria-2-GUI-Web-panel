@@ -45,7 +45,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.7.6"
+VERSION = "1.7.7"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -343,16 +343,34 @@ def active_names(cfg):
     return set(auth.get("userpass") or {}) if auth.get("type") == "userpass" else set()
 
 
-def apply_service_config(panel, raw, restart):
-    """Caller holds _config_lock. Return an error only after attempting recovery."""
+def _new_traffic_epoch(panel):
+    # A new Hysteria process has independent counters even if its first sample is larger.
+    panel.data["traffic_epoch"] = secrets.token_hex(12)
+    for entry in panel.data["users_meta"].values():
+        if isinstance(entry, dict):
+            entry.pop("last_live_bytes", None)
+            entry.pop("baseline_pending", None)
+
+
+def _pending_config(panel, raw):
+    pending = panel.data.get("_pending_config")
+    if (pending and raw is not None and pending["revision"] == config_revision(raw)
+            and pending["path"] == panel.data["config_path"] and pending["service"] == panel.data["service"]):
+        return pending
+
+
+def apply_service_config(panel, raw, restart, commit=None):
+    """Caller holds _config_lock. Keep the pre-draft state until a confirmed transition."""
     path = Path(panel.data["config_path"])
     svc = panel.data["service"]
     if restart and not _valid_unit(svc):
         return {"error": "Некорректное имя службы"}
     previous = path.read_text("utf-8") if path.exists() else None
-    write_hy_config(panel, raw)
-    if not restart:
-        return {}
+    pending = _pending_config(panel, previous)
+    try:
+        write_hy_config(panel, raw)
+    except OSError:
+        return {"error": "Не удалось записать конфигурацию или резервную копию"}
 
     def transition(stop):
         code, out = run(["systemctl", "stop" if stop else "restart", "--", svc], 30)
@@ -361,15 +379,51 @@ def apply_service_config(panel, raw, restart):
         ok = code == 0 and status.get("active") == ("inactive" if stop else "active")
         return ok, {**status, "code": code, "out": out, "stopped_empty": stop and ok}
 
-    ok, status = transition(_is_empty_userpass_raw(raw))
+    ok, status = transition(_is_empty_userpass_raw(raw)) if restart else (True, None)
     if ok:
-        return {"restart": status}
+        with panel._lock:
+            before = copy.deepcopy(panel.data)
+            try:
+                panel.data.pop("_pending_config", None)
+                if restart:
+                    _new_traffic_epoch(panel)
+                elif previous is not None:
+                    draft = pending or {"raw": previous, "path": str(path), "service": svc, "users": {}}
+                    draft["revision"] = config_revision(raw)
+                    changed = active_names(yaml.safe_load(previous) or {}) ^ active_names(yaml.safe_load(raw) or {})
+                    for name in changed:
+                        draft["users"].setdefault(name, copy.deepcopy(before["users_meta"].get(name)))
+                    panel.data["_pending_config"] = draft
+                if commit:
+                    commit()
+                if panel.data != before:
+                    panel.save()
+                return {"restart": status} if restart else {}
+            except OSError:
+                panel.data = before
+
+    original = pending["raw"] if pending and restart else previous
     recovered = False
-    if previous is not None:
-        _atomic_write(path, previous, 0o640, group=service_group(panel))
-        recovered, _ = transition(_is_empty_userpass_raw(previous))
-    else:
-        path.unlink(missing_ok=True)
+    try:
+        if original is None:
+            path.unlink(missing_ok=True)
+        else:
+            _atomic_write(path, original, 0o640, group=service_group(panel))
+            recovered = not restart or transition(_is_empty_userpass_raw(original))[0]
+            if restart:
+                with panel._lock:
+                    if pending:
+                        for name, old in pending["users"].items():
+                            if old is None:
+                                panel.data["users_meta"].pop(name, None)
+                            else:
+                                panel.data["users_meta"][name] = old
+                        panel.data.pop("_pending_config", None)
+                    if recovered:
+                        _new_traffic_epoch(panel)
+                    panel.save()
+    except OSError:
+        recovered = False
     message = "Ошибка применения. " + ("Прежняя конфигурация восстановлена." if recovered
                                       else "Проверьте конфигурацию и состояние службы.")
     return {"error": message, "rolled_back": recovered, "restart": status}
@@ -404,12 +458,13 @@ def managed_cert(panel, cert):
     return Path(cert or "") == Path(panel.data["config_path"]).parent / "caddy-tls/current/chain.crt"
 
 
-def sync_panel_cert_pin(panel: Panel, cert_path: str) -> dict:
+def sync_panel_cert_pin(panel: Panel, cert_path: str, *, save=True) -> dict:
     """Синхронизирует pin_sha256/insecure (и пустой sni) в panel.json с файлом сертификата."""
     if managed_cert(panel, cert_path):
         with panel._lock:
             panel.data.update(pin_sha256="", insecure=False)
-            panel.save()
+            if save:
+                panel.save()
         return {}
     info = _read_cert_info(cert_path)
     if info.get("pin_sha256"):
@@ -418,7 +473,8 @@ def sync_panel_cert_pin(panel: Panel, cert_path: str) -> dict:
             panel.data["insecure"] = False
             if not (panel.data.get("sni") or "").strip() and info.get("sni"):
                 panel.data["sni"] = info["sni"]
-            panel.save()
+            if save:
+                panel.save()
     return info
 
 
@@ -438,7 +494,7 @@ def build_default_hy_config(panel: Panel, preset: str = "basic") -> dict:
     auth = cur.get("auth") if isinstance(cur.get("auth"), dict) else {}
     up = auth.get("userpass") if auth.get("type") == "userpass" and isinstance(auth.get("userpass"), dict) else {}
     users = {u.strip(): pw for u, pw in up.items() if _is_nonempty_str(u) and isinstance(pw, str) and pw}
-    if not users:
+    if not users and auth.get("type") != "userpass":
         users = {"user1": secrets.token_urlsafe(15)}
 
     sni = (panel.data.get("sni") or "").strip() or "bing.com"
@@ -1997,13 +2053,27 @@ def system_options(panel):
 
 
 def system_state(panel):
+    running = ("starting", "downloading", "installing")
     try:
         state = json.loads((panel.dir / "system-update.json").read_text("utf-8"))
+        if not isinstance(state, dict) or not isinstance(state.get("phase"), str):
+            raise ValueError
+        if state["phase"] not in running:
+            if state["phase"] not in ("idle", "success", "interrupted", "launch_failed", "download_failed",
+                                      "preflight_failed", "rollback_failed", "rolled_back"):
+                raise ValueError
+            return state
+        if not isinstance(state.get("time"), (float, int)) or not 0 < state["time"] <= time.time() + 30:
+            raise ValueError
+        if time.time() - state["time"] <= 30:
+            return state
     except FileNotFoundError:
         return {"phase": "idle"}
-    if state["phase"] in ("starting", "downloading", "installing") and time.time() - state["time"] > 30:
-        if run(["systemctl", "is-active", "--quiet", SYSTEM_UNIT], 4)[0] in (3, 4):
-            return {"phase": "interrupted"}
+    except ValueError:
+        # A damaged status file does not prove that the updater has stopped.
+        state = {"phase": "installing", "reason": "invalid_state"}
+    if run(["systemctl", "is-active", "--quiet", SYSTEM_UNIT], 4)[0] in (3, 4):
+        return {"phase": "interrupted"}
     return state
 
 
@@ -2405,7 +2475,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(check_update(p, force=force))
         return self.send_json({"error": "not found"}, 404)
 
-    def _apply_config(self, raw: str, restart: bool, extra=None, on_success=None, prune=False, rename=None):
+    def _apply_config(self, raw: str, restart: bool, extra=None, on_success=None, prune=False, rename=None, after_commit=None):
         p = self.panel
         ok, msg = validate(raw, caddy_active=caddy_managed_active())
         if not ok:
@@ -2419,26 +2489,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": "Некорректное переименование"}, 422)
         if prune and any((p.data["users_meta"].get(name) or {}).get("disabled") for name in after - before):
             return self.send_json({"error": "Имя занято отключённым пользователем"}, 409)
-        result = apply_service_config(p, raw, restart)
-        if "error" in result:
-            return self.send_json(result, 500)
-        res = {"ok": True, "raw": raw, "revision": config_revision(raw), **result, **(extra or {})}
-        if prune:
-            removed = before - after
-            with p._lock:
+        res = {"ok": True, "raw": raw, "revision": config_revision(raw), **(extra or {})}
+
+        def commit():
+            if prune:
                 meta = p.data["users_meta"]
                 for name in after - before:
                     meta.pop(name, None)
                 if rename and rename["from"] in meta:
                     meta[rename["to"]] = meta[rename["from"]]
-                for name in removed:
-                    p.data["users_meta"].pop(name, None)
-                if removed or after - before:
-                    p.save()
-            res["users"] = public_users_meta(p)
-        if on_success:
-            on_success(res)
-        return self.send_json(res)
+                for name in before - after:
+                    meta.pop(name, None)
+                res["users"] = public_users_meta(p)
+            if on_success:
+                on_success(res)
+
+        result = apply_service_config(p, raw, restart, commit)
+        if "error" in result:
+            return self.send_json(result, 500)
+        if after_commit:
+            after_commit()
+        return self.send_json({**res, **result})
 
     def do_POST(self):
         self.mutate("POST")
@@ -2567,7 +2638,7 @@ class Handler(BaseHTTPRequestHandler):
                 raw,
                 do_restart,
                 prune=True, rename=data.get("rename"),
-                on_success=lambda _res: append_audit(p, "config_save", ip, "restart" if do_restart else "no-restart"),
+                after_commit=lambda: append_audit(p, "config_save", ip, "restart" if do_restart else "no-restart"),
             )
 
         if path == "/api/config/reset" and method == "POST":
@@ -2580,15 +2651,15 @@ class Handler(BaseHTTPRequestHandler):
             ip = self._client_ip()
 
             def _sync_after_reset(res):
-                sync_panel_cert_pin(p, (new_cfg.get("tls") or {}).get("cert", ""))
+                sync_panel_cert_pin(p, (new_cfg.get("tls") or {}).get("cert", ""), save=False)
                 res["panel"] = public_panel(p)
-                append_audit(p, "config_reset", ip, f"preset={preset}")
 
             return self._apply_config(
                 raw,
                 bool(data.get("restart")),
                 extra={"config": new_cfg, "preset": preset},
                 on_success=_sync_after_reset,
+                after_commit=lambda: append_audit(p, "config_reset", ip, f"preset={preset}"),
             )
 
         if path == "/api/test" and method == "POST":
@@ -2621,11 +2692,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 422)
             restart = True if "restart" not in data else bool(data.get("restart"))
 
-            def _commit_and_audit(res):
-                commit_cb(res)
+            def after_toggle():
+                if want_dis:
+                    stats_kick(p, target_u)
                 append_audit(p, "user_disable" if want_dis else "user_enable", ip, target_u)
 
-            return self._apply_config(raw, restart, extra={"config": new_cfg}, on_success=_commit_and_audit)
+            return self._apply_config(raw, restart, extra={"config": new_cfg}, on_success=commit_cb,
+                                      after_commit=after_toggle)
 
         if path == "/api/alerts" and method == "POST":
             try:
@@ -2688,13 +2761,12 @@ class Handler(BaseHTTPRequestHandler):
                         if not pin or re.fullmatch(r"[a-fA-F0-9]{64}", pin):
                             p.data["pin_sha256"] = pin
                         p.data["insecure"] = pm.get("insecure") is True
-                    p.save()
                 res["panel"] = public_panel(p)
                 res["users"] = public_users_meta(p)
-                append_audit(p, "backup_import", ip)
 
             restart = True if "restart" not in data else bool(data.get("restart"))
-            return self._apply_config(raw, restart, on_success=_restore_meta)
+            return self._apply_config(raw, restart, on_success=_restore_meta,
+                                      after_commit=lambda: append_audit(p, "backup_import", ip))
 
         if path == "/api/stats/clear" and method == "POST":
             names = active_names(read_hy_config(p)[0])
@@ -2726,12 +2798,18 @@ class Handler(BaseHTTPRequestHandler):
             if not _valid_unit(svc):
                 return self.send_json({"error": "bad service name"}, 400)
             if act in ("start", "restart"):
-                cfg, _, exists = read_hy_config(p)
+                cfg, disk_raw, exists = read_hy_config(p)
                 if exists and _is_empty_userpass_cfg(cfg):
                     return self.send_json(
                         {"error": "Нельзя запустить Hysteria 2 без активных пользователей — добавьте хотя бы одного пользователя"},
                         422,
                     )
+            starting = act == "start" and service_status(p).get("active") != "active"
+            if (act == "restart" or starting) and exists and _pending_config(p, disk_raw):
+                result = apply_service_config(p, disk_raw, True)
+                if "error" in result:
+                    return self.send_json(result, 502)
+                return self.send_json(result["restart"])
             code, out = run(["systemctl", act, "--", svc], 30)
             time.sleep(0.8)
             status = service_status(p)
@@ -2739,6 +2817,13 @@ class Handler(BaseHTTPRequestHandler):
             if code or (expected and status.get("active") != expected):
                 return self.send_json({"error": out or "Служба не перешла в ожидаемое состояние",
                                        "code": code, "out": out, **status}, 502)
+            if act == "restart" or starting:
+                with p._lock:
+                    _new_traffic_epoch(p)
+                    try:
+                        p.save()
+                    except OSError:
+                        return self.send_json({"error": "Служба запущена, не удалось сохранить состояние счётчиков"}, 500)
             return self.send_json({"code": code, "out": out, **status})
 
         if path == "/api/panel":
@@ -3025,8 +3110,7 @@ def prepare_user_toggle(panel: Panel, user: str, disabled: bool):
                 entry = _user_meta_entry(panel, u)
                 entry["disabled"] = True
                 entry["disabled_password"] = saved_pw
-                panel.save()
-            stats_kick(panel, u)
+
             res["users"] = public_users_meta(panel)
 
         cfg["auth"]["userpass"] = up
@@ -3042,7 +3126,6 @@ def prepare_user_toggle(panel: Panel, user: str, disabled: bool):
             entry = _user_meta_entry(panel, u)
             entry["disabled"] = False
             entry.pop("disabled_password", None)
-            panel.save()
         res["users"] = public_users_meta(panel)
 
     cfg["auth"]["userpass"] = up
@@ -3133,20 +3216,18 @@ def _enforce_user_limits(panel, now_utc, restart, traffic):
     if violated:
         saved_pws = {user: str(up.pop(user)) for user in violated}
         cfg["auth"]["userpass"] = up
-        result = apply_service_config(panel, dump_yaml(cfg), restart)
-        panel.stats.invalidate()
-        if "error" in result:
-            if changed:
-                panel.save()
-            append_audit(panel, "quota_apply_failed", "", result["error"])
-            return {"disabled": [], "kicked": [], **result}
-        with panel._lock:
+        def commit_disabled():
             for user, pw in saved_pws.items():
                 entry = _user_meta_entry(panel, user)
                 entry["disabled"] = True
                 entry["disabled_password"] = pw
-            panel.save()
-            changed = False
+
+        result = apply_service_config(panel, dump_yaml(cfg), restart, commit_disabled)
+        panel.stats.invalidate()
+        if "error" in result:
+            append_audit(panel, "quota_apply_failed", "", result["error"])
+            return {"disabled": [], "kicked": [], **result}
+        changed = False
         disabled_list = violated
         if up and _kick_users(panel, violated).get("ok"):
             kicked_list = list(violated)
@@ -3561,8 +3642,11 @@ def record_traffic_sample(panel: Panel, tr: dict = None, on: dict = None, now_ts
     with panel._lock:
         doc = _load_history(panel)
         has_last = bool(doc.get("has_last"))
-        last_tx = int(doc.get("last_tx") or 0)
-        last_rx = int(doc.get("last_rx") or 0)
+        epoch = panel.data.get("traffic_epoch")
+        reset = epoch != doc.get("epoch")
+        doc["epoch"] = epoch
+        last_tx = 0 if reset else int(doc.get("last_tx") or 0)
+        last_rx = 0 if reset else int(doc.get("last_rx") or 0)
         if not has_last:
             tx_d, rx_d = 0, 0
         else:

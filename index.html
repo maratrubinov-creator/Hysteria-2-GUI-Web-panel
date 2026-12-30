@@ -1984,6 +1984,11 @@ async function commitUsersChange(mutateFn, okMsgRu, okMsgEn, rename) {
     return false;
   }
   const prevAuth = JSON.parse(JSON.stringify(S.cfg.auth || {}));
+  if (S.dirty) {
+    renderBody();
+    toast(tr('Сначала сохраните или сбросьте несохранённые изменения', 'Save or discard unsaved changes first'), 'err');
+    return false;
+  }
   const wasDirty = S.dirty;
   mutateFn();
   S.busy = true;

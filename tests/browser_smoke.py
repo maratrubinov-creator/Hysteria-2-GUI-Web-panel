@@ -69,6 +69,17 @@ def check(browser, width):
             expect(dialog).to_contain_text("Заметка")
             expect(dialog).not_to_contain_text("Подписка")
             dialog.locator(".modal-foot").get_by_role("button", name="Закрыть", exact=True).click()
+    writes = []
+    page.on("request", lambda request: writes.append(request.method) if request.method == "PUT" else None)
+    blocked = page.evaluate("""async () => {
+        S.cfg.listen = ':8443';
+        markDirty();
+        let touched = false;
+        const ok = await commitUsersChange(() => { touched = true; }, '', '');
+        return !ok && !touched && S.dirty && S.cfg.listen === ':8443';
+    }""")
+    if not blocked or writes:
+        errors.append("User change applied unsaved settings")
     page.close()
     return errors
 

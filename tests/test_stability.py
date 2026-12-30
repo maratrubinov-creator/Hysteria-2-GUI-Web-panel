@@ -218,9 +218,10 @@ class Stability(unittest.TestCase):
     def test_expiry_runs_even_when_stats_are_offline(self):
         s.update_user_meta(self.p, "alice", {"expires_at": "2020-01-01"})
         with patch.object(s, "_stats_request", side_effect=TimeoutError), \
-             patch.object(s, "apply_service_config", return_value={}) as apply:
+             patch.object(s, "run", return_value=(0, "")) as run, \
+             patch.object(s.time, "sleep"), patch.object(s, "service_status", return_value={"active": "inactive"}):
             s.monitor_once(self.p)
-        apply.assert_called_once()
+        run.assert_called_once_with(["systemctl", "stop", "--", self.p.data["service"]], 30)
         self.assertTrue(s.public_users_meta(self.p)["alice"]["disabled"])
 
     def test_invalid_stats(self):
@@ -267,3 +268,87 @@ class Stability(unittest.TestCase):
         self.assertEqual(result["traffic"]["alice"]["rx"], 8)
         self.assertIn("error", result["online"])
         poll.assert_called_once()
+
+    @patch.object(s.time, "sleep")
+    def test_multiple_saves_recover_across_panel_restart(self, _sleep):
+        s.update_user_meta(self.p, "alice", {"note": "original"})
+        for value in ("one", "two"):
+            self.assertEqual(self.save({"bob": value})[0], 200)
+        panel = s.Panel(self.p.dir)
+        self.addCleanup(panel.stats._pool.shutdown)
+        self.h.panel = self.p = panel
+        with patch.object(s, "run", return_value=(0, "")), patch.object(
+            s, "service_status", side_effect=[{"active": "failed"}, {"active": "active"}]
+        ):
+            status, body = self.save({"bob": "two"}, restart=True)
+        self.assertEqual(status, 500)
+        self.assertTrue(body["rolled_back"])
+        self.assertEqual(self.path.read_text("utf-8"), self.raw)
+        saved = s.json.loads(panel.file.read_text("utf-8"))
+        self.assertEqual(saved["users_meta"]["alice"]["note"], "original")
+        self.assertNotIn("_pending_config", saved)
+
+    @patch.object(s.time, "sleep")
+    def test_manual_restart_commits_draft(self, _sleep):
+        self.save({"alice": "updated"})
+        with patch.object(s, "run", return_value=(0, "")), patch.object(
+            s, "service_status", return_value={"active": "active"}
+        ):
+            self.assertEqual(self.h._authenticated("/api/service", "POST", {"action": "restart"}, self.p)[0], 200)
+        self.assertNotIn("_pending_config", self.p.data)
+
+    @patch.object(s.time, "sleep")
+    def test_reset_empty_stays_stopped(self, _sleep):
+        self.assertEqual(self.save({})[0], 200)
+        for preset in ("basic", "recommended"):
+            with patch.object(s, "run", return_value=(0, "")) as run, patch.object(
+                s, "service_status", return_value={"active": "inactive"}
+            ):
+                status, result = self.h._authenticated("/api/config/reset", "POST",
+                                                       {"preset": preset, "restart": True}, self.p)
+            self.assertEqual(status, 200)
+            self.assertEqual(result["config"]["auth"]["userpass"], {})
+            self.assertEqual(run.call_args.args[0][1], "stop")
+
+    @patch.object(s.time, "sleep")
+    def test_restart_counts_larger_first_sample(self, _sleep):
+        def sample(n):
+            tr = {"alice": {"tx": n}}
+            s.enforce_user_limits(self.p, traffic=tr, restart=False)
+            s.record_traffic_sample(self.p, tr, {})
+        sample(0)
+        sample(100)
+        with patch.object(s, "run", return_value=(0, "")), patch.object(
+            s, "service_status", return_value={"active": "active"}
+        ):
+            self.h._authenticated("/api/service", "POST", {"action": "restart"}, self.p)
+            sample(150)
+            self.h._authenticated("/api/service", "POST", {"action": "start"}, self.p)
+            sample(160)
+        self.assertEqual(self.p.data["users_meta"]["alice"]["used_bytes"], 260)
+        self.assertEqual(s.get_traffic_history(self.p, "24h")["total_tx"], 260)
+
+    def test_metadata_write_failure_restores_config(self):
+        s.update_user_meta(self.p, "alice", {"expires_at": "2020-01-01"})
+        with patch.object(self.p, "save", side_effect=OSError("disk")), patch.object(s, "stats_kick") as kick:
+            result = s.enforce_user_limits(self.p, restart=False, traffic={})
+            self.assertIn("error", result)
+            self.assertEqual(result["disabled"], [])
+            code, _ = self.h._authenticated("/api/users/toggle", "POST",
+                                             {"user": "alice", "disabled": True, "restart": False}, self.p)
+            self.assertEqual(code, 500)
+            kick.assert_not_called()
+        self.assertEqual(self.path.read_text("utf-8"), self.raw)
+        self.assertFalse(s.public_users_meta(self.p)["alice"]["disabled"])
+        self.assertNotIn("_pending_config", self.p.data)
+
+    def test_invalid_update_state_checks_worker(self):
+        for bad in ("{", "[]", "{}", '{"phase":"installing","time":null}'):
+            (self.p.dir / "system-update.json").write_text(bad, "utf-8")
+            with patch.object(s, "run", return_value=(0, "")):
+                self.assertEqual(self.save({"alice": "new"})[0], 409)
+            with patch.object(s, "run", return_value=(3, "")):
+                self.assertEqual(self.save({"alice": "new"})[0], 200)
+                with patch.object(s, "_stats_request", return_value={}), patch.object(s, "enforce_user_limits") as limits:
+                    s.monitor_once(self.p)
+                    limits.assert_called_once()

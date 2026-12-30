@@ -573,10 +573,18 @@ for _ in {1..30}; do
   [[ -e /etc/hy2-panel/config-transaction.json ]] || break
   sleep 1
 done
-test ! -e /etc/hy2-panel/config-transaction.json
+if [[ -e /etc/hy2-panel/config-transaction.json ]]; then
+  systemctl show -p ActiveState -p Result -p NRestarts hy2-panel hysteria-server
+  journalctl -u hy2-panel --no-pager -n 100 -o cat | awk '/^  File .*server.py/ {print $4, $NF} /^[A-Za-z]+Error:/ {print $1}'
+  echo "Journal still pending"
+  exit 1
+fi
 cmp "$cfg" before-interruption.yaml
 systemctl is-active --quiet hysteria-server
 systemctl is-active --quiet hy2-panel
+if journalctl -u hy2-panel -o cat --no-pager | grep -Fx 'config recovery: start-limit-hit'; then
+  echo "Recovered after systemd throttled starts"
+fi
 echo "Interrupted configuration recovery OK"
 bash "$OLDPWD/tools/port-hopping.sh" --help >/dev/null
 rm -rf /run/systemd/system/hy2-domain-tls.service.d

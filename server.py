@@ -426,7 +426,16 @@ def recover_config(panel):
         if tx["restart"]:
             start = tx["active"] and old is not None and not _is_empty_userpass_raw(old)
             action = "restart" if start else "stop"
-            if run(["systemctl", action, "--", svc], 30)[0] or _was_active(panel) != start:
+            command = ["systemctl", action, "--", svc]
+            code, _ = run(command, 30)
+            if code and start and run(["systemctl", "show", "-p", "Result", "--value", "--", svc], 4)[1] == "start-limit-hit":
+                # Respect systemd's start limit. Keep the journal if the single retry fails.
+                print("config recovery: start-limit-hit", file=sys.stderr, flush=True)
+                time.sleep(11)
+                code, _ = run(command, 30)
+            if not code and start:
+                time.sleep(1.2)
+            if code or _was_active(panel) != start:
                 raise RuntimeError("Не удалось восстановить состояние Hysteria")
             _new_traffic_epoch(panel)
             panel.save()

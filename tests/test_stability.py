@@ -421,3 +421,22 @@ s.apply_service_config(p, s.dump_yaml(cfg), False, lambda: os._exit(73))
             s.monitor_once(self.p)
         self.assertNotIn("alice", self.p.data["users_meta"])
         self.assertEqual(s._load_history(self.p)["last_tx"], 0)
+
+    def test_recovery_retries_only_systemd_start_limit(self):
+        self.p.save()
+        with patch.object(s.time, "sleep"), patch.object(s, "run", return_value=(0, "")), \
+             patch.object(s, "service_status", return_value={"active": "active"}), self.assertRaises(SystemExit):
+            s.apply_service_config(self.p, self.raw, True, lambda: sys.exit(1))
+        with patch.object(s.time, "sleep"), patch.object(
+            s, "run", side_effect=[(1, ""), (0, "exit-code")]
+        ) as run, self.assertRaises(RuntimeError):
+            s.recover_config(self.p)
+        self.assertEqual(run.call_count, 2)
+        self.assertTrue(self.p.journal.exists())
+        with patch.object(s.time, "sleep") as sleep, patch.object(
+            s, "run", side_effect=[(1, ""), (0, "start-limit-hit"), (0, "")]
+        ) as run:
+            s.recover_config(self.p)
+        sleep.assert_any_call(11)
+        self.assertEqual(run.call_count, 3)
+        self.assertFalse(self.p.journal.exists())

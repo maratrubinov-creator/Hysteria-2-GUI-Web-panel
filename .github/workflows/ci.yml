@@ -56,12 +56,25 @@ jobs:
           done
           test "$(git log -1 --format=%B)" = $'Test release\n\nTest body'
   installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Подготовка исходников 1.7.5–1.7.7
+        if: matrix.scenario == 'upgrade'
+        run: |
+          set -euo pipefail
+          for ref in dffdcced9e6b410669e651c867b8cb6a15a2a6b5 e76a24b6d09d8cbd22806077f0d86d71b6aeabbe b62e8b6760bbadb6a797194350fdf34fcdbc5847; do
+            mkdir -p "previous/$ref"
+            git archive "$ref" server.py index.html sync_tls.py install.sh | tar -x -C "previous/$ref"
+          done
       - name: Установка и восстановление на одноразовой Ubuntu
         run: sudo env HY2_TEST_VM=1 bash tests/install-ubuntu.sh
   browser:

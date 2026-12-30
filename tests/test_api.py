@@ -1599,6 +1599,9 @@ class Api(unittest.TestCase):
             calls = []
 
             def fake_run(cmd, timeout=20):
+                if cmd[:2] == ["systemctl", "is-active"]:
+                    active = fake_status(p_obj)["active"]
+                    return (0 if active == "active" else 3), active
                 calls.append(cmd)
                 return 0, ""
 

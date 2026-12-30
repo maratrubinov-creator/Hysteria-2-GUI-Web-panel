@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.7.8
+**30 December 2026**
+
+- On startup the panel recovers interrupted configuration changes. It refuses to overwrite a manually modified YAML file.
+- The panel uses systemd InvocationID to detect external Hysteria restarts. Traffic between the last poll and process exit cannot be recovered.
+- Reduced metadata serialization and configuration processing overhead during background polling.
+
+Export an encrypted backup before upgrading. Resolve any pending recovery before rolling back with `sudo hy2-panel-update --tag v1.7.7`. Restore user data separately.
+
 ## 1.7.7
 **30 December 2026**
 

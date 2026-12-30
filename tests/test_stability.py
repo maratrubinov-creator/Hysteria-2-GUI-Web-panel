@@ -1,5 +1,7 @@
 import contextlib
 import io
+import subprocess
+import sys
 import tempfile
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -28,7 +30,8 @@ class Stability(unittest.TestCase):
         self.h.command = "GET"
         self.h.send_json = lambda body, status=200: (status, body)
         self.h._client_ip = lambda: ""
-        for name, result in [("caddy_managed_active", False), ("service_group", None)]:
+        for name, result in [("caddy_managed_active", False), ("service_group", None),
+                             ("_was_active", True), ("_invocation", None)]:
             guard = patch.object(s, name, return_value=result)
             guard.start()
             self.addCleanup(guard.stop)
@@ -352,3 +355,88 @@ class Stability(unittest.TestCase):
                 with patch.object(s, "_stats_request", return_value={}), patch.object(s, "enforce_user_limits") as limits:
                     s.monitor_once(self.p)
                     limits.assert_called_once()
+
+    def test_interrupted_pair_of_writes(self):
+        self.p.save()
+        # Terminate a separate process exactly between YAML replacement and metadata commit.
+        child = """
+import os, sys
+from pathlib import Path
+import server as s
+p = s.Panel(Path(sys.argv[1]))
+s.service_group = lambda panel: None
+cfg = s.read_hy_config(p)[0]
+cfg["auth"]["userpass"] = {}
+s.apply_service_config(p, s.dump_yaml(cfg), False, lambda: os._exit(73))
+"""
+        result = subprocess.run([sys.executable, "-c", child, str(self.p.dir)], cwd=s.HERE, timeout=15)
+        self.assertEqual(result.returncode, 73)
+        self.assertNotEqual(self.path.read_text("utf-8"), self.raw)
+        loaded = s.Panel(self.p.dir)
+        self.addCleanup(loaded.stats._pool.shutdown)
+        s.recover_config(loaded)
+        s.recover_config(loaded)
+        self.assertEqual(self.path.read_text("utf-8"), self.raw)
+        self.assertFalse(loaded.journal.exists())
+
+    def test_external_edit_is_not_overwritten(self):
+        with self.assertRaises(SystemExit):
+            s.apply_service_config(self.p, self.raw, False, lambda: sys.exit(1))
+        self.path.write_text(self.raw + "# external\n", encoding="utf-8")
+        with self.assertRaises(RuntimeError):
+            s.recover_config(self.p)
+        self.assertTrue(self.p.journal.exists())
+        self.assertTrue(self.path.read_text("utf-8").endswith("# external\n"))
+
+    def test_commit_marker_survives_interrupted_cleanup(self):
+        with patch.object(Path, "unlink", side_effect=OSError("cleanup")):
+            self.assertEqual(self.save({"bob": "new"})[0], 200)
+        loaded = s.Panel(self.p.dir)
+        self.addCleanup(loaded.stats._pool.shutdown)
+        s.recover_config(loaded)
+        self.assertEqual(s.active_names(s.read_hy_config(loaded)[0]), {"bob"})
+        self.assertFalse(loaded.journal.exists())
+
+    def test_invocation_change_outside_panel(self):
+        def sample(panel, identifier, value):
+            with patch.object(s, "_invocation", return_value=identifier), patch.object(
+                s, "_stats_request", side_effect=lambda ts, path: {"alice": {"tx": value}} if path == "/traffic" else {}
+            ):
+                s.monitor_once(panel)
+
+        sample(self.p, "a"*32, 0)
+        sample(self.p, "a"*32, 100)
+        reloaded = s.Panel(self.p.dir)
+        self.addCleanup(reloaded.stats._pool.shutdown)
+        sample(reloaded, "b"*32, 150)
+        sample(reloaded, "b"*32, 170)
+        sample(reloaded, "c"*32, 10)
+        self.assertEqual(s.public_users_meta(reloaded)["alice"]["used_bytes"], 280)
+        self.assertEqual(s.get_traffic_history(reloaded, "24h")["total_tx"], 280)
+
+    def test_restart_during_sampling_discards_result(self):
+        with patch.object(s, "_invocation", side_effect=["a"*32, "b"*32]), patch.object(
+            s, "_stats_request", return_value={"alice": {"tx": 500}}
+        ):
+            s.monitor_once(self.p)
+        self.assertNotIn("alice", self.p.data["users_meta"])
+        self.assertEqual(s._load_history(self.p)["last_tx"], 0)
+
+    def test_recovery_retries_only_systemd_start_limit(self):
+        self.p.save()
+        with patch.object(s.time, "sleep"), patch.object(s, "run", return_value=(0, "")), \
+             patch.object(s, "service_status", return_value={"active": "active"}), self.assertRaises(SystemExit):
+            s.apply_service_config(self.p, self.raw, True, lambda: sys.exit(1))
+        with patch.object(s.time, "sleep"), patch.object(
+            s, "run", side_effect=[(1, ""), (0, "exit-code")]
+        ) as run, self.assertRaises(RuntimeError):
+            s.recover_config(self.p)
+        self.assertEqual(run.call_count, 2)
+        self.assertTrue(self.p.journal.exists())
+        with patch.object(s.time, "sleep") as sleep, patch.object(
+            s, "run", side_effect=[(1, ""), (0, "start-limit-hit"), (0, "")]
+        ) as run:
+            s.recover_config(self.p)
+        sleep.assert_any_call(11)
+        self.assertEqual(run.call_count, 3)
+        self.assertFalse(self.p.journal.exists())

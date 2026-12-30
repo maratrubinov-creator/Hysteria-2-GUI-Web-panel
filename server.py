@@ -45,7 +45,7 @@ except ImportError:  # Windows
 import yaml
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.7.7"
+VERSION = "1.7.8"
 SESSION_TTL = 12 * 3600
 MAX_BODY = 2_000_000
 LOCK_FAIL_TTL = 900
@@ -156,13 +156,25 @@ def _valid_port_hopping(value: str) -> bool:
     return True
 
 
-def _atomic_write(path: Path, content: str, mode: int, group: str = None):
+def _sync_dir(path):
+    if os.name == "posix":
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _atomic_write(path: Path, content: str, mode: int, group: str = None, durable=False):
     """Атомарная запись файла с созданием в режиме 0600 (без окна TOCTOU)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(content)
+            if durable:
+                f.flush()
+                os.fsync(f.fileno())
         try:
             os.chmod(tmp_name, mode)
         except OSError:
@@ -170,6 +182,8 @@ def _atomic_write(path: Path, content: str, mode: int, group: str = None):
         if group:
             share_with_hysteria(tmp_name, group=group)
         os.replace(tmp_name, path)
+        if durable:
+            _sync_dir(path.parent)
     except Exception:
         try:
             os.unlink(tmp_name)
@@ -183,6 +197,7 @@ class Panel:
     def __init__(self, data_dir: Path):
         self.dir = data_dir
         self.file = data_dir / "panel.json"
+        self.journal = data_dir / "config-transaction.json"
         self._lock = threading.RLock()
         self._config_lock = threading.RLock()
         self._config_cache = None
@@ -231,7 +246,8 @@ class Panel:
 
     def save(self):
         with self._lock:
-            _atomic_write(self.file, json.dumps(self.data, indent=2, ensure_ascii=False), 0o600)
+            _atomic_write(self.file, json.dumps(self.data, separators=(",", ":"), ensure_ascii=False),
+                          0o600, durable=self.journal.exists())
 
     def _prune_revoked(self, now: float):
         expired = [k for k, exp in self.revoked.items() if exp <= now]
@@ -343,8 +359,29 @@ def active_names(cfg):
     return set(auth.get("userpass") or {}) if auth.get("type") == "userpass" else set()
 
 
+def _invocation(panel):
+    svc = panel.data["service"]
+    if not _valid_unit(svc):
+        return None
+    code, value = run(["systemctl", "show", "-p", "InvocationID", "--value", "--", svc], 3)
+    if not code and re.fullmatch(r"[a-fA-F0-9]{32}", value) and value != "0" * 32:
+        return value.lower()
+    return None
+
+
+def _track_invocation(panel, invocation):
+    if not invocation or panel.data.get("_invocation") == invocation:
+        return
+    with panel._lock:
+        if panel.data.get("_invocation"):
+            _new_traffic_epoch(panel)
+        panel.data["_invocation"] = invocation
+        panel.save()
+
+
 def _new_traffic_epoch(panel):
     # A new Hysteria process has independent counters even if its first sample is larger.
+    panel.data.pop("_invocation", None)
     panel.data["traffic_epoch"] = secrets.token_hex(12)
     for entry in panel.data["users_meta"].values():
         if isinstance(entry, dict):
@@ -359,6 +396,54 @@ def _pending_config(panel, raw):
         return pending
 
 
+def _was_active(panel):
+    _, state = run(["systemctl", "is-active", "--", panel.data["service"]], 4)
+    if state not in ("active", "inactive", "failed"):
+        raise OSError("Не удалось определить исходное состояние Hysteria")
+    return state == "active"
+
+
+def recover_config(panel):
+    """Run before serving requests. Never overwrite an unrelated file or external edit."""
+    if not panel.journal.exists():
+        return
+    tx = json.loads(panel.journal.read_text("utf-8"))
+    if panel.data.get("_config_commit") != tx["id"]:
+        path = Path(panel.data["config_path"])
+        svc = panel.data["service"]
+        if str(path) != tx["path"] or svc != tx["service"] or not _valid_unit(svc):
+            raise RuntimeError("Путь или служба изменены. Проверьте незавершённую запись конфигурации")
+        current = path.read_text("utf-8") if path.exists() else None
+        old = tx["previous"]
+        if current != old:
+            if current is None or config_revision(current) not in tx["revisions"]:
+                raise RuntimeError("Внешнее изменение YAML. Автоматическая перезапись отменена")
+            if old is None:
+                path.unlink()
+                _sync_dir(path.parent)
+            else:
+                _atomic_write(path, old, 0o640, group=service_group(panel), durable=True)
+        if tx["restart"]:
+            start = tx["active"] and old is not None and not _is_empty_userpass_raw(old)
+            action = "restart" if start else "stop"
+            command = ["systemctl", action, "--", svc]
+            code, _ = run(command, 30)
+            if code and start and run(["systemctl", "show", "-p", "Result", "--value", "--", svc], 4)[1] == "start-limit-hit":
+                # Respect systemd's start limit. Keep the journal if the single retry fails.
+                print("config recovery: start-limit-hit", file=sys.stderr, flush=True)
+                time.sleep(11)
+                code, _ = run(command, 30)
+            if not code and start:
+                time.sleep(1.2)
+            if code or _was_active(panel) != start:
+                raise RuntimeError("Не удалось восстановить состояние Hysteria")
+            _new_traffic_epoch(panel)
+            panel.save()
+        append_audit(panel, "config_recovered")
+    panel.journal.unlink()
+    _sync_dir(panel.dir)
+
+
 def apply_service_config(panel, raw, restart, commit=None):
     """Caller holds _config_lock. Keep the pre-draft state until a confirmed transition."""
     path = Path(panel.data["config_path"])
@@ -367,9 +452,19 @@ def apply_service_config(panel, raw, restart, commit=None):
         return {"error": "Некорректное имя службы"}
     previous = path.read_text("utf-8") if path.exists() else None
     pending = _pending_config(panel, previous)
+    if panel.journal.exists():
+        return {"error": "Осталась незавершённая запись. Перезапустите панель для восстановления"}
+    tx = {"id": secrets.token_hex(16), "service": svc, "path": str(path), "previous": previous,
+          "restart": restart, "revisions": [config_revision(raw)]}
+    if pending and restart:
+        tx["revisions"].append(config_revision(pending["raw"]))
     try:
+        tx["active"] = restart and _was_active(panel)
+        _atomic_write(panel.journal, json.dumps(tx), 0o600, durable=True)
         write_hy_config(panel, raw)
     except OSError:
+        if (path.read_text("utf-8") if path.exists() else None) == previous:
+            panel.journal.unlink(missing_ok=True)
         return {"error": "Не удалось записать конфигурацию или резервную копию"}
 
     def transition(stop):
@@ -396,20 +491,26 @@ def apply_service_config(panel, raw, restart, commit=None):
                     panel.data["_pending_config"] = draft
                 if commit:
                     commit()
-                if panel.data != before:
-                    panel.save()
-                return {"restart": status} if restart else {}
+                panel.data["_config_commit"] = tx["id"]
+                panel.save()
             except OSError:
                 panel.data = before
+            else:
+                try:
+                    panel.journal.unlink()
+                except OSError:
+                    print("config journal cleanup pending", file=sys.stderr)
+                return {"restart": status} if restart else {}
 
     original = pending["raw"] if pending and restart else previous
     recovered = False
     try:
         if original is None:
             path.unlink(missing_ok=True)
+            _sync_dir(path.parent)
         else:
-            _atomic_write(path, original, 0o640, group=service_group(panel))
-            recovered = not restart or transition(_is_empty_userpass_raw(original))[0]
+            _atomic_write(path, original, 0o640, group=service_group(panel), durable=True)
+            recovered = not restart or transition(not tx["active"] or _is_empty_userpass_raw(original))[0]
             if restart:
                 with panel._lock:
                     if pending:
@@ -421,7 +522,9 @@ def apply_service_config(panel, raw, restart, commit=None):
                         panel.data.pop("_pending_config", None)
                     if recovered:
                         _new_traffic_epoch(panel)
+                    panel.data["_config_commit"] = tx["id"]
                     panel.save()
+        panel.journal.unlink()
     except OSError:
         recovered = False
     message = "Ошибка применения. " + ("Прежняя конфигурация восстановлена." if recovered
@@ -745,7 +848,7 @@ def write_hy_config(panel: Panel, raw: str):
             _atomic_write(backup_path, path.read_text("utf-8"), 0o600)
             for old in sorted(bdir.glob("config-*.yaml"))[:-30]:
                 old.unlink(missing_ok=True)
-        _atomic_write(path, raw, 0o640, group=service_group(panel))
+        _atomic_write(path, raw, 0o640, group=service_group(panel), durable=True)
 
 
 _OPENSSL_MONTHS = {
@@ -2769,7 +2872,8 @@ class Handler(BaseHTTPRequestHandler):
                                       after_commit=lambda: append_audit(p, "backup_import", ip))
 
         if path == "/api/stats/clear" and method == "POST":
-            names = active_names(read_hy_config(p)[0])
+            names = active_names(_config_snapshot(p)[0])
+            _track_invocation(p, _invocation(p))
             res = stats_call(p, "/traffic?clear=1")
             if isinstance(res, dict) and "error" in res:
                 return self.send_json(res, 502)
@@ -3185,13 +3289,13 @@ def enforce_user_limits(panel: Panel, now_utc: datetime = None, restart: bool = 
 
 def _enforce_user_limits(panel, now_utc, restart, traffic):
     """Обновляет счётчики трафика всех пользователей, выполняет месячный автосброс и отключает нарушителей."""
-    cfg, _, exists = read_hy_config(panel)
+    cfg, _, exists = _config_snapshot(panel)
     if not exists or not isinstance(cfg, dict):
         return {"disabled": [], "kicked": []}
     auth = cfg.get("auth") if isinstance(cfg.get("auth"), dict) else {}
     if auth.get("type") != "userpass":
         return {"disabled": [], "kicked": []}
-    up = dict(auth.get("userpass") or {})
+    up = auth.get("userpass") or {}
     dt_now = now_utc or datetime.now(timezone.utc)
     today = dt_now.strftime("%Y-%m-%d")
     changed = _count_usage(panel, up, dt_now, traffic)
@@ -3199,7 +3303,7 @@ def _enforce_user_limits(panel, now_utc, restart, traffic):
     violated = []
     with panel._lock:
         um = panel.data.get("users_meta") or {}
-        for u in list(up.keys()):
+        for u in up:
             m = um.get(u)
             if not isinstance(m, dict):
                 continue
@@ -3214,6 +3318,8 @@ def _enforce_user_limits(panel, now_utc, restart, traffic):
     disabled_list = []
     kicked_list = []
     if violated:
+        cfg = copy.deepcopy(cfg)
+        up = cfg["auth"]["userpass"]
         saved_pws = {user: str(up.pop(user)) for user in violated}
         cfg["auth"]["userpass"] = up
         def commit_disabled():
@@ -3794,18 +3900,29 @@ def monitor_once(panel: Panel):
     with panel._config_lock:
         if system_busy(panel):
             return
+    invocation = _invocation(panel)
+    if invocation and invocation != panel.data.get("_invocation"):
+        panel.stats.invalidate()
     key, snapshot = panel.stats.read(panel)
+    stable = not invocation or invocation == _invocation(panel)
     with panel._config_lock:
         if system_busy(panel):
             return
         current = (panel.stats.generation, config_revision(_config_snapshot(panel)[1]))
         # Discard stale counters, but still enforce expiry and previously reached limits.
-        traffic = snapshot["traffic"] if key == current else {"error": "stale"}
+        if stable and key == current:
+            _track_invocation(panel, invocation)
+            traffic = snapshot["traffic"]
+        else:
+            traffic = {"error": "stale"}
+        try:
+            record_traffic_sample(panel, tr=traffic, on=snapshot["online"])
+        except (OSError, ValueError, TypeError) as exc:
+            print("traffic history:", type(exc).__name__, file=sys.stderr)
         try:
             enforce_user_limits(panel, traffic=traffic)
         except Exception as exc:
             print("limit watcher:", type(exc).__name__, file=sys.stderr)
-        record_traffic_sample(panel, tr=traffic, on=snapshot["online"])
 
 
 def start_limit_watcher(panel: Panel):
@@ -3856,6 +3973,7 @@ def main():
     if a.binary:
         panel.data["binary"] = a.binary
         changed = True
+    recover_config(panel)
     if changed:
         panel.save()
     panel.secure_cookie = a.secure_cookie

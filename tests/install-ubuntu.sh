@@ -531,6 +531,53 @@ st, al_clr = call('/alerts', 'POST', {'clear_token': True})
 assert st == 200 and al_clr['alerts']['has_bot_token'] is False and al_clr['alerts']['enabled'] is False
 call('/logout', 'POST', {})
 PY
+echo "Real service restart and interrupted configuration recovery"
+systemctl stop hy2-panel
+cp "$cfg" before-interruption.yaml
+/usr/bin/python3 - <<'PY'
+import os, subprocess, sys
+from pathlib import Path
+import server as s
+
+p = s.Panel(Path("/etc/hy2-panel"))
+# Use the actual service identity, with deterministic counters instead of external traffic.
+initial = s._invocation(p)
+assert initial
+s._stats_request = lambda ts, path: {"user1": {"tx": value}} if path == "/traffic" else {}
+value = 0
+s.monitor_once(p)
+before = p.data["users_meta"].get("user1", {}).get("used_bytes", 0)
+value = 100
+s.monitor_once(p)
+subprocess.run(["systemctl", "restart", p.data["service"]], check=True)
+assert s._invocation(p) not in (None, initial)
+value = 150
+s.monitor_once(p)
+assert p.data["users_meta"]["user1"]["used_bytes"] == before + 250
+print("External restart with synthetic counters OK", flush=True)
+p.stats._pool.shutdown()
+child = """
+import os, server as s
+from pathlib import Path
+p = s.Panel(Path("/etc/hy2-panel"))
+cfg = s.read_hy_config(p)[0]
+cfg["auth"]["userpass"] = {}
+s.apply_service_config(p, s.dump_yaml(cfg), True, lambda: os._exit(73))
+"""
+result = subprocess.run([sys.executable, "-c", child], timeout=60)
+assert result.returncode == 73 and p.journal.exists()
+assert not s._was_active(p)
+PY
+systemctl start hy2-panel
+for i in {1..30}; do
+  [[ -e /etc/hy2-panel/config-transaction.json ]] || break
+  sleep 1
+done
+test ! -e /etc/hy2-panel/config-transaction.json
+cmp "$cfg" before-interruption.yaml
+systemctl is-active --quiet hysteria-server
+systemctl is-active --quiet hy2-panel
+echo "Interrupted configuration recovery OK"
 bash "$OLDPWD/tools/port-hopping.sh" --help >/dev/null
 rm -rf /run/systemd/system/hy2-domain-tls.service.d
 systemctl daemon-reload

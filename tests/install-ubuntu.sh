@@ -14,6 +14,9 @@ cleanup() {
 trap cleanup EXIT
 echo "127.0.0.1 $HY2_PANEL_DOMAIN" >>/etc/hosts
 cp install.sh server.py sync_tls.py index.html "$work/"
+if [[ -d previous ]]; then
+  cp -r previous "$work/"
+fi
 cd "$work"
 panel=/etc/hy2-panel/panel.json
 cfg=/etc/hysteria/config.yaml
@@ -70,7 +73,11 @@ PATH="$work/mock:$PATH" fail_install
 test ! -e "$cfg"
 test ! -e "$panel"
 echo "Fresh installation with Caddy HTTPS and secret path key"
-bash install.sh 127.0.0.1:18787 >first
+if [[ -d previous ]]; then
+  bash previous/dffdcced9e6b410669e651c867b8cb6a15a2a6b5/install.sh 127.0.0.1:18787 >first
+else
+  bash install.sh 127.0.0.1:18787 >first
+fi
 panel_url=$(extract_url first)
 [[ "$panel_url" =~ ^https://panel\.example\.com/[A-Za-z0-9_-]{8,64}/$ ]]
 panel_key="${panel_url#"$https_host"/}"
@@ -126,6 +133,14 @@ def post(path, method, payload):
     r=urllib.request.Request(api+path,json.dumps(payload).encode(),{'Content-Type':'application/json','Cookie':cookie},method=method)
     with opener.open(r,timeout=30) as res:
         return res.status, json.load(res)
+if sys.argv[4].startswith("version="):
+    expected = sys.argv[4].split("=", 1)[1]
+    assert get("/session")["version"] == expected
+    if expected == "1.7.5":
+        post("/users/meta", "POST", {"user": "user1", "note": "upgrade-check"})
+    assert get("/users/meta")["users"]["user1"]["note"] == "upgrade-check"
+    assert get("/service")["active"] == "active"
+    sys.exit(0)
 if sys.argv[4] in ("migrate", "update", "rollback", "rollback_tls"):
     import time
     mode = sys.argv[4]
@@ -278,6 +293,24 @@ if full:
         assert e.code == 401
 PY
 }
+if [[ -d previous ]]; then
+  echo "Upgrade chain 1.7.5 -> 1.7.6 -> 1.7.7 -> checkout"
+  login first "$panel_url" version=1.7.5
+  cp "$cfg" initial.yaml
+  cp "$panel" initial.json
+  cp /etc/hysteria/server.key initial.key
+  for source in previous/e76a24b6d09d8cbd22806077f0d86d71b6aeabbe previous/b62e8b6760bbadb6a797194350fdf34fcdbc5847 .; do
+    version=$(awk -F'"' '/^VERSION = / {print $2; exit}' "$source/server.py")
+    HY2_PANEL_DOMAIN='' HY2_PANEL_TLS='' bash "$source/install.sh" >upgrade
+    login first "$panel_url" "version=$version"
+    cmp "$cfg" initial.yaml
+    cmp /etc/hysteria/server.key initial.key
+    cmp "$panel" initial.json
+    cmp "$source/server.py" /opt/hy2-panel/server.py
+    cmp "$source/index.html" /opt/hy2-panel/index.html
+    echo "Upgrade to $version OK"
+  done
+fi
 login first "$panel_url"
 cp "$cfg" old.yaml
 cp /etc/hysteria/server.key old.key

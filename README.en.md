@@ -45,7 +45,7 @@ A single `server.py` (PyYAML only) and a single `index.html` — no bundlers, no
 
 ## Screenshots
 
-Screenshots show version 1.7.3. In 1.7.5, user fields and actions stack on narrow screens. Clearing live counters preserves accumulated usage for quotas and history.
+Archived screenshots from 1.7.3. The current UI uses normal density. Quotas and subscriptions are managed via the API. On narrow screens, actions appear below user fields.
 
 <table>
   <tr>
@@ -55,7 +55,7 @@ Screenshots show version 1.7.3. In 1.7.5, user fields and actions stack on narro
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/users-light.png" alt="Users (Light Theme)">
-      <br><sub><b>Users (Light)</b> — auto-apply, masked passwords, quota progress bars, subscriptions & QR</sub>
+      <br><sub><b>Users (Light)</b> · 1.7.3</sub>
     </td>
   </tr>
   <tr>
@@ -65,7 +65,7 @@ Screenshots show version 1.7.3. In 1.7.5, user fields and actions stack on narro
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/settings-light.png" alt="Panel Settings (Light Theme)">
-      <br><sub><b>Panel Settings (Light)</b> — language, theme, density (Compact / Normal) & 4 design systems</sub>
+      <br><sub><b>Panel Settings (Light)</b> · 1.7.3</sub>
     </td>
   </tr>
 </table>
@@ -143,7 +143,7 @@ flowchart LR
 ```bash
 # CLI updater (or one-click in Panel Settings)
 sudo hy2-panel-update
-# or a specific tag:
+# Roll back 1.7.7 to 1.7.6. Restore user data separately.
 sudo hy2-panel-update --tag v1.7.6
 
 # Rotate the secret URL path key (old URL immediately serves the masquerade page)
@@ -227,6 +227,8 @@ Failed installs or updates automatically restore replaced files and service stat
 ---
 
 ## Development & Checks
+
+[Architecture](ARCHITECTURE.md) · [Status and recovery](PROJECT_STATE.md) · [Roadmap](ROADMAP.md) (Russian)
 
 ```bash
 python3 server.py --listen 127.0.0.1:8787 --data ./data --config ./config.yaml \

@@ -2,6 +2,13 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.7.7
+**30 December 2026**
+
+- Failed applies after multiple saves restore the configuration from before the first save. A failed user metadata write triggers rollback.
+- Reset preserves empty user lists. User edits no longer apply unsaved changes from other sections.
+- Restarts through the panel start fresh traffic counters while preserving accrued usage. The panel checks the updater service if its status file is damaged.
+
 ## 1.7.6
 **29 December 2026**
 

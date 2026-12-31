@@ -132,7 +132,19 @@ flowchart LR
 | `masquerade` | `proxy` (`https://<SNI>`, `rewriteHost: true`) | Masks HTTP/3 requests on UDP `443` as a regular website |
 | `trafficStats` | `127.0.0.1:9999` + random `secret` | Loopback-only traffic & online stats API |
 
-- Restore defaults anytime using **Reset to defaults** in *Main* or *YAML* (`POST /api/config/reset`): pick between **Basic (minimal)** and **Recommended (v0.6+ hardening: `tls.sniGuard: dns-san`, `sniff: enable`, anti-SSRF `acl.inline`)**. Users, `trafficStats`, and trusted domain TLS are preserved and the previous config is backed up.
+### Protocol profiles
+
+In **Main**, **QUIC** or **Bandwidth**, click **Choose profile**. To return to either profile after manual edits, use the same control. Review **Diff**, then click **Save & apply**. **Revert** discards all unsaved edits. Saving also writes other pending form changes.
+
+- **Basic · Hysteria 2** removes transport overrides and uses the installed core's [upstream defaults](https://v2.hysteria.network/docs/advanced/Full-Server-Config/). Clients may request a rate for Brutal.
+- **Recommended · Hy2 Panel** adds `ignoreClientBandwidth: true` for variable links where automatic control is preferable to client rate hints. The server defaults to BBR. Throughput gains are not guaranteed.
+
+Both reset `quic`, `congestion`, `bandwidth`, `ignoreClientBandwidth`, `speedTest`, `disableUDP` and `udpIdleTimeout`. This removes rate limits and enables UDP forwarding. Port, TLS, accounts, DNS, ACLs, routes and statistics are preserved. Upgrading alone does not switch profiles.
+
+**Full reset** under *Main* and *YAML* replaces and immediately applies the entire server configuration. Use **Choose profile** for transport changes only.
+
+### Compatibility and upgrades
+
 - When upgrading from `0.6.5` / `0.7.0`, update the panel first, then confirm **Switch to domain certificate** in *Panel Settings* (or run `sudo ./install.sh --domain-tls`) and reimport fresh links on all devices.
 - For legacy self-signed setups, links include colon-free hex `pinSHA256` without `insecure=1` for `v2rayNG` / `Xray-core` compatibility.
 
@@ -147,8 +159,8 @@ External Hysteria restarts are detected by changes in systemd InvocationID betwe
 ```bash
 # CLI updater (or one-click in Panel Settings)
 sudo hy2-panel-update
-# Roll back 1.7.8 to 1.7.7. Restore user data separately.
-sudo hy2-panel-update --tag v1.7.7
+# Roll back 1.8.0 to 1.7.8. Restore user data separately.
+sudo hy2-panel-update --tag v1.7.8
 
 # Rotate the secret URL path key (old URL immediately serves the masquerade page)
 sudo env HY2_SKIP_SERVER=1 ./install.sh --rotate-path

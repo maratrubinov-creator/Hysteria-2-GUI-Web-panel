@@ -69,8 +69,48 @@ def check(browser, width):
             expect(dialog).to_contain_text("Заметка")
             expect(dialog).not_to_contain_text("Подписка")
             dialog.locator(".modal-foot").get_by_role("button", name="Закрыть", exact=True).click()
+    # Use the same form and save path as a real profile change.
+    kept = {"listen": ":8443", "auth": DATA["/api/config"]["config"]["auth"],
+            "tls": {"cert": "/test.crt", "key": "/test.key"}, "acl": {"inline": ["direct(all)"]},
+            "trafficStats": {"listen": "127.0.0.1:9999"}, "resolver": {"type": "system"}}
+    page.evaluate("""cfg => {
+        S.cfg = {...cfg, quic: {maxIncomingStreams: 8}, congestion: {type: 'reno'},
+                 bandwidth: {up: '8 mbps'}, speedTest: true, disableUDP: true, udpIdleTimeout: '20s'};
+        S.revision = 'r1';
+    }""", kept)
+    if width <= 780:
+        page.locator(".burger").click()
+    page.locator("nav a").filter(has_text="QUIC").click()
+    label = page.locator("#protocol-label")
+    expect(label).to_have_text("Свои настройки")
+    choose = page.get_by_role("button", name="Выбрать профиль")
+    choose.click()
+    dialog = page.get_by_role("dialog")
+    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+    dialog.get_by_role("button", name="Отмена").click()
+    assert page.evaluate("S.cfg.disableUDP && !S.dirty")
+    choose.click()
+    dialog.get_by_role("button", name="Рекомендуемые").click()
+    expect(label).to_have_text("Рекомендуемые")
+    assert page.evaluate("S.cfg") == {**kept, "ignoreClientBandwidth": True}
+    assert page.evaluate("S.dirty")
+    page.locator('input[placeholder="1024"]').fill("32")
+    expect(label).to_have_text("Свои настройки")
+    choose.click()
+    dialog.get_by_role("button", name="Базовые").click()
+    expect(label).to_have_text("Базовые")
+    assert page.evaluate("S.cfg") == kept
     writes = []
     page.on("request", lambda request: writes.append(request.method) if request.method == "PUT" else None)
+    page.route("**/api/config", lambda route: route.fulfill(json={
+        "ok": True, "restart": {"active": "active", "code": 0}, "users": {}, "raw": "", "revision": "r2"
+    }))
+    with page.expect_request(lambda r: r.method == "PUT") as request:
+        page.get_by_role("button", name="Сохранить и применить", exact=True).click()
+    assert request.value.post_data_json == {"config": kept, "restart": True, "revision": "r1"}
+    page.wait_for_function("!S.busy && !S.dirty && S.revision === 'r2'")
+    assert writes == ["PUT"]
+    writes.clear()
     blocked = page.evaluate("""async () => {
         S.cfg.listen = ':8443';
         markDirty();

@@ -1077,7 +1077,9 @@ pre{
 .chart-svg{width:100%;height:176px;display:block;overflow:visible}
 .chart-legend{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--mut);flex-wrap:wrap;margin-top:6px}
 .chart-dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
-.preset-grid{display:grid;gap:10px}
+.protocol-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+  padding:12px 0;border-bottom:1px solid var(--stroke);font-size:14px}
+.preset-grid{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
 .preset-opt{
   display:flex;flex-direction:column;gap:5px;text-align:left;width:100%;
   padding:14px 16px;border-radius:var(--radius-card);
@@ -1674,9 +1676,9 @@ const SECTIONS = [
     { p: 'quic.disablePathMTUDiscovery', l: 'Отключить Path MTU Discovery', le: 'Disable Path MTU Discovery', t: 'bool' },
   ]},
   { id: 'bw', title: 'Скорость', titleEn: 'Bandwidth', desc: 'Ограничения и поведение Brutal / BBR.', descEn: 'Rate limits and Brutal / BBR congestion control.', fields: [
-    { p: 'bandwidth.up', l: 'Макс. исходящая (сервер→клиент)', le: 'Max upload (server→client)', t: 'text', ph: '1 gbps', hint: 'Единицы: bps, kbps, mbps, gbps (и b/k/m/g). Пусто — без лимита, используется BBR.', he: 'Units: bps, kbps, mbps, gbps (or b/k/m/g). Empty uses unlimited BBR.' },
+    { p: 'bandwidth.up', l: 'Макс. исходящая (сервер→клиент)', le: 'Max upload (server→client)', t: 'text', ph: '1 gbps', hint: 'Единицы: bps, kbps, mbps, gbps (и b/k/m/g). Пусто — без лимита сервера. Клиент может запросить Brutal.', he: 'Units: bps, kbps, mbps, gbps (or b/k/m/g). Empty means no server limit. Clients can request Brutal.' },
     { p: 'bandwidth.down', l: 'Макс. входящая (клиент→сервер)', le: 'Max download (client→server)', t: 'text', ph: '1 gbps' },
-    { p: 'ignoreClientBandwidth', l: 'Игнорировать скорость клиента', le: 'Ignore client bandwidth', t: 'bool', hint: 'Всегда использовать BBR; нельзя вместе с bandwidth.', he: 'Always use BBR; cannot be combined with bandwidth.' },
+    { p: 'ignoreClientBandwidth', l: 'Игнорировать скорость клиента', le: 'Ignore client bandwidth', t: 'bool', hint: 'Игнорировать скорость клиента и использовать алгоритм сервера (обычно BBR). Несовместимо с bandwidth.', he: 'Use server congestion control (normally BBR). Cannot be combined with bandwidth.' },
     { p: 'speedTest', l: 'Разрешить встроенный speedtest', le: 'Allow built-in speedtest', t: 'bool', hint: 'Клиенты смогут запускать speedtest через сервер.', he: 'Allow clients to run speed tests through this server.' },
     { p: 'disableUDP', l: 'Отключить проксирование UDP', le: 'Disable UDP proxying', t: 'bool' },
     { p: 'udpIdleTimeout', l: 'UDP idle timeout', t: 'text', ph: '60s' },
@@ -1736,7 +1738,13 @@ const SECTIONS = [
 /* ───────── рендер полей ───────── */
 function field(f) {
   const cfg = S.cfg, val = getP(cfg, f.p);
-  const set = (v, rr) => { setP(cfg, f.p, v); cleanupMode(cfg, f.p, v); markDirty(); if (rr || f.rr) renderBody(); };
+  const set = (v, rr) => {
+    setP(cfg, f.p, v);
+    cleanupMode(cfg, f.p, v);
+    markDirty();
+    if (rr || f.rr) renderBody();
+    else if ($('#protocol-label')) $('#protocol-label').textContent = profileLabel();
+  };
   let inp;
   switch (f.t) {
     case 'text': inp = h('input', { type: 'text', value: val ?? '', placeholder: f.ph || '', oninput: e => set(e.target.value.trim()) }); break;
@@ -1835,6 +1843,69 @@ function applyAclPreset(rules, needSniff) {
   toast(added ? tr(`Добавлено правил ACL: ${added}`, `ACL rules added: ${added}`) : tr('Эти правила уже добавлены', 'These rules are already present'));
 }
 
+// Reset only the server transport options. Omitted values follow the installed core.
+const protocolKeys = ['quic', 'congestion', 'bandwidth', 'ignoreClientBandwidth', 'speedTest', 'disableUDP', 'udpIdleTimeout'];
+function protocolProfile(cfg) {
+  const custom = protocolKeys.some(k => {
+    const value = cfg[k];
+    if (k === 'ignoreClientBandwidth') return value != null && typeof value !== 'boolean';
+    if (value == null || value === '' || value === false) return false;
+    return typeof value !== 'object' || Object.keys(value).length > 0;
+  });
+  return custom ? 'custom' : cfg.ignoreClientBandwidth ? 'recommended' : 'basic';
+}
+function profileLabel() {
+  const name = protocolProfile(S.cfg);
+  if (name === 'custom') return tr('Свои настройки', 'Custom');
+  return name === 'basic' ? tr('Базовые', 'Basic') : tr('Рекомендуемые', 'Recommended');
+}
+function protocolBar() {
+  return h('div', { class: 'protocol-bar' },
+    h('div', {}, h('strong', {}, tr('Профиль протокола', 'Protocol profile')),
+      h('div', { id: 'protocol-label', class: 'hint', style: 'margin:2px 0 0' }, profileLabel())),
+    h('button', { type: 'button', class: 'btn sm', onclick: openProtocolProfiles },
+      tr('Выбрать профиль', 'Choose profile')));
+}
+function openProtocolProfiles() {
+  if (S.busy) return;
+  const current = protocolProfile(S.cfg);
+  const choose = name => {
+    if (S.busy) return;
+    closeModal();
+    if (name === current) return;
+    for (const key of protocolKeys) delete S.cfg[key];
+    if (name === 'recommended') S.cfg.ignoreClientBandwidth = true;
+    markDirty();
+    renderBody();
+    toast(tr('Профиль выбран. Проверьте изменения и нажмите «Сохранить и применить».',
+             'Profile selected. Review the changes, then choose Save & apply.'));
+  };
+  const option = (name, title, description) => h('button', {
+    class: 'preset-opt' + (name === current ? ' on' : ''), type: 'button',
+    'aria-pressed': String(name === current), onclick: () => choose(name),
+  }, h('span', { class: 'preset-opt-head' }, title),
+     h('span', { class: 'preset-opt-desc' }, description));
+  openModal({
+    title: tr('Профили Hysteria 2', 'Hysteria 2 profiles'),
+    subtitle: tr('Выбор меняет поля формы. Сервер продолжит работать до применения.',
+                 'Selecting a profile edits the form. The server keeps running until you apply it.'),
+    body: h('div', { class: 'preset-grid' },
+      option('basic', tr('Базовые · Hysteria 2', 'Basic · Hysteria 2'),
+        tr('Значения разработчика. Клиент может задать скорость для Brutal. Без неё сервер использует BBR.',
+           'Upstream defaults. Clients can request a rate for Brutal. Otherwise the server uses BBR.')),
+      option('recommended', tr('Рекомендуемые · Hy2 Panel', 'Recommended · Hy2 Panel'),
+        tr('Для сетей с переменной скоростью. Сервер использует BBR и игнорирует заданную клиентом скорость.',
+           'For variable network speeds. The server uses BBR and ignores client bandwidth hints.')),
+      h('div', { class: 'preset-opt-desc' }, tr(
+        'Оба профиля возвращают штатные параметры QUIC (окна 8 и 20 МиБ, простой 30 с, 1024 потока), снимают ограничения скорости, включают UDP с тайм-аутом 60 с и выключают встроенный тест скорости.',
+        'Both restore QUIC defaults (8 and 20 MiB windows, 30 s idle timeout, 1024 streams), remove bandwidth limits, enable UDP with a 60 s timeout and disable the built-in speed test.')),
+      h('div', { class: 'preset-opt-desc' }, tr(
+        'Порт, TLS, пользователи, DNS, правила доступа и остальные разделы сохраняются. При сохранении будут записаны и другие изменения формы.',
+        'Port, TLS, users, DNS, access rules and other sections are preserved. Saving also writes other pending edits.'))),
+    footer: [h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Отмена', 'Cancel'))],
+  });
+}
+
 function renderSection(sec) {
   if (sec.custom === 'users') return renderUsers();
   if (sec.custom === 'outbounds') return renderOutbounds();
@@ -1864,12 +1935,13 @@ function renderSection(sec) {
     extra.push(h('div', { class: 'card-foot' },
       h('button', { class: 'btn pri', type: 'button', onclick: e => runHyTest(testBox, e.currentTarget) }, tr('Проверить подключение', 'Test connection')),
       h('span', { class: 'spacer' }),
-      h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, tr('Сбросить к изначальным', 'Reset to defaults'))));
+      h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, tr('Полный сброс', 'Full reset'))));
     extra.push(testBox);
   }
   const secTitle = S.lang === 'en' ? (sec.titleEn || sec.title) : sec.title;
   const secDesc = S.lang === 'en' ? (sec.descEn || sec.desc || '') : (sec.desc || '');
-  return h('div', { class: 'card' }, h('h3', {}, secTitle), h('p', { class: 'sub' }, secDesc), fs.map(field), extra);
+  return h('div', { class: 'card' }, h('h3', {}, secTitle), h('p', { class: 'sub' }, secDesc),
+    ['main', 'quic', 'bw'].includes(sec.id) ? protocolBar() : null, fs.map(field), extra);
 }
 
 function renderTestResult(box) {
@@ -1919,7 +1991,7 @@ function openResetPresetModal() {
       h('span', {}, tr('Базовые (минимальные)', 'Basic (minimal)')),
       h('span', { class: 'pill ok', style: 'font-size:11px;padding:1px 7px' }, tr('Совместимость', 'Compatibility'))),
     h('div', { class: 'preset-opt-desc' },
-      tr(':443, текущий сертификат (Caddy Let’s Encrypt или локальный), masquerade proxy, без SNI Guard / Sniff / ACL. Пользователи и статистика сохраняются.', ':443, current certificate (Caddy Let’s Encrypt or local), masquerade proxy, no SNI Guard / Sniff / ACL. Users and stats are preserved.')));
+      tr(':443, текущий сертификат (Caddy Let’s Encrypt или локальный), masquerade proxy, штатный SNI Guard, без Sniff и ACL. Пользователи и статистика сохраняются.', ':443, current certificate (Caddy Let’s Encrypt or local), masquerade proxy, default SNI Guard, no Sniff or ACL. Users and stats are preserved.')));
   const cardRec = h('button', { type: 'button', class: 'preset-opt', onclick: () => select('recommended') },
     h('div', { class: 'preset-opt-head' },
       h('span', {}, tr('Рекомендуемые (защита v0.6+)', 'Recommended (v0.6+ hardening)')),
@@ -1953,8 +2025,8 @@ function openResetPresetModal() {
     S.busy = false;
   } }, tr('Применить и перезапустить', 'Apply & restart'));
   openModal({
-    title: tr('Сброс настроек Hysteria 2', 'Reset Hysteria 2 Defaults'),
-    subtitle: tr('Выберите профиль конфигурации. Текущий config.yaml будет сохранён в резервную копию.', 'Choose a configuration profile. Current config.yaml will be backed up automatically.'),
+    title: tr('Полный сброс Hysteria 2', 'Full Hysteria 2 reset'),
+    subtitle: tr('Заменит конфигурацию сервера, включая порт и маршруты. Текущий YAML будет сохранён в резервной копии.', 'Replaces the server configuration, including port and routes. The current YAML will be backed up.'),
     body: h('div', { class: 'preset-grid' }, cardBasic, cardRec),
     footer: [
       h('button', { class: 'btn', type: 'button', onclick: closeModal }, tr('Отмена', 'Cancel')),
@@ -2715,7 +2787,7 @@ async function viewYaml(m) {
       h('button', { class: 'btn', type: 'button', onclick: () => editRaw(m) }, tr('Править вручную', 'Edit raw YAML')),
       h('button', { class: 'btn', type: 'button', onclick: () => showBackups(m) }, tr('Резервные копии', 'Backups')),
       h('span', { class: 'spacer' }),
-      h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, tr('Сбросить к изначальным', 'Reset to defaults')))));
+      h('button', { class: 'btn bad', type: 'button', onclick: resetHyConfig }, tr('Полный сброс', 'Full reset')))));
   try { box.textContent = (await api('/api/preview', 'POST', { config: S.cfg })).raw; } catch (e) { box.textContent = e.message; }
 }
 function editRaw(m) {

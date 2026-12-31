@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.md) · **English**
 
+## 1.8.0
+**31 December 2026**
+
+- Restore upstream Hysteria 2 transport defaults or use the panel profile that ignores client rate hints in Main, QUIC or Bandwidth. Manual overrides are shown as Custom.
+- Profiles edit the form. Choose Save & apply to activate. Both remove rate limits and enable UDP. Accounts, port, TLS and routes are preserved. Full server reset remains separate.
+
+Restore previous settings from a YAML backup. Running `sudo hy2-panel-update --tag v1.7.8` rolls back the panel only.
+
 ## 1.7.8
 **30 December 2026**
 
